@@ -95,3 +95,16 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - These changes address a subset of the previously observed unresolved references only. They do not resolve the missing repository, missing snapshot settings/statistics, mouse/litter zone mapping, or String/enum mismatches elsewhere in the UI.
 - No local Gradle execution was available in this connector-only step. CI has not yet been rerun for these commits; do not treat tests as passed.
 - `main` remains untouched; PR #2 remains Draft.
+
+
+## 2026-12-19 — CI re-triage and genotype worksheet parser recovery
+
+- Both CI runs for head `a23ba904` completed with failure: push run `50339406592` and pull-request run `50339415351`. Both failed during Kotlin compilation in `:app:testDebugUnitTest`; the unit-test suite did not execute and the debug APK step was skipped.
+- The latest diagnostics confirm the repository is still the primary compile blocker: `ColonyRepository` is absent, so MainActivity, MainViewModel, and litter/weaning screens cannot compile. The same compile pass also reports missing `GenotypeSheetParser`, missing `ColonySnapshot.settings/stats` and genotype collections, missing zone-derived mouse/litter accessors, and enum/String mismatches across existing screens.
+- Added the missing genotype worksheet parse-result UI fields while retaining the existing `rows` and `errors` fields for repository-side import handling.
+- Added `GenotypeSheetParser.kt` for the documented pasted worksheet shape: `*Gene` headers, genotype-labelled ID lists, inclusive numeric ranges, multiple gene blocks, and cull/review markers. Cull markers remain `待处置` in the preview; this parser does not directly mutate mouse status.
+- Added `GenotypeSheetParserTest.kt` for range expansion/zero-padding, cull preview handling, multiple gene blocks, and malformed-line warnings.
+- Commits: `e02028b` (parse result contract), `795e524` (parser), `aed615d` (parser tests).
+- These parser tests have not yet run. No successful Kotlin compilation, unit-test run, Room migration test, or APK build is recorded.
+- Next blocker remains the full UI/domain contract and the missing repository implementation. The repository must be built against the actual ViewModel and screen signatures, not represented by no-op methods.
+- `main` remains untouched; PR #2 remains Draft.
