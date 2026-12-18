@@ -325,3 +325,28 @@ data class PCRInterpretation(
     val laneNumber: Int,
     val resultValue: String
 )
+
+data class GenotypingSample(
+    val id: String,
+    val batchId: String,
+    val mouseId: String,
+    val sampleNumber: Int,
+    val selectedGeneIds: List<String> = emptyList(),
+    val clipStatus: String = "待采样"
+)
+
+object PcrMixCalculator {
+    fun calculateSummary(sampleCount: Int, gelFormatWells: Int): PcrMixCalculation {
+        if (sampleCount <= 0) return PcrMixCalculation(sampleCount = sampleCount, isValid = false)
+        val capacity = if (gelFormatWells == 27) 25 else 23
+        val rows = kotlin.math.ceil(sampleCount.toDouble() / capacity).toInt()
+        val controls = rows
+        val ladders = kotlin.math.ceil((sampleCount + controls * 2).toDouble() / capacity).toInt()
+        val total = sampleCount + controls * 2 + ladders
+        return PcrMixCalculation(sampleCount, capacity, rows, controls, controls, ladders, total, true)
+    }
+}
+
+object GelInterpretationValidator {
+    fun validate(result: String): Boolean = result.isNotBlank()
+}
