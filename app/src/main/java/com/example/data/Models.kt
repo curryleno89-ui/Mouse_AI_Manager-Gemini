@@ -326,6 +326,30 @@ fun toeKey(value: String): String = normalizeToeId(value).uppercase()
 fun toeMatches(left: String, right: String): Boolean = toeKey(left) == toeKey(right)
 fun buildNumberedIds(start: Int, end: Int): List<String> =
     if (end < start) emptyList() else (start..end).map(Int::toString)
+
+/** Build a count-sized sequence while preserving an explicitly supplied zero-padding width. */
+fun buildNumberedIds(startToken: String, count: Int): List<String> {
+    val start = startToken.toIntOrNull() ?: return emptyList()
+    if (count <= 0) return emptyList()
+    val width = startToken.length
+    return (start until (start + count)).map { it.toString().padStart(width, '0') }
+}
+
+/** Normalize common spreadsheet and conversational date formats to ISO yyyy-MM-dd. */
+fun normalizeDateInput(value: String): String? {
+    val raw = value.trim()
+    if (raw.isEmpty()) return null
+    val patterns = listOf(
+        DateTimeFormatter.ISO_LOCAL_DATE,
+        DateTimeFormatter.ofPattern("yyyy/M/d"),
+        DateTimeFormatter.ofPattern("yyyy-M-d"),
+        DateTimeFormatter.ofPattern("yyyy.MM.dd"),
+        DateTimeFormatter.ofPattern("yyyyMMdd")
+    )
+    return patterns.firstNotNullOfOrNull { formatter ->
+        runCatching { LocalDate.parse(raw, formatter).format(DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull()
+    }
+}
 fun formatMouseDisambiguationHint(mouse: Mouse): String =
     listOf(mouse.toeId.ifBlank { "未编号" }, mouse.cageId, mouse.gender.displayName, mouse.genotype)
         .filter(String::isNotBlank).joinToString(" · ")
