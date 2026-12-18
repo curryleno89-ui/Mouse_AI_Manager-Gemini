@@ -210,6 +210,15 @@ abstract class MouseLabDatabase : RoomDatabase() {
                 db.execSQL("UPDATE mice SET id = (SELECT newId FROM mouse_id_map WHERE oldId = mice.id) WHERE id IN (SELECT oldId FROM mouse_id_map)")
                 db.execSQL("UPDATE litters SET sireId = COALESCE((SELECT newId FROM mouse_id_map WHERE oldId = litters.sireId), sireId), damId = COALESCE((SELECT newId FROM mouse_id_map WHERE oldId = litters.damId), damId)")
                 db.execSQL("UPDATE genotype_tests SET mouseId = COALESCE((SELECT newId FROM mouse_id_map WHERE oldId = genotype_tests.mouseId), mouseId)")
+                db.query("SELECT oldId,newId FROM mouse_id_map").use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val oldId = cursor.getString(0)
+                        val newId = cursor.getString(1)
+                        db.execSQL("UPDATE tissue_samplings SET mouseIdsJson = REPLACE(mouseIdsJson, ?, ?)", arrayOf(oldId, newId))
+                        db.execSQL("UPDATE audit_logs SET targetMiceJson = REPLACE(targetMiceJson, ?, ?)", arrayOf(oldId, newId))
+                        db.execSQL("UPDATE system_settings SET pinnedMouseIdsJson = REPLACE(pinnedMouseIdsJson, ?, ?)", arrayOf(oldId, newId))
+                    }
+                }
                 if (!hasColumn(db, "system_settings", "nextMouseSeq")) {
                     db.execSQL("ALTER TABLE system_settings ADD COLUMN nextMouseSeq INTEGER NOT NULL DEFAULT 1")
                 }
