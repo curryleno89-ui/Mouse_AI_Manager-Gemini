@@ -130,3 +130,13 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - The shared cage-tree picker establishes a concrete contract: a three-level tree of zone → rack → cage; each node exposes `id`, `label`, `meta`, `children`, and optional `cageId`. The UI builds it from cages, mice, zones, and racks. This is a confirmed UI contract, but the placement resolver and legacy cage-type semantics still need to be inspected before implementing layout/export behavior.
 - Do not create a no-op repository or silently convert enum-backed domain fields to arbitrary strings. The next code change should restore the smallest complete, behaviorally grounded compatibility module (tree node + cage tree construction and the associated display helpers) from the exact screen call sites, then add focused tests. In parallel, inventory every ViewModel method signature before implementing repository transactions.
 - Verification: latest CI failure confirmed; unit tests not run; APK not built. No source behavior is claimed as fixed by this documentation update.
+
+
+## 2026-12-19 — Derived cage-picker hierarchy implementation
+
+- Added `CageTreeNode` and `DataCenterExporter.buildCageTree` in `CageTreeCompatibility.kt` to satisfy the concrete three-level picker contract found in `CommonComponents.kt`: zone → rack → cage.
+- The hierarchy is derived from the current cages/zones/racks/mice passed by the UI; it does not introduce a duplicate persisted placement source. Rack grouping uses the existing `Cage.rackCode`, with blank values grouped as `未分配笼架`. Cage leaf metadata counts only mice whose domain status is `ALIVE`.
+- Added `CageTreeCompatibilityTest.kt` for the hierarchy, rack labels, alive-mouse counts, unassigned rack handling, and empty configured zones.
+- Commits: `e275de9` (implementation), `98d0d51` (tests).
+- Verification: tests have been authored but have not yet been executed. The current CI run for the preceding head was in progress when checked; no successful build or test result is claimed. This implementation restores only the picker tree contract; the broader `DataCenterExporter.resolveCagePlacement`, `CageLayoutHelper`, cage type constants, and missing repository remain separate blockers.
+- `main` remains untouched; PR #2 remains Draft.
