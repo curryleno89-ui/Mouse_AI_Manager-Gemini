@@ -70,3 +70,49 @@ object DataCenterExporter {
         }
     }
 }
+
+
+/** Cage categories retained as wire-compatible strings for existing UI and backup data. */
+object CageType {
+    const val NORMAL = "普通笼"
+    const val BREEDING = "繁殖笼"
+    const val ISOLATION = "隔离笼"
+    const val QUARANTINE = "检疫笼"
+    const val OTHER = "其他"
+    val ALL: List<String> = listOf(NORMAL, BREEDING, ISOLATION, QUARANTINE, OTHER)
+}
+
+data class CagePlacement(val rackNo: String = "", val column: String = "", val row: Int? = null)
+
+/**
+ * Resolves an explicit rack assignment first. If absent, recognizes the common
+ * physical cage labels such as 1A1 / A1 and returns the numeric rack prefix.
+ * Unknown formats remain unassigned rather than being guessed.
+ */
+fun DataCenterExporter.resolveCagePlacement(cage: Cage): CagePlacement {
+    val explicitRack = cage.rackCode.trim()
+    if (explicitRack.isNotEmpty()) {
+        val match = Regex("""^(\\d+)([A-Z]'?)(\\d+)$""", RegexOption.IGNORE_CASE)
+            .matchEntire(cage.id.trim())
+        return CagePlacement(
+            rackNo = explicitRack,
+            column = match?.groupValues?.get(2)?.uppercase().orEmpty(),
+            row = match?.groupValues?.get(3)?.toIntOrNull()
+        )
+    }
+
+    val clean = cage.id.trim().uppercase().replace(Regex("""[’′`"]"""), "'")
+    val prefixed = Regex("""^(\\d+)([A-Z]'?)(\\d+)$""").matchEntire(clean)
+    if (prefixed != null) {
+        return CagePlacement(
+            rackNo = prefixed.groupValues[1],
+            column = prefixed.groupValues[2],
+            row = prefixed.groupValues[3].toIntOrNull()
+        )
+    }
+    val plain = Regex("""^([A-Z]+'?)(\\d+)$""").matchEntire(clean)
+    if (plain != null) {
+        return CagePlacement(rackNo = "", column = plain.groupValues[1], row = plain.groupValues[2].toIntOrNull())
+    }
+    return CagePlacement()
+}
