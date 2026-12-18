@@ -13,9 +13,9 @@ class RoomConverters {
         val a = JSONArray(value ?: "[]"); (0 until a.length()).map { a.optString(it) }
     }.getOrDefault(emptyList())
     @TypeConverter fun genderToString(value: MouseGender): String = value.name
-    @TypeConverter fun stringToGender(value: String): MouseGender = runCatching { MouseGender.valueOf(value) }.getOrDefault(MouseGender.UNKNOWN)
+    @TypeConverter fun stringToGender(value: String): MouseGender = runCatching { MouseGender.valueOf(value) }.getOrElse { MouseGender.from(value) }
     @TypeConverter fun statusToString(value: MouseStatus): String = value.name
-    @TypeConverter fun stringToStatus(value: String): MouseStatus = runCatching { MouseStatus.valueOf(value) }.getOrDefault(MouseStatus.ALIVE)
+    @TypeConverter fun stringToStatus(value: String): MouseStatus = runCatching { MouseStatus.valueOf(value) }.getOrElse { MouseStatus.from(value) }
     @TypeConverter fun assayKindToString(value: PcrStageKind): String = value.name
     @TypeConverter fun stringToAssayKind(value: String): PcrStageKind = runCatching { PcrStageKind.valueOf(value) }.getOrDefault(PcrStageKind.OTHER)
     @TypeConverter fun presetToString(value: MachineGelPreset): String = value.name
@@ -158,7 +158,11 @@ data class GeneAssayVersionEntity(@PrimaryKey val id: String, val geneId: String
 @Entity(tableName = "genotyping_batches")
 data class GenotypingBatchEntity(@PrimaryKey val id: String, val name: String, val date: String, val operator: String, val notes: String, val status: String)
 @Entity(tableName = "genotyping_samples")
-data class GenotypingSampleEntity(@PrimaryKey val id: String, val batchId: String, val mouseId: String, val sampleNumber: Int, val geneIdsJson: String, val clipStatus: String)
+data class GenotypingSampleEntity(@PrimaryKey val id: String, val batchId: String, val mouseId: String, val sampleNumber: Int, val geneIdsJson: String, val clipStatus: String) {
+    fun toDomain(): GenotypingSample = GenotypingSample(id, batchId, mouseId, sampleNumber, runCatching {
+        val a = org.json.JSONArray(geneIdsJson); (0 until a.length()).map { a.getString(it) }
+    }.getOrDefault(emptyList()), clipStatus)
+}
 @Entity(tableName = "pcr_tasks")
 data class PcrTaskEntity(@PrimaryKey val id: String, val batchId: String, val name: String, val geneId: String, val payloadJson: String) {
     fun toDomain(): PCRTask = PCRTask(id = id, batchId = batchId, name = name, geneId = geneId)
