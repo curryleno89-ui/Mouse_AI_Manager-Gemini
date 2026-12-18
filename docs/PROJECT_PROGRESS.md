@@ -149,3 +149,13 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - Extended `CageTreeCompatibilityTest` with explicit/legacy/unknown placement cases and cage type option checks.
 - Commits: `b6b481b` (compatibility implementation), `c8ed920` (tests).
 - Verification: tests are authored but not yet executed. The legacy physical room-layout catalog and its row/column capacity rules are still not reconstructed; this change deliberately does not invent room layouts.
+
+
+## 2026-12-19 — Cage layout compatibility fallback
+
+- Added `CageLayoutHelper` with the methods currently consumed by the cage board: `getRoomLayout`, `rackGroupLetters`, `buildRackGrid`, and `dominantStrain`.
+- The repository contains no authoritative room-layout catalogue or slot-capacity configuration. Accordingly, unknown room layouts return no configured geometry and let the UI use occupied cage coordinates; no rack dimensions or physical positions are fabricated.
+- `dominantStrain` is functional: it selects the most frequent nonblank strain, with deterministic alphabetical tie-breaking.
+- Added tests for the no-layout fallback and dominant-strain selection.
+- Commits: `567f1c6` (helper), `a88af50` (tests).
+- Verification: tests are authored but have not yet been run. CI for the prior head was observed running; this new head still needs a workflow result.
