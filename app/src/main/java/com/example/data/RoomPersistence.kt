@@ -202,7 +202,7 @@ abstract class MouseLabDatabase : RoomDatabase() {
                     db.execSQL("UPDATE mice SET toeId = CASE WHEN id LIKE 'M-%' THEN substr(id, length(id)-3, 4) ELSE id END")
                 }
                 db.execSQL("CREATE TEMP TABLE mouse_id_map(oldId TEXT PRIMARY KEY, newId TEXT NOT NULL)")
-                db.query("SELECT id FROM mice WHERE id NOT GLOB 'M-[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]' ORDER BY id").use { cursor ->
+                db.query("SELECT id FROM mice WHERE id NOT LIKE 'M-%' ORDER BY id").use { cursor ->
                     var seq = 1L
                     while (cursor.moveToNext()) {
                         val oldId = cursor.getString(0)
