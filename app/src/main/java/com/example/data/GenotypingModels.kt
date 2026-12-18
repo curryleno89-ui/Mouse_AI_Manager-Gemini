@@ -160,7 +160,8 @@ data class PCRLaneMapping(
     val laneType: String,
     val sampleId: String?,
     val sampleNumber: Int?,
-    val isEnabled: Boolean = true
+    val isEnabled: Boolean = true,
+    val confirmed: Boolean = isEnabled
 )
 
 data class PcrPreviewRow(
@@ -229,3 +230,100 @@ object PcrRecipeHelper {
     }
     fun isWaterName(name: String): Boolean = name.contains("水") || name.contains("H2O", true)
 }
+
+
+data class GenotypingBatch(
+    val id: String = UUID.randomUUID().toString(),
+    val batchCode: String = "",
+    val name: String = "",
+    val date: String = "",
+    val operator: String = "",
+    val notes: String = "",
+    val status: String = "进行中",
+    val createdAt: String = nowIso()
+)
+
+data class PcrMixCalculation(
+    val sampleCount: Int = 0,
+    val samplesPerRow: Int = 23,
+    val rowsNeeded: Int = 0,
+    val positiveControls: Int = 0,
+    val negativeControls: Int = 0,
+    val ladderLanes: Int = 0,
+    val totalReactions: Int = 0,
+    val isValid: Boolean = sampleCount > 0
+)
+
+data class PcrRecipeLine(
+    val name: String,
+    val singleRxnVolumeUl: Double = 0.0,
+    val calculatedVolumeUl: Double = 0.0,
+    val actualVolumeUl: Double = calculatedVolumeUl,
+    val reactionMultiplier: Int = 0,
+    val isCommonMasterMix: Boolean = false,
+    val isOverridden: Boolean = false,
+    val overrideReason: String = "",
+    val overrideOperator: String = ""
+)
+
+data class PcrRecipeSnapshot(
+    val items: List<PcrRecipeLine> = emptyList(),
+    val expectedBandsSummary: String = "",
+    val programStages: List<PcrProgramStage> = emptyList()
+)
+
+data class PCRTask(
+    val id: String = UUID.randomUUID().toString(),
+    val batchId: String = "",
+    val name: String = "",
+    val geneId: String = "",
+    val geneName: String = "",
+    val assayVersionId: String = "",
+    val sampleIds: List<String> = emptyList(),
+    val calculation: PcrMixCalculation = PcrMixCalculation(),
+    val recipeSnapshot: PcrRecipeSnapshot = PcrRecipeSnapshot(),
+    val controlRecipeSnapshot: PcrRecipeSnapshot? = null,
+    val status: String = "待实验",
+    val operator: String = "",
+    val experimentDate: String = "",
+    val notes: String = ""
+)
+
+data class PCRGelImage(
+    val id: String = UUID.randomUUID().toString(),
+    val taskId: String = "",
+    val imagePath: String = "",
+    val imageWidth: Int = 0,
+    val imageHeight: Int = 0,
+    val machinePreset: MachineGelPreset = MachineGelPreset.CUSTOM,
+    val lanesPerRow: Int = 25,
+    val rowCount: Int = 1,
+    val zoomScale: Float = 1f,
+    val horizontalAdjust: Float = 0f,
+    val verticalAdjust: Float = 0f,
+    val overlayOffsetX: Float = 0f,
+    val overlayOffsetY: Float = 0f,
+    val showOverlay: Boolean = true,
+    val notes: String = ""
+)
+
+data class GelInterpretationRevision(
+    val resultValue: String,
+    val version: Int
+)
+
+data class PCRInterpretation(
+    val id: String,
+    val taskId: String,
+    val batchId: String,
+    val sampleId: String,
+    val sampleNumber: Int,
+    val mouseId: String,
+    val geneId: String,
+    val geneName: String,
+    val gelImageId: String,
+    val laneNumber: Int,
+    val resultValue: String
+)
+
+data class GenotypeConflictWarning(val mouseId: String, val message: String = "")
