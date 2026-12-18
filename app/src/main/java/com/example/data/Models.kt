@@ -254,9 +254,21 @@ data class GenotypeConfirmation(
     val recommendation: String = ""
 )
 
+data class GenotypeSheetGene(val rawGene: String)
+
+data class GenotypeSheetMouse(
+    val toeId: String,
+    val combinedGenotype: String,
+    val isCull: Boolean = false
+)
+
 data class GenotypeSheetParseResult(
     val rows: List<ImportRowLike> = emptyList(),
-    val errors: List<String> = emptyList()
+    val errors: List<String> = emptyList(),
+    val genes: List<GenotypeSheetGene> = emptyList(),
+    val mice: List<GenotypeSheetMouse> = emptyList(),
+    val cullIds: Set<String> = emptySet(),
+    val warnings: List<String> = emptyList()
 )
 
 data class ImportRowLike(
