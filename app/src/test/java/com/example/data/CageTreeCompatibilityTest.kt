@@ -51,4 +51,40 @@ class CageTreeCompatibilityTest {
         assertEquals("未分配笼架", tree.first { it.label == "Room A" }.children.single().label)
         assertEquals(0, tree.first { it.label == "Empty" }.children.size)
     }
+
+    @Test
+    fun resolvesExplicitAndLegacyRackPlacementWithoutGuessingUnknownIds() {
+        val explicit = DataCenterExporter.resolveCagePlacement(
+            Cage(id = "A2", zone = "Room A", rackCode = "R3")
+        )
+        assertEquals("R3", explicit.rackNo)
+
+        val prefixed = DataCenterExporter.resolveCagePlacement(
+            Cage(id = "1A2", zone = "Room A")
+        )
+        assertEquals("1", prefixed.rackNo)
+        assertEquals("A", prefixed.column)
+        assertEquals(2, prefixed.row)
+
+        val plain = DataCenterExporter.resolveCagePlacement(
+            Cage(id = "B4", zone = "Room A")
+        )
+        assertEquals("", plain.rackNo)
+        assertEquals("B", plain.column)
+        assertEquals(4, plain.row)
+
+        val unknown = DataCenterExporter.resolveCagePlacement(
+            Cage(id = "special-cage", zone = "Room A")
+        )
+        assertEquals("", unknown.rackNo)
+        assertEquals("", unknown.column)
+        assertNull(unknown.row)
+    }
+
+    @Test
+    fun exposesStableCageTypeOptions() {
+        assertEquals(CageType.NORMAL, CageType.ALL.first())
+        assertEquals(true, CageType.BREEDING in CageType.ALL)
+    }
+
 }
