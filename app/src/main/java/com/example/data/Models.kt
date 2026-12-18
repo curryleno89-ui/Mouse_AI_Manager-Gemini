@@ -37,6 +37,19 @@ enum class MouseStatus(val displayName: String) {
     }
 }
 
+enum class MouseStatus(val displayName: String) {
+    ALIVE("存活"), DEAD("已死亡"), EUTHANIZED("已处死"), ARCHIVED("已归档");
+
+    companion object {
+        fun from(value: String?): MouseStatus = when (value?.trim()) {
+            "已死亡", "死亡", "死亡归档" -> DEAD
+            "已处死", "处死" -> EUTHANIZED
+            "已归档", "归档" -> ARCHIVED
+            else -> ALIVE
+        }
+    }
+}
+
 data class Mouse(
     val id: String = "",
     val toeId: String = "",
@@ -47,13 +60,13 @@ data class Mouse(
     val origin: String = "",
     val birthDate: String = "",
     val litterId: String = "",
-    val status: String = "存活",
+    val status: MouseStatus = MouseStatus.ALIVE,
     val notes: String = "",
     val createdAt: String = nowIso(),
     val updatedAt: String = nowIso()
 ) {
     val displayId: String get() = toeId.ifBlank { "未编号" }
-    val isAlive: Boolean get() = isMouseAlive(status)
+    val isAlive: Boolean get() = status == MouseStatus.ALIVE
 }
 
 data class Cage(
@@ -307,7 +320,7 @@ data class PrimerLocus(
 
 fun nowIso(): String = Instant.now().toString()
 fun genderDisplay(gender: MouseGender): String = gender.displayName
-fun isMouseAlive(status: String): Boolean = status !in setOf("已死亡", "死亡", "已处死", "处死", "已归档")
+fun isMouseAlive(status: MouseStatus): Boolean = status == MouseStatus.ALIVE
 fun normalizeToeId(value: String): String = value.trim()
 fun normalizeInternalMouseId(value: String): String = value.trim().uppercase()
 fun isInternalMouseId(value: String): Boolean = Regex("^M-\\d{4}-\\d{6}$").matches(value.trim().uppercase())
