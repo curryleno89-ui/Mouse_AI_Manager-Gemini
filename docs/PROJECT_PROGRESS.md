@@ -1,6 +1,6 @@
 # MouseLab Android Recovery — Project Progress
 
-Last updated: 2026-12-18 (first CI failure triage and parser/Room fixes)
+Last updated: 2026-12-18 (UI/domain contract audit)
 
 ## Current position
 
@@ -11,7 +11,7 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 | Phase | Scope | Status | Exit criteria |
 |---|---|---|---|
 | P0 | Repository baseline, branch isolation, ignore rules, removal of generated cache | Completed | Changes isolated from main; no private credentials or real colony data committed |
-| P1 | Restore domain models for colony and genotyping | Initial implementation; verification pending | Models compile and all existing call sites/tests agree |
+| P1 | Restore domain models for colony and genotyping | Reconciliation required; contract audit documented | Models compile and all existing call sites/tests agree |
 | P2 | Room entities, converters, DAOs, schema and migrations | In progress | Schema matches entities; migrations preserve records and relationships; migration tests pass |
 | P3 | Complete domain/entity mapping and repository persistence | Not complete | Every supported field survives save-close-reopen; repository CRUD and backup/restore work |
 | P4 | Connect ViewModel and UI business workflows to repositories | Not complete | Colony, cage, litter, sampling, and genotyping workflows use persisted data |
@@ -36,7 +36,7 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - Genotyping DAO write methods now exist, but transaction boundaries, relationship constraints, and repository integration remain incomplete.
 - The `ColonyRepository` / genotyping persistence support layer is still incomplete.
 - Migration 2→3 requires validation against historical schema fixtures, especially JSON references and ID collisions.
-- CI run `50316945517` completed with failure at `:app:kspDebugKotlin`; unit tests did not run. The log shows broad source-contract mismatches across existing UI/ViewModel files, missing `ColonyRepository` / `MouseIncompleteHelper` / `MouseLabDatabase.getInstance`, plus direct Room/parser issues.\n- Follow-up fixes in `aab38d0` and `137d10c` add the missing `JSONObject` import, remove a query sort by a non-column (`rowCount` is inside payload JSON), add the parser's date-normalization helper, and support zero-padded number generation. These follow-up commits have not yet been validated by a new CI run.\n- The largest blocker is not isolated to Room: the reconstructed domain models do not yet satisfy the current UI/ViewModel API contract. The project must be reconciled against all existing screens and view models before a successful build is realistic.
+- CI run `50316945517` completed with failure at `:app:kspDebugKotlin`; unit tests did not run. The log shows broad source-contract mismatches across existing UI/ViewModel files, missing `ColonyRepository` / `MouseIncompleteHelper` / `MouseLabDatabase.getInstance`, plus direct Room/parser issues.\n- Follow-up fixes in `aab38d0` and `137d10c` add the missing `JSONObject` import, remove a query sort by a non-column (`rowCount` is inside payload JSON), add the parser's date-normalization helper, and support zero-padded number generation. These follow-up commits have not yet been validated by a new CI run.\n- The largest blocker is not isolated to Room: the reconstructed domain models do not yet satisfy the current UI/ViewModel API contract. The project must be reconciled against all existing screens and view models before a successful build is realistic.\n- Commit `f02de73` adds `docs/DOMAIN_UI_CONTRACT.md`, recording the inspected genotyping screen/ViewModel dependencies, model families, confirmed CI blockers, and the safe reconciliation order. This is documentation only; it does not resolve the compile failures.
 
 ## Data safety rules
 
