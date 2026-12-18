@@ -1,6 +1,6 @@
 # MouseLab Android Recovery — Project Progress
 
-Last updated: 2026-12-18
+Last updated: 2026-12-18 (latest implementation update)
 
 ## Current position
 
@@ -25,15 +25,16 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - Room schema/entities and initial version 2→3 / 3→4 migration code were added.
 - Legacy mouse internal-ID allocation was changed to continue after the highest existing internal sequence rather than starting from a fixed high number.
 - Commit `822ff49` adds conversion methods for tissue sampling, audit logs and primer loci, and preserves parsed actions in pending-confirmation records rather than silently restoring an empty action list.
+- Commit `c9fa895` adds explicit JSON round-trip serialization for all `GeneAssayVersion` fields, PCR task calculation/recipe snapshots, and gel image dimensions, machine preset, lane layout, zoom, offsets, overlay visibility and notes.
 
 ## Known blockers / incomplete work
 
-- `GeneAssayVersionEntity.toDomain()` still does not restore the full `payloadJson`; primers, bands, genotype rules, recipes, and PCR program stages must be round-tripped.
-- `PcrTaskEntity.toDomain()` and `PcrGelImageEntity.toDomain()` still restore only a subset of fields; task snapshots and gel-viewer adjustments must be preserved.
+- The new assay/task/gel JSON round-trip implementation has not yet been compiled or exercised by round-trip tests; malformed JSON currently falls back to safe defaults, so tests must verify valid snapshots never silently degrade.
+- `PcrInterpretationEntity` still lacks complete domain mapping and durable revision-history handling; the current `PCRInterpretation` domain model itself has no revision-history field, so that contract needs to be resolved before implementing conversion.
 - `PcrInterpretationEntity` revision history needs explicit domain mapping and persistence.
 - DAO coverage and the `ColonyRepository` / genotyping persistence support layer are incomplete.
 - Migration 2→3 requires validation against real historical schema fixtures, especially JSON references and ID collisions.
-- The project has not yet been confirmed to compile or pass the complete test suite. The Android CI run for commit `822ff49` was queued at the time of this update; a queued run is not a pass.
+- The project has not yet been confirmed to compile or pass the complete test suite. The Android CI run for commit `822ff49` was queued at the time of the previous update; no workflow run was returned for commit `c9fa895` when checked. Do not treat missing workflow data as a pass.
 
 ## Data safety rules
 
