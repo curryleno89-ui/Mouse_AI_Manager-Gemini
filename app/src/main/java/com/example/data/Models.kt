@@ -153,7 +153,12 @@ data class ColonySnapshot(
     val litters: List<Litter> = emptyList(),
     val zones: List<FacilityZone> = emptyList(),
     val racks: List<FacilityRack> = emptyList(),
-    val auditLogs: List<AuditLog> = emptyList()
+    val auditLogs: List<AuditLog> = emptyList(),
+    val genotypeTests: List<GenotypeTest> = emptyList(),
+    val genotypeConfirmations: List<GenotypeConfirmation> = emptyList(),
+    val genotypingBatches: List<GenotypingBatch> = emptyList(),
+    val genotypingSamples: List<GenotypingSample> = emptyList(),
+    val cageChangeSheets: List<CageChangeSheet> = emptyList()
 )
 
 data class LitterStartInfo(
