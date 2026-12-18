@@ -106,4 +106,46 @@ class GenotypingEntityRoundTripTest {
         val restored = PcrInterpretationEntity.fromDomain(source).toDomain()
         assertEquals(source, restored)
     }
+    @Test
+    fun geneEntityPreservesDomainFields() {
+        val source = Gene(
+            id = "gene-1", name = "ErbB4-flox", shortName = "ErbB4",
+            assayType = "TARGET_PLUS_CONTROL", customAssayTypeName = "",
+            description = "conditional allele", species = "Mouse",
+            isActive = true, currentVersionId = "assay-1"
+        )
+        assertEquals(source, GeneEntity.fromDomain(source).toDomain())
+    }
+
+    @Test
+    fun genotypeTestEntityPreservesAllResultFields() {
+        val source = GenotypeTest(
+            id = "test-1", mouseId = "M-2026-000001", locus1 = "ErbB4",
+            locus2 = "Villin-Cre", combinedGenotype = "F/F;Cre+",
+            phase = "复核", samplingDate = "2026-12-01", testDate = "2026-12-03",
+            recommendation = "保留", originalGenotype = "F/+",
+            comparisonStatus = "已确认", operator = "实验员", notes = "repeat PCR"
+        )
+        assertEquals(source, GenotypeTestEntity.fromDomain(source).toDomain())
+    }
+
+    @Test
+    fun genotypingSampleEntityPreservesGeneSelection() {
+        val source = GenotypingSample(
+            id = "sample-1", batchId = "batch-1", mouseId = "M-2026-000001",
+            sampleNumber = 7, geneIds = listOf("gene-a", "gene-b"), clipStatus = "已取样"
+        )
+        assertEquals(source, GenotypingSampleEntity.fromDomain(source).toDomain())
+    }
+
+    @Test
+    fun laneMappingEntityPreservesOptionalSampleAndConfirmationState() {
+        val source = PCRLaneMapping(
+            id = "lane-1", gelImageId = "gel-1", taskId = "task-1",
+            laneNumber = 4, laneType = "sample", sampleId = "sample-1",
+            sampleNumber = 7, isEnabled = true, confirmed = true
+        )
+        assertEquals(source, PcrLaneMappingEntity.fromDomain(source).toDomain())
+    }
+
 }
