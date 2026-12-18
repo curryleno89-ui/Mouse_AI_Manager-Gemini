@@ -45,3 +45,12 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - Keep recovery work on the dedicated fix branch; do not push recovery changes directly to `main`.
 - Never commit Firebase private configuration, signing keys, real mouse-colony databases, or experiment data.
 - Do not claim a phase is complete based only on source files existing; require its exit criteria and recorded verification.
+
+
+## 2026-12-18 — Overview summary recovery
+
+- Added overview summary result models and calculations in `OverviewSummaryHelper.kt`: home todo counts, 18-day unweaned litter detection, distinct-mouse pending clip count, alive/breeding/unweaned/pending-genotype KPIs, zone rack/cage capacity summary, and anomaly grouping for duplicate toe IDs and dangling cage/litter references.
+- Extended `ColonySnapshot` with the collections directly consumed by the overview screen: genotype tests, genotype confirmations, genotyping batches/samples, and cage-change sheets.
+- Added `OverviewSummaryHelperTest.kt` with five focused tests for empty state, weaning threshold, pending-clip de-duplication, zone occupancy, and duplicate toe IDs.
+- Commits: `68175bb` (snapshot source collections), `86e0851` (summary helper), `a7e209d` (tests).
+- These changes have not yet been compiled or run in CI. In particular, repository-to-snapshot mapping is still missing, so the new collections are currently model/UI contract restoration rather than confirmed persisted data flow.
