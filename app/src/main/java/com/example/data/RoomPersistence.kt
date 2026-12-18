@@ -68,7 +68,22 @@ data class GenotypeTestEntity(
 data class TissueSamplingEntity(
     @PrimaryKey val id: String, val mouseIdsJson: String, val tissueSite: String, val experimentName: String,
     val samplingDate: String, val operator: String, val notes: String
-)
+) {
+    fun toDomain() = TissueSampling(
+        id, runCatching {
+            val array = JSONArray(mouseIdsJson)
+            (0 until array.length()).map { array.optString(it) }
+        }.getOrDefault(emptyList()),
+        tissueSite, experimentName, samplingDate, operator, notes
+    )
+
+    companion object {
+        fun fromDomain(value: TissueSampling) = TissueSamplingEntity(
+            value.id, JSONArray(value.mouseIds).toString(), value.tissueSite, value.experimentName,
+            value.samplingDate, value.operator, value.notes
+        )
+    }
+}
 @Entity(tableName = "cage_change_sheets")
 data class CageChangeSheetEntity(
     @PrimaryKey val id: String, val rackCode: String, val room: String, val groupLabel: String, val weekNo: Int,
@@ -82,19 +97,88 @@ data class PendingConfirmationEntity(
     val hasClarificationNeeded: Boolean, val status: String, val createdAt: String, val parseSource: String,
     val modelUsed: String, val fallbackReason: String
 ) {
-    fun toDomain(): PendingConfirmation = PendingConfirmation(id, originalPrompt, parsedSummary, emptyList(), hasClarificationNeeded, status, createdAt, parseSource, modelUsed, fallbackReason)
+    fun toDomain(): PendingConfirmation = PendingConfirmation(
+        id, originalPrompt, parsedSummary, decodeActions(actionsJson), hasClarificationNeeded,
+        status, createdAt, parseSource, modelUsed, fallbackReason
+    )
+
+    companion object {
+        fun fromDomain(value: PendingConfirmation): PendingConfirmationEntity = PendingConfirmationEntity(
+            value.id, value.originalPrompt, value.parsedSummary, encodeActions(value.actions),
+            value.hasClarificationNeeded, value.status, value.createdAt, value.parseSource,
+            value.modelUsed, value.fallbackReason
+        )
+
+        private fun encodeActions(actions: List<ProposedAction>): String = JSONArray().apply {
+            actions.forEach { action ->
+                put(org.json.JSONObject().apply {
+                    put("id", action.id)
+                    put("type", action.type)
+                    put("summary", action.summary)
+                    put("payloadJson", action.payloadJson)
+                    put("missingFields", JSONArray(action.missingFields))
+                    put("needsClarification", action.needsClarification)
+                    put("clarificationPrompt", action.clarificationPrompt)
+                    put("warning", action.warning)
+                })
+            }
+        }.toString()
+
+        private fun decodeActions(json: String): List<ProposedAction> = runCatching {
+            val array = JSONArray(json)
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val missing = item.optJSONArray("missingFields") ?: JSONArray()
+                ProposedAction(
+                    id = item.optString("id"),
+                    type = item.optString("type"),
+                    summary = item.optString("summary"),
+                    payloadJson = item.optString("payloadJson", "{}"),
+                    missingFields = (0 until missing.length()).map { missing.optString(it) },
+                    needsClarification = item.optBoolean("needsClarification"),
+                    clarificationPrompt = item.optString("clarificationPrompt"),
+                    warning = item.optString("warning")
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
 }
 @Entity(tableName = "audit_logs")
 data class AuditLogEntity(
     @PrimaryKey val id: String, val timestamp: String, val eventType: String, val targetMiceJson: String,
     val targetCage: String, val targetLitter: String, val details: String, val operatorPrompt: String, val status: String
-)
+) {
+    fun toDomain() = AuditLog(
+        id, timestamp, eventType, runCatching {
+            val array = JSONArray(targetMiceJson)
+            (0 until array.length()).map { array.optString(it) }
+        }.getOrDefault(emptyList()),
+        targetCage, targetLitter, details, operatorPrompt, status
+    )
+
+    companion object {
+        fun fromDomain(value: AuditLog) = AuditLogEntity(
+            value.id, value.timestamp, value.eventType, JSONArray(value.targetMice).toString(),
+            value.targetCage, value.targetLitter, value.details, value.operatorPrompt, value.status
+        )
+    }
+}
 @Entity(tableName = "primer_loci")
 data class PrimerLocusEntity(
     @PrimaryKey val id: String, val name: String, val description: String, val systemType: String,
     val forwardPrimer: String, val reversePrimer: String, val reversePrimer2: String, val tm: Double,
     val wtBand: String, val mutBand: String, val creBand: String, val isCustom: Boolean
-)
+) {
+    fun toDomain() = PrimerLocus(id, name, description, systemType, forwardPrimer, reversePrimer, reversePrimer2, tm, wtBand, mutBand, creBand, isCustom)
+
+    companion object {
+        fun fromDomain(value: PrimerLocus) = PrimerLocusEntity(
+            value.id, value.name, value.description, value.systemType, value.forwardPrimer,
+            value.reversePrimer, value.reversePrimer2, value.tm, value.wtBand, value.mutBand,
+            value.creBand, value.isCustom
+        )
+    }
+}
 @Entity(tableName = "system_settings")
 data class SystemSettingsEntity(
     @PrimaryKey val id: Int = 1, val defaultZone: String = "104副楼二楼鼠房", val defaultOperator: String = "实验员",
@@ -109,6 +193,10 @@ interface ColonyDao {
     @Query("SELECT * FROM mice WHERE id = :id LIMIT 1") suspend fun getMouse(id: String): MouseEntity?
     @Query("SELECT * FROM mice WHERE toeId = :toeId ORDER BY id") suspend fun getMiceByToeId(toeId: String): List<MouseEntity>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertMouse(value: MouseEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertTissueSampling(value: TissueSamplingEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertPrimerLocus(value: PrimerLocusEntity)
+    @Query("DELETE FROM primer_loci WHERE id = :id") suspend fun deletePrimerLocus(id: String)
+    @Query("UPDATE pending_confirmations SET status = :status WHERE id = :id") suspend fun updatePendingStatus(id: String, status: String)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertMice(values: List<MouseEntity>)
     @Query("DELETE FROM mice WHERE id = :id") suspend fun deleteMouse(id: String)
     @Query("SELECT * FROM cages ORDER BY id") suspend fun getCages(): List<CageEntity>
