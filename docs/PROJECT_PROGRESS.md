@@ -54,3 +54,11 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - Added `OverviewSummaryHelperTest.kt` with five focused tests for empty state, weaning threshold, pending-clip de-duplication, zone occupancy, and duplicate toe IDs.
 - Commits: `68175bb` (snapshot source collections), `86e0851` (summary helper), `a7e209d` (tests).
 - These changes have not yet been compiled or run in CI. In particular, repository-to-snapshot mapping is still missing, so the new collections are currently model/UI contract restoration rather than confirmed persisted data flow.
+
+
+## 2026-12-18 — Overview anomaly normalization
+
+- Corrected duplicate ear-tag detection to use the shared `toeKey()` normalization, so surrounding whitespace and letter case do not cause the same tag to evade duplicate detection.
+- Added a regression test for mixed-case / whitespace variants.
+- Commits: `9f84f58` (normalization fix), `5ee8457` (regression test).
+- Verification status: source and test changes committed; no Android build or unit-test execution has been performed in this environment. This is a targeted correctness fix, not evidence that the overall module compiles.
