@@ -202,11 +202,14 @@ abstract class MouseLabDatabase : RoomDatabase() {
                     db.execSQL("UPDATE mice SET toeId = CASE WHEN id LIKE 'M-%' THEN substr(id, length(id)-3, 4) ELSE id END")
                 }
                 db.execSQL("CREATE TEMP TABLE mouse_id_map(oldId TEXT PRIMARY KEY, newId TEXT NOT NULL)")
+                val firstAvailableSequence = db.query("SELECT COALESCE(MAX(CAST(substr(id, -6) AS INTEGER)), 0) + 1 FROM mice WHERE id LIKE 'M-%'").use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getLong(0) else 1L
+                }
                 db.query("SELECT id FROM mice WHERE id NOT LIKE 'M-%' ORDER BY id").use { cursor ->
-                    var seq = 1L
+                    var seq = firstAvailableSequence
                     while (cursor.moveToNext()) {
                         val oldId = cursor.getString(0)
-                        val newId = "M-2026-" + (900000L + seq).toString().padStart(6, '0')
+                        val newId = "M-2026-" + seq.toString().padStart(6, '0')
                         db.execSQL("INSERT INTO mouse_id_map(oldId,newId) VALUES(?,?)", arrayOf(oldId,newId))
                         seq++
                     }
