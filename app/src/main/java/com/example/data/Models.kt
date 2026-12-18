@@ -266,13 +266,23 @@ data class GenotypeSheetParseResult(
     val errors: List<String> = emptyList()
 )
 
-interface ImportRowLike {
-    val rowNumber: Int
-}
+data class ImportRowLike(
+    val mouseId: String = "",
+    val toeId: String = "",
+    val gender: String = "",
+    val cageId: String = "",
+    val genotype: String = "",
+    val strain: String = "",
+    val birthDate: String = "",
+    val litterId: String = "",
+    val status: String = "存活",
+    val notes: String = "",
+    override val rowNumber: Int = 0
+)
 
 data class ImportValidationIssue(val rowNumber: Int, val message: String)
 data class ImportValidationResult<T>(val validRows: List<T>, val issues: List<ImportValidationIssue>)
-data class ImportRow(val rowNumber: Int, val values: Map<String, String>) : ImportRowLike
+data class ImportRow(val rowNumber: Int, val values: Map<String, String>)
 
 data class BreedingGenotypeInference(
     val mouseId: String,
