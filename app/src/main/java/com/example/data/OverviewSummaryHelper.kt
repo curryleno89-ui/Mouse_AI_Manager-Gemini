@@ -102,7 +102,7 @@ object OverviewSummaryHelper {
         val incomplete = MouseIncompleteHelper.getStats(colony.mice).totalIncomplete
         val anomalies = buildList {
             val duplicateIds = colony.mice.filter { it.status == MouseStatus.ALIVE }
-                .map { normalizeToeId(it.toeId) }
+                .map { toeKey(it.toeId) }
                 .filter { it.isNotBlank() }
                 .groupingBy { it }.eachCount().filterValues { it > 1 }.keys.sorted()
             if (duplicateIds.isNotEmpty()) add(
