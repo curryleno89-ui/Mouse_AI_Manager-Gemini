@@ -22,8 +22,10 @@ logs/
 .env.*
 !.env.example
 
-# Local application data and databases
-data/
+# Repository-root local application data only.
+# Do not use an unanchored "data/" rule: it would also ignore
+# app/src/main/java/com/example/data/ (the Kotlin data layer).
+/data/
 *.db
 *.db-wal
 *.db-shm
