@@ -36,6 +36,40 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
+      # Firebase configuration is intentionally not committed. Unit tests and
+      # compilation only need the Google Services plugin to generate resources.
+      # This placeholder must never be used for a real app install or release.
+      - name: Provide CI-only placeholder Firebase configuration
+        shell: bash
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            cat > app/google-services.json <<'JSON'
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "mouselab-ci-placeholder",
+              "storage_bucket": "mouselab-ci-placeholder.invalid"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
+                  "android_client_info": {
+                    "package_name": "com.aistudio.mouselab.krxpzm"
+                  }
+                },
+                "api_key": [
+                  {
+                    "current_key": "CI_ONLY_NOT_A_REAL_API_KEY"
+                  }
+                ]
+              }
+            ],
+            "configuration_version": "1"
+          }
+          JSON
+          fi
+
       - name: Run unit tests
         run: ./gradlew --no-daemon :app:testDebugUnitTest
 
