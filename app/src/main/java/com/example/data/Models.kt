@@ -193,7 +193,7 @@ enum class ActionType(val wireValue: String) {
 
 data class ProposedAction(
     val id: String = UUID.randomUUID().toString(),
-    val type: String,
+    val type: ActionType,
     val summary: String = "",
     val payloadJson: String = "{}",
     val missingFields: List<String> = emptyList(),
