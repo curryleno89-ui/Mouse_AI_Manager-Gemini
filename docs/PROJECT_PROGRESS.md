@@ -1,6 +1,6 @@
 # MouseLab Android Recovery — Project Progress
 
-Last updated: 2026-12-18 (latest implementation update)
+Last updated: 2026-12-18 (PCR interpretation history and DAO update)
 
 ## Current position
 
@@ -25,7 +25,7 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - Room schema/entities and initial version 2→3 / 3→4 migration code were added.
 - Legacy mouse internal-ID allocation was changed to continue after the highest existing internal sequence rather than starting from a fixed high number.
 - Commit `822ff49` adds conversion methods for tissue sampling, audit logs and primer loci, and preserves parsed actions in pending-confirmation records rather than silently restoring an empty action list.
-- Commit `c9fa895` adds explicit JSON round-trip serialization for all `GeneAssayVersion` fields, PCR task calculation/recipe snapshots, and gel image dimensions, machine preset, lane layout, zoom, offsets, overlay visibility and notes.
+- Commit `c9fa895` adds explicit JSON round-trip serialization for all `GeneAssayVersion` fields, PCR task calculation/recipe snapshots, and gel image dimensions, machine preset, lane layout, zoom, offsets, overlay visibility and notes.\n- Commit `18ff184` adds `version` and `revisions` to the `PCRInterpretation` domain model and maps those fields to/from `PcrInterpretationEntity.revisionsJson`.\n- Commit `1e56ee1` adds insert/upsert/delete DAO methods for genes, assay versions, batches, samples, PCR tasks, gel images, lane mappings and interpretations.\n- Commit `28e7965` adds focused round-trip unit tests for assay versions, PCR task snapshots, gel viewer state and interpretation revision history.
 
 ## Known blockers / incomplete work
 
