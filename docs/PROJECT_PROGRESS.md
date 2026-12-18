@@ -25,16 +25,18 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - Room schema/entities and initial version 2→3 / 3→4 migration code were added.
 - Legacy mouse internal-ID allocation was changed to continue after the highest existing internal sequence rather than starting from a fixed high number.
 - Commit `822ff49` adds conversion methods for tissue sampling, audit logs and primer loci, and preserves parsed actions in pending-confirmation records rather than silently restoring an empty action list.
-- Commit `c9fa895` adds explicit JSON round-trip serialization for all `GeneAssayVersion` fields, PCR task calculation/recipe snapshots, and gel image dimensions, machine preset, lane layout, zoom, offsets, overlay visibility and notes.\n- Commit `18ff184` adds `version` and `revisions` to the `PCRInterpretation` domain model and maps those fields to/from `PcrInterpretationEntity.revisionsJson`.\n- Commit `1e56ee1` adds insert/upsert/delete DAO methods for genes, assay versions, batches, samples, PCR tasks, gel images, lane mappings and interpretations.\n- Commit `28e7965` adds focused round-trip unit tests for assay versions, PCR task snapshots, gel viewer state and interpretation revision history.
+- Commit `c9fa895` adds explicit JSON round-trip serialization for all `GeneAssayVersion` fields, PCR task calculation/recipe snapshots, and gel image dimensions, machine preset, lane layout, zoom, offsets, overlay visibility and notes.
+- Commit `18ff184` adds `version` and `revisions` to the `PCRInterpretation` domain model and maps those fields to/from `PcrInterpretationEntity.revisionsJson`.
+- Commit `1e56ee1` adds insert/upsert/delete DAO methods for genes, assay versions, batches, samples, PCR tasks, gel images, lane mappings and interpretations.
+- Commit `28e7965` adds focused round-trip unit tests for assay versions, PCR task snapshots, gel viewer state and interpretation revision history.
 
 ## Known blockers / incomplete work
 
-- The new assay/task/gel JSON round-trip implementation has not yet been compiled or exercised by round-trip tests; malformed JSON currently falls back to safe defaults, so tests must verify valid snapshots never silently degrade.
-- `PcrInterpretationEntity` still lacks complete domain mapping and durable revision-history handling; the current `PCRInterpretation` domain model itself has no revision-history field, so that contract needs to be resolved before implementing conversion.
-- `PcrInterpretationEntity` revision history needs explicit domain mapping and persistence.
-- DAO coverage and the `ColonyRepository` / genotyping persistence support layer are incomplete.
-- Migration 2→3 requires validation against real historical schema fixtures, especially JSON references and ID collisions.
-- The project has not yet been confirmed to compile or pass the complete test suite. The Android CI run for commit `822ff49` was queued at the time of the previous update; no workflow run was returned for commit `c9fa895` when checked. Do not treat missing workflow data as a pass.
+- The assay/task/gel/interpretation round-trip tests have been added but have not yet been executed. Malformed JSON currently falls back to defaults; valid snapshots must be tested to ensure they never silently degrade.
+- Genotyping DAO write methods now exist, but transaction boundaries, relationship constraints, and repository integration remain incomplete.
+- The `ColonyRepository` / genotyping persistence support layer is still incomplete.
+- Migration 2→3 requires validation against historical schema fixtures, especially JSON references and ID collisions.
+- The project has not yet been confirmed to compile or pass the complete test suite. The latest push-triggered Android CI run for the test commit was cancelled; the pull-request-triggered run was pending when checked. Neither is a passing verification result.
 
 ## Data safety rules
 
