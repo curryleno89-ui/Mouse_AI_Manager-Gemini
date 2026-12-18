@@ -85,3 +85,13 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - The current Room schema/migration path also remains unverified: CI compilation fails before Room migration tests can run, and no dedicated migration fixture test was found in the current test tree.
 - Next implementation order: (1) reconcile existing screen/model contracts against the actual UI source, (2) define repository method contracts from every ViewModel call site, (3) implement DAO support and repository transactions, (4) add migration fixtures and persistence tests, then rerun CI.
 - No application source code was changed in this triage step. `main` remains untouched and PR #2 remains Draft.
+
+## 2026-12-19 — Restore derived UI compatibility helpers
+
+- Added `ColonyUiCompatibility.kt` with the date-age, date-today, normalized litter label/ID, numeric mouse serial, and natural identifier ordering helpers imported by existing Compose screens.
+- Added a string-constant `LitterStatus` compatibility object matching the existing `Litter.status` string contract. This avoids changing persisted status representation before a deliberate schema/domain migration.
+- Added `ColonyUiCompatibilityTest.kt` covering supported date normalization, litter ID normalization, natural sorting, and next serial selection.
+- Commits: `620ab70` (helpers), `fe4f70d` (tests).
+- These changes address a subset of the previously observed unresolved references only. They do not resolve the missing repository, missing snapshot settings/statistics, mouse/litter zone mapping, or String/enum mismatches elsewhere in the UI.
+- No local Gradle execution was available in this connector-only step. CI has not yet been rerun for these commits; do not treat tests as passed.
+- `main` remains untouched; PR #2 remains Draft.
