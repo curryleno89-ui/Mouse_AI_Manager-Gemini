@@ -120,3 +120,13 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - The diagnostic inventory is now grouped by source file in the CI log. Highest-error areas are the genotyping screens and dialogs, cage-change sheet screen, shared components, and MainViewModel. A repository-only patch would not make the app compile.
 - No application source implementation was changed in this diagnostic pass. The next safe step is a source-contract inventory grouped by domain (colony, cage/layout, imports/export, genotyping, cage-change), then implement domain contracts and repository operations against the actual ViewModel and screen call sites. Avoid stubs/no-op persistence.
 - Verification: CI failure confirmed for both events; tests not executed; APK build skipped. `main` remains unchanged and PR #2 remains Draft.
+
+
+## 2026-12-19 — Latest CI run 50342902123 and implementation gate
+
+- Rechecked the push workflow for head `882005f41dc645b720c086baa2327104fab3f929`. Run `50342902123` completed with failure; the failing step was `Run unit tests`, which invokes `:app:testDebugUnitTest` and reaches Kotlin compilation. The unit-test suite did not execute, and `Build debug APK` was skipped.
+- The PR #2 head is still `882005f41dc645b720c086baa2327104fab3f929`; PR #2 remains open, Draft, based on `main`, and unmerged. The main branch was not modified.
+- This run confirms the compile failure is still present after the diagnostic inventory commit. The first reported blocker remains the absent `ColonyRepository` imported by `MainActivity.kt` and `MainViewModel.kt`. Existing UI code also imports missing cage-tree/layout/export helpers and expects String-compatible gender/status handling that the reconstructed enum-based models do not currently provide.
+- The shared cage-tree picker establishes a concrete contract: a three-level tree of zone → rack → cage; each node exposes `id`, `label`, `meta`, `children`, and optional `cageId`. The UI builds it from cages, mice, zones, and racks. This is a confirmed UI contract, but the placement resolver and legacy cage-type semantics still need to be inspected before implementing layout/export behavior.
+- Do not create a no-op repository or silently convert enum-backed domain fields to arbitrary strings. The next code change should restore the smallest complete, behaviorally grounded compatibility module (tree node + cage tree construction and the associated display helpers) from the exact screen call sites, then add focused tests. In parallel, inventory every ViewModel method signature before implementing repository transactions.
+- Verification: latest CI failure confirmed; unit tests not run; APK not built. No source behavior is claimed as fixed by this documentation update.
