@@ -378,6 +378,14 @@ abstract class MouseLabDatabase : RoomDatabase() {
     abstract fun genotypingDao(): GenotypingDao
 
     companion object {
+        @Volatile
+        private var INSTANCE: MouseLabDatabase? = null
+
+        fun getInstance(context: Context): MouseLabDatabase =
+            INSTANCE ?: synchronized(this) {
+                INSTANCE ?: create(context.applicationContext).also { INSTANCE = it }
+            }
+
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 if (!hasColumn(db, "mice", "toeId")) {
