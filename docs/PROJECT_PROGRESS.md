@@ -159,3 +159,12 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - Added tests for the no-layout fallback and dominant-strain selection.
 - Commits: `567f1c6` (helper), `a88af50` (tests).
 - Verification: tests are authored but have not yet been run. CI for the prior head was observed running; this new head still needs a workflow result.
+
+
+## 2026-12-19 — Complete missing Room entity mappers
+
+- Added explicit domain-to-entity factories for `GenotypeTestEntity`, `GeneEntity`, `GenotypingSampleEntity`, and `PcrLaneMappingEntity`.
+- These were the remaining genotyping-related entities with a `toDomain()` path but no corresponding `fromDomain()` path, which blocked consistent repository writes and round-trip validation.
+- Extended `GenotypingEntityRoundTripTest` with four focused round-trip cases covering genotype test metadata, gene configuration, selected sample gene IDs, and optional lane/sample confirmation state.
+- Commits: `18b75b2` (mappers), `c5382f7` (tests).
+- Verification: test cases are authored but have not been executed; CI result for this head is pending. No claim of a successful Android compile or test run is made.
