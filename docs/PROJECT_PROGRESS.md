@@ -108,3 +108,15 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - These parser tests have not yet run. No successful Kotlin compilation, unit-test run, Room migration test, or APK build is recorded.
 - Next blocker remains the full UI/domain contract and the missing repository implementation. The repository must be built against the actual ViewModel and screen signatures, not represented by no-op methods.
 - `main` remains untouched; PR #2 remains Draft.
+
+## 2026-12-19 — Full Kotlin compile diagnostic inventory (CI runs 50340974104 / 50340985946)
+
+- Both push and pull-request Android CI runs completed with failure in `:app:compileDebugKotlin`; unit tests did not execute and debug APK assembly was skipped.
+- The compile log confirms the previous parser/model helper additions allowed the compiler to expose a much wider existing UI/domain contract gap. The failure is not limited to a missing repository.
+- The missing `ColonyRepository` remains a hard blocker for `MainActivity`, `MainViewModel`, and litter/weaning screens. The ViewModel references a broad API surface including colony/pending-confirmation flows, seeding, mouse/cage/litter CRUD, weaning, genotype import and confirmation, PCR/genotyping persistence, cage-change sheets, backup/restore, and clearing colony data.
+- Additional missing legacy support contracts surfaced in existing UI sources: `CageTreeNode`, `CageType`, `DataCenterExporter`, `ImportValidator`, `MouseOrigin`, `CageLayoutHelper`, `GenotypingSheetFormatter`, `PcrCalculationSummary`, `PcrMixLineSnapshot`, `ParentalInheritanceEngine`, PCR duration/program preview types, cage-change record/status constants, and other display helpers.
+- Genotyping UI currently expects additional snapshot collections and richer domain fields: genes, assay versions, PCR tasks, gel images, interpretations, batch/sample metadata, interpretation history, and assay convenience properties. The reconstructed models currently cover only part of this surface.
+- Colony UI expects `ColonySnapshot.settings/stats`, zone-derived mouse/litter properties, mouse incomplete-state helpers, and legacy string-compatible gender/status values. These must be reconciled without introducing duplicate persisted sources of truth.
+- The diagnostic inventory is now grouped by source file in the CI log. Highest-error areas are the genotyping screens and dialogs, cage-change sheet screen, shared components, and MainViewModel. A repository-only patch would not make the app compile.
+- No application source implementation was changed in this diagnostic pass. The next safe step is a source-contract inventory grouped by domain (colony, cage/layout, imports/export, genotyping, cage-change), then implement domain contracts and repository operations against the actual ViewModel and screen call sites. Avoid stubs/no-op persistence.
+- Verification: CI failure confirmed for both events; tests not executed; APK build skipped. `main` remains unchanged and PR #2 remains Draft.
