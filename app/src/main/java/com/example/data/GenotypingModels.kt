@@ -325,5 +325,3 @@ data class PCRInterpretation(
     val laneNumber: Int,
     val resultValue: String
 )
-
-data class GenotypeConflictWarning(val mouseId: String, val message: String = "")
