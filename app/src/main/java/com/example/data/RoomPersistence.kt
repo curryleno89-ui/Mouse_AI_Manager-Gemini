@@ -5,6 +5,7 @@ import androidx.room.*
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 
 class RoomConverters {
@@ -250,7 +251,7 @@ interface GenotypingDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertTask(value: PcrTaskEntity)
     @Query("DELETE FROM pcr_tasks WHERE id = :id") suspend fun deleteTask(id: String)
 
-    @Query("SELECT * FROM pcr_gel_images WHERE taskId = :taskId ORDER BY rowCount, id") suspend fun getGelImagesForTask(taskId: String): List<PcrGelImageEntity>
+    @Query("SELECT * FROM pcr_gel_images WHERE taskId = :taskId ORDER BY id") suspend fun getGelImagesForTask(taskId: String): List<PcrGelImageEntity>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertGelImage(value: PcrGelImageEntity)
     @Query("DELETE FROM pcr_gel_images WHERE id = :id") suspend fun deleteGelImage(id: String)
 
