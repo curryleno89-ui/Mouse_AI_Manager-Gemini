@@ -1,16 +1,36 @@
-﻿node_modules/
-build/
+# Gradle / Android build outputs and local caches
+.gradle/
+**/build/
+local.properties
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# Node / web tooling (if added later)
+node_modules/
 dist/
 coverage/
+
+# Logs
 logs/
-.DS_Store
 *.log
-.env*
+
+# Environment files: keep examples only
+.env
+.env.*
 !.env.example
+
+# Local application data and databases
 data/
 *.db
 *.db-wal
 *.db-shm
 *.sqlite
 *.sqlite3
-_archive/
+
+# Local signing material and credentials
+*.jks
+*.keystore
+google-services.json
