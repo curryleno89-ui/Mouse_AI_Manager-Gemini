@@ -64,6 +64,13 @@ data class GenotypeTestEntity(
     val recommendation: String, val originalGenotype: String, val comparisonStatus: String, val operator: String, val notes: String
 ) {
     fun toDomain() = GenotypeTest(id, mouseId, locus1, locus2, combinedGenotype, phase, samplingDate, testDate, recommendation, originalGenotype, comparisonStatus, operator, notes)
+    companion object {
+        fun fromDomain(value: GenotypeTest) = GenotypeTestEntity(
+            value.id, value.mouseId, value.locus1, value.locus2, value.combinedGenotype, value.phase,
+            value.samplingDate, value.testDate, value.recommendation, value.originalGenotype,
+            value.comparisonStatus, value.operator, value.notes
+        )
+    }
 }
 @Entity(tableName = "tissue_samplings")
 data class TissueSamplingEntity(
@@ -302,6 +309,12 @@ interface GenotypingDao {
 @Entity(tableName = "genes")
 data class GeneEntity(@PrimaryKey val id: String, val name: String, val shortName: String, val assayType: String, val customAssayTypeName: String, val description: String, val species: String, val isActive: Boolean, val currentVersionId: String) {
     fun toDomain() = Gene(id, name, shortName, assayType, customAssayTypeName, description, species, isActive, currentVersionId)
+    companion object {
+        fun fromDomain(value: Gene) = GeneEntity(
+            value.id, value.name, value.shortName, value.assayType, value.customAssayTypeName,
+            value.description, value.species, value.isActive, value.currentVersionId
+        )
+    }
 }
 @Entity(tableName = "gene_assay_versions")
 data class GeneAssayVersionEntity(@PrimaryKey val id: String, val geneId: String, val versionLabel: String, val payloadJson: String) {
@@ -336,6 +349,12 @@ data class GenotypingSampleEntity(@PrimaryKey val id: String, val batchId: Strin
     fun toDomain(): GenotypingSample = GenotypingSample(id, batchId, mouseId, sampleNumber, runCatching {
         val a = org.json.JSONArray(geneIdsJson); (0 until a.length()).map { a.getString(it) }
     }.getOrDefault(emptyList()), clipStatus)
+    companion object {
+        fun fromDomain(value: GenotypingSample) = GenotypingSampleEntity(
+            value.id, value.batchId, value.mouseId, value.sampleNumber,
+            JSONArray(value.geneIds).toString(), value.clipStatus
+        )
+    }
 }
 @Entity(tableName = "pcr_tasks")
 data class PcrTaskEntity(@PrimaryKey val id: String, val batchId: String, val name: String, val geneId: String, val payloadJson: String) {
@@ -358,6 +377,12 @@ data class PcrGelImageEntity(@PrimaryKey val id: String, val taskId: String, val
 @Entity(tableName = "pcr_lane_mappings")
 data class PcrLaneMappingEntity(@PrimaryKey val id: String, val gelImageId: String, val taskId: String, val laneNumber: Int, val laneType: String, val sampleId: String?, val sampleNumber: Int?, val isEnabled: Boolean, val confirmed: Boolean) {
     fun toDomain() = PCRLaneMapping(id, gelImageId, taskId, laneNumber, laneType, sampleId, sampleNumber, isEnabled, confirmed)
+    companion object {
+        fun fromDomain(value: PCRLaneMapping) = PcrLaneMappingEntity(
+            value.id, value.gelImageId, value.taskId, value.laneNumber, value.laneType,
+            value.sampleId, value.sampleNumber, value.isEnabled, value.confirmed
+        )
+    }
 }
 @Entity(tableName = "pcr_interpretations")
 data class PcrInterpretationEntity(
