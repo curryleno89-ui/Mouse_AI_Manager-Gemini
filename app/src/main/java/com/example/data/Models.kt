@@ -277,7 +277,7 @@ data class ImportRowLike(
     val litterId: String = "",
     val status: String = "存活",
     val notes: String = "",
-    override val rowNumber: Int = 0
+    val rowNumber: Int = 0
 )
 
 data class ImportValidationIssue(val rowNumber: Int, val message: String)
