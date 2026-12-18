@@ -83,6 +83,16 @@ class OverviewSummaryHelperTest {
     }
 
     @Test
+    fun duplicateToeIdComparisonIgnoresCaseAndWhitespace() {
+        val mice = listOf(
+            Mouse(id = "M1", toeId = " a-01 "),
+            Mouse(id = "M2", toeId = "A-01")
+        )
+        val result = OverviewSummaryHelper.computeHomeTodoSummary(ColonySnapshot(mice = mice))
+        assertEquals(listOf("A-01"), result.anomalies.single().duplicateToeIds)
+    }
+
+    @Test
     fun duplicateToeIdIsReportedAsAnomaly() {
         val mice = listOf(
             Mouse(id = "M1", toeId = " A-01 "),
