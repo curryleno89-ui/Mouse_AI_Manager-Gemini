@@ -91,7 +91,21 @@ data class CageChangeSheetEntity(
     val year: Int, val dateStart: String, val dateEnd: String, val weekday: String, val litterStart: String,
     val operator: String, val reviewer: String, val notes: String, val recordsJson: String, val status: String,
     val createdAt: String, val updatedAt: String, val changeLogJson: String
-)
+) {
+    fun toDomain() = CageChangeSheet(
+        id, rackCode, room, groupLabel, weekNo, year, dateStart, dateEnd, weekday,
+        litterStart, operator, reviewer, notes, recordsJson, status, createdAt, updatedAt, changeLogJson
+    )
+
+    companion object {
+        fun fromDomain(value: CageChangeSheet) = CageChangeSheetEntity(
+            value.id, value.rackCode, value.room, value.groupLabel, value.weekNo, value.year,
+            value.dateStart, value.dateEnd, value.weekday, value.litterStart, value.operator,
+            value.reviewer, value.notes, value.recordsJson, value.status, value.createdAt,
+            value.updatedAt, value.changeLogJson
+        )
+    }
+}
 @Entity(tableName = "pending_confirmations")
 data class PendingConfirmationEntity(
     @PrimaryKey val id: String, val originalPrompt: String, val parsedSummary: String, val actionsJson: String,
@@ -189,6 +203,19 @@ data class SystemSettingsEntity(
 
 @Dao
 interface ColonyDao {
+    // Observable tables are combined by ColonyRepository into one consistent UI snapshot.
+    @Query("SELECT * FROM mice ORDER BY id") fun observeMice(): kotlinx.coroutines.flow.Flow<List<MouseEntity>>
+    @Query("SELECT * FROM cages ORDER BY id") fun observeCages(): kotlinx.coroutines.flow.Flow<List<CageEntity>>
+    @Query("SELECT * FROM litters ORDER BY birthDate, id") fun observeLitters(): kotlinx.coroutines.flow.Flow<List<LitterEntity>>
+    @Query("SELECT * FROM facility_zones ORDER BY name") fun observeZones(): kotlinx.coroutines.flow.Flow<List<FacilityZoneEntity>>
+    @Query("SELECT * FROM facility_racks ORDER BY sortOrder, code") fun observeRacks(): kotlinx.coroutines.flow.Flow<List<FacilityRackEntity>>
+    @Query("SELECT * FROM genotype_tests ORDER BY testDate") fun observeGenotypeTests(): kotlinx.coroutines.flow.Flow<List<GenotypeTestEntity>>
+    @Query("SELECT * FROM tissue_samplings ORDER BY samplingDate") fun observeTissueSamplings(): kotlinx.coroutines.flow.Flow<List<TissueSamplingEntity>>
+    @Query("SELECT * FROM cage_change_sheets ORDER BY updatedAt DESC") fun observeCageChangeSheets(): kotlinx.coroutines.flow.Flow<List<CageChangeSheetEntity>>
+    @Query("SELECT * FROM audit_logs ORDER BY timestamp DESC") fun observeAuditLogs(): kotlinx.coroutines.flow.Flow<List<AuditLogEntity>>
+    @Query("SELECT * FROM primer_loci ORDER BY name") fun observePrimerLoci(): kotlinx.coroutines.flow.Flow<List<PrimerLocusEntity>>
+    @Query("SELECT * FROM pending_confirmations WHERE status = '待确认' ORDER BY createdAt DESC LIMIT 1")
+    fun observePendingConfirmation(): kotlinx.coroutines.flow.Flow<PendingConfirmationEntity?>
     @Query("SELECT * FROM mice ORDER BY id") suspend fun getMice(): List<MouseEntity>
     @Query("SELECT * FROM mice ORDER BY id") fun observeMice(): kotlinx.coroutines.flow.Flow<List<MouseEntity>>
     @Query("SELECT * FROM mice WHERE id = :id LIMIT 1") suspend fun getMouse(id: String): MouseEntity?
@@ -227,6 +254,13 @@ interface ColonyDao {
 
 @Dao
 interface GenotypingDao {
+    @Query("SELECT * FROM genes ORDER BY name") fun observeGenes(): kotlinx.coroutines.flow.Flow<List<GeneEntity>>
+    @Query("SELECT * FROM genotyping_batches ORDER BY date DESC, id") fun observeBatches(): kotlinx.coroutines.flow.Flow<List<GenotypingBatchEntity>>
+    @Query("SELECT * FROM genotyping_samples ORDER BY batchId, sampleNumber") fun observeSamples(): kotlinx.coroutines.flow.Flow<List<GenotypingSampleEntity>>
+    @Query("SELECT * FROM pcr_tasks ORDER BY id") fun observeTasks(): kotlinx.coroutines.flow.Flow<List<PcrTaskEntity>>
+    @Query("SELECT * FROM pcr_gel_images ORDER BY id") fun observeGelImages(): kotlinx.coroutines.flow.Flow<List<PcrGelImageEntity>>
+    @Query("SELECT * FROM pcr_lane_mappings ORDER BY gelImageId, laneNumber") fun observeLaneMappings(): kotlinx.coroutines.flow.Flow<List<PcrLaneMappingEntity>>
+    @Query("SELECT * FROM pcr_interpretations ORDER BY taskId, sampleNumber") fun observeInterpretations(): kotlinx.coroutines.flow.Flow<List<PcrInterpretationEntity>>
     @Query("SELECT * FROM genes ORDER BY name") suspend fun getGenes(): List<GeneEntity>
     @Query("SELECT * FROM genes WHERE id = :id LIMIT 1") suspend fun getGeneById(id: String): GeneEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertGene(value: GeneEntity)
