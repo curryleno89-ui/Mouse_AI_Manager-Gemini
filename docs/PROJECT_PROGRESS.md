@@ -140,3 +140,12 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - Commits: `e275de9` (implementation), `98d0d51` (tests).
 - Verification: tests have been authored but have not yet been executed. The current CI run for the preceding head was in progress when checked; no successful build or test result is claimed. This implementation restores only the picker tree contract; the broader `DataCenterExporter.resolveCagePlacement`, `CageLayoutHelper`, cage type constants, and missing repository remain separate blockers.
 - `main` remains untouched; PR #2 remains Draft.
+
+
+## 2026-12-19 — Cage type and placement compatibility
+
+- Added string-compatible `CageType` constants (`NORMAL`, `BREEDING`, `ISOLATION`, `QUARANTINE`, `OTHER`, `ALL`) to preserve the current UI's existing cage type representation.
+- Added `CagePlacement` and `DataCenterExporter.resolveCagePlacement`. Resolution prioritizes an explicit `rackCode`; when absent, it recognizes numeric rack prefixes in labels such as `1A2`, recognizes plain coordinates such as `B4` without inventing a rack number, and leaves unknown identifiers unassigned.
+- Extended `CageTreeCompatibilityTest` with explicit/legacy/unknown placement cases and cage type option checks.
+- Commits: `b6b481b` (compatibility implementation), `c8ed920` (tests).
+- Verification: tests are authored but not yet executed. The legacy physical room-layout catalog and its row/column capacity rules are still not reconstructed; this change deliberately does not invent room layouts.
