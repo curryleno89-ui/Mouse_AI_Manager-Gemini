@@ -73,3 +73,15 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - Fixed an accidental duplicate `observeMice()` declaration during the DAO edit before proceeding.
 - Commits: `3341af0`, `9642bf6`, `09d91c0`, `47ac0a0`.
 - Not yet complete: `ColonyRepository` itself is still absent; the new flows are persistence primitives only. No Android compile, Room schema validation, migration test, or unit test has been run in this environment.
+
+
+## 2026-12-19 — CI failure re-triage and repository integration gate
+
+- Checked the latest branch head: `7cbe72f96bca8e5a8b5b0d5c286d34a7c4b24323`.
+- Android CI run `50332601584` completed with failure in `:app:compileDebugKotlin`; unit tests did not execute and debug APK build was skipped. This is a confirmed failure, not a pending run.
+- The compile diagnostics confirm that the blocker is broader than the missing `ColonyRepository`: existing screens also require model/UI contracts that are not present in the reconstructed domain layer. Examples include litter status/label/date helpers, mouse age/zone and incomplete-state accessors, settings/stats snapshot properties, and String-vs-enum compatibility at existing UI call sites.
+- The data package currently contains the reconstructed model/helper/Room files, but no `ColonyRepository.kt`, `GenotypingPersistence.kt`, or `GenotypingRepositorySupport.kt`. The colony DAO also lacks several write/query operations needed by the ViewModel (for example batch updates, status transitions, relation-aware weaning, full backup/restore, and confirmation execution).
+- Repository implementation is therefore gated on a systematic call-site contract reconciliation. Adding a partial repository now would merely move unresolved references around and risk inventing business behavior.
+- The current Room schema/migration path also remains unverified: CI compilation fails before Room migration tests can run, and no dedicated migration fixture test was found in the current test tree.
+- Next implementation order: (1) reconcile existing screen/model contracts against the actual UI source, (2) define repository method contracts from every ViewModel call site, (3) implement DAO support and repository transactions, (4) add migration fixtures and persistence tests, then rerun CI.
+- No application source code was changed in this triage step. `main` remains untouched and PR #2 remains Draft.
