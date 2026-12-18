@@ -323,7 +323,9 @@ data class PCRInterpretation(
     val geneName: String,
     val gelImageId: String,
     val laneNumber: Int,
-    val resultValue: String
+    val resultValue: String,
+    val version: Int = 1,
+    val revisions: List<GelInterpretationRevision> = emptyList()
 )
 
 data class GenotypingSample(
