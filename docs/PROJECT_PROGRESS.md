@@ -1,6 +1,6 @@
 # MouseLab Android Recovery — Project Progress
 
-Last updated: 2026-12-18 (incomplete-profile helper tests added)
+Last updated: 2026-12-18 (Room database singleton accessor restored)
 
 ## Current position
 
@@ -29,6 +29,8 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - Commit `18ff184` adds `version` and `revisions` to the `PCRInterpretation` domain model and maps those fields to/from `PcrInterpretationEntity.revisionsJson`.
 - Commit `1e56ee1` adds insert/upsert/delete DAO methods for genes, assay versions, batches, samples, PCR tasks, gel images, lane mappings and interpretations.
 - Commit `28e7965` adds focused round-trip unit tests for assay versions, PCR task snapshots, gel viewer state and interpretation revision history.
+
+- Commit `622cc9f` adds a thread-safe `MouseLabDatabase.getInstance(context)` accessor using the application context and synchronized lazy initialization, matching the construction path in `MainActivity`. This removes one concrete unresolved reference; it does not establish that the database schema, migrations, or full application compile successfully.
 
 ## Known blockers / incomplete work
 
