@@ -419,7 +419,7 @@ data class PcrInterpretationEntity(
         GeneEntity::class, GeneAssayVersionEntity::class, GenotypingBatchEntity::class, GenotypingSampleEntity::class,
         PcrTaskEntity::class, PcrGelImageEntity::class, PcrLaneMappingEntity::class, PcrInterpretationEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(RoomConverters::class)
@@ -489,7 +489,17 @@ abstract class MouseLabDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS pcr_interpretations (id TEXT NOT NULL PRIMARY KEY, taskId TEXT NOT NULL, batchId TEXT NOT NULL, sampleId TEXT NOT NULL, sampleNumber INTEGER NOT NULL, mouseId TEXT NOT NULL, geneId TEXT NOT NULL, geneName TEXT NOT NULL, gelImageId TEXT NOT NULL, laneNumber INTEGER NOT NULL, resultValue TEXT NOT NULL, version INTEGER NOT NULL, revisionsJson TEXT NOT NULL)")
             }
         }
-        val ALL_MIGRATIONS = arrayOf(MIGRATION_2_3, MIGRATION_3_4)
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!hasColumn(db, "genotyping_batches", "batchCode")) {
+                    db.execSQL("ALTER TABLE genotyping_batches ADD COLUMN batchCode TEXT NOT NULL DEFAULT ''")
+                }
+                if (!hasColumn(db, "genotyping_batches", "createdAt")) {
+                    db.execSQL("ALTER TABLE genotyping_batches ADD COLUMN createdAt TEXT NOT NULL DEFAULT ''")
+                }
+            }
+        }
+        val ALL_MIGRATIONS = arrayOf(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
         private fun hasColumn(db: SupportSQLiteDatabase, table: String, column: String): Boolean =
             db.query("PRAGMA table_info($table)").use { cursor ->
                 val index = cursor.getColumnIndex("name")
