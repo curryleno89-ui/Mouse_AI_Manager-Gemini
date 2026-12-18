@@ -320,8 +320,8 @@ data class GenotypingBatchEntity(
     val operator: String,
     val notes: String,
     val status: String,
-    val batchCode: String = "",
-    val createdAt: String = ""
+    @ColumnInfo(defaultValue = "''") val batchCode: String = "",
+    @ColumnInfo(defaultValue = "''") val createdAt: String = ""
 ) {
     fun toDomain() = GenotypingBatch(id, batchCode, name, date, operator, notes, status, createdAt)
     companion object {
