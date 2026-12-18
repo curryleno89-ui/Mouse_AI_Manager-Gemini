@@ -241,7 +241,12 @@ data class GeneEntity(@PrimaryKey val id: String, val name: String, val shortNam
 }
 @Entity(tableName = "gene_assay_versions")
 data class GeneAssayVersionEntity(@PrimaryKey val id: String, val geneId: String, val versionLabel: String, val payloadJson: String) {
-    fun toDomain(): GeneAssayVersion = runCatching { GeneAssayVersion(id = id, geneId = geneId, versionLabel = versionLabel) }.getOrDefault(GeneAssayVersion(id, geneId, versionLabel))
+    fun toDomain(): GeneAssayVersion = GenotypingJson.decodeAssayVersion(id, geneId, versionLabel, payloadJson)
+    companion object {
+        fun fromDomain(value: GeneAssayVersion) = GeneAssayVersionEntity(
+            value.id, value.geneId, value.versionLabel, GenotypingJson.encodeAssayVersion(value)
+        )
+    }
 }
 @Entity(tableName = "genotyping_batches")
 data class GenotypingBatchEntity(@PrimaryKey val id: String, val name: String, val date: String, val operator: String, val notes: String, val status: String)
@@ -253,11 +258,21 @@ data class GenotypingSampleEntity(@PrimaryKey val id: String, val batchId: Strin
 }
 @Entity(tableName = "pcr_tasks")
 data class PcrTaskEntity(@PrimaryKey val id: String, val batchId: String, val name: String, val geneId: String, val payloadJson: String) {
-    fun toDomain(): PCRTask = PCRTask(id = id, batchId = batchId, name = name, geneId = geneId)
+    fun toDomain(): PCRTask = GenotypingJson.decodeTask(id, batchId, name, geneId, payloadJson)
+    companion object {
+        fun fromDomain(value: PCRTask) = PcrTaskEntity(
+            value.id, value.batchId, value.name, value.geneId, GenotypingJson.encodeTask(value)
+        )
+    }
 }
 @Entity(tableName = "pcr_gel_images")
 data class PcrGelImageEntity(@PrimaryKey val id: String, val taskId: String, val imagePath: String, val payloadJson: String) {
-    fun toDomain(): PCRGelImage = PCRGelImage(id = id, taskId = taskId, imagePath = imagePath)
+    fun toDomain(): PCRGelImage = GenotypingJson.decodeGel(id, taskId, imagePath, payloadJson)
+    companion object {
+        fun fromDomain(value: PCRGelImage) = PcrGelImageEntity(
+            value.id, value.taskId, value.imagePath, GenotypingJson.encodeGel(value)
+        )
+    }
 }
 @Entity(tableName = "pcr_lane_mappings")
 data class PcrLaneMappingEntity(@PrimaryKey val id: String, val gelImageId: String, val taskId: String, val laneNumber: Int, val laneType: String, val sampleId: String?, val sampleNumber: Int?, val isEnabled: Boolean, val confirmed: Boolean) {
@@ -347,4 +362,139 @@ abstract class MouseLabDatabase : RoomDatabase() {
         fun create(context: Context, name: String = "mouselab.db"): MouseLabDatabase =
             Room.databaseBuilder(context, MouseLabDatabase::class.java, name).addMigrations(*ALL_MIGRATIONS).build()
     }
+}
+
+
+/** Explicit JSON snapshots keep nested assay/task/viewer settings stable across database reopen. */
+private object GenotypingJson {
+    private fun JSONObject.obj(key: String) = optJSONObject(key) ?: JSONObject()
+    private fun JSONObject.arr(key: String) = optJSONArray(key) ?: JSONArray()
+    private fun JSONObject.str(key: String, fallback: String = "") = optString(key, fallback).let { if (it == "null") fallback else it }
+    private fun JSONObject.num(key: String, fallback: Double = 0.0) = if (has(key) && !isNull(key)) optDouble(key, fallback) else fallback
+    private fun JSONObject.int(key: String, fallback: Int = 0) = if (has(key) && !isNull(key)) optInt(key, fallback) else fallback
+    private fun JSONObject.bool(key: String, fallback: Boolean = false) = if (has(key) && !isNull(key)) optBoolean(key, fallback) else fallback
+    private fun <T> JSONArray.mapItems(block: (JSONObject) -> T): List<T> =
+        (0 until length()).mapNotNull { optJSONObject(it)?.let(block) }
+
+    private fun primer(v: PrimerSpec) = JSONObject().apply {
+        put("id",v.id); put("name",v.name); put("direction",v.direction); put("sequence",v.sequence)
+        put("volumeUl",v.volumeUl); put("systemTag",v.systemTag.name)
+    }
+    private fun readPrimer(o: JSONObject) = PrimerSpec(
+        id=o.str("id",UUID.randomUUID().toString()), name=o.str("name"),
+        direction=o.str("direction"), sequence=o.str("sequence"), volumeUl=o.num("volumeUl"),
+        systemTag=runCatching { PcrSystemTag.valueOf(o.str("systemTag","PRIMARY")) }.getOrDefault(PcrSystemTag.PRIMARY)
+    )
+    private fun ingredient(v: PcrRecipeIngredient) = JSONObject().apply {
+        put("name",v.name); put("singleRxnVolumeUl",v.singleRxnVolumeUl); put("unit",v.unit); put("isCommonMasterMix",v.isCommonMasterMix)
+    }
+    private fun readIngredient(o: JSONObject) = PcrRecipeIngredient(
+        o.str("name"),o.num("singleRxnVolumeUl"),o.str("unit","μL"),o.bool("isCommonMasterMix")
+    )
+    private fun stage(v: PcrProgramStage) = JSONObject().apply {
+        put("id",v.id); put("name",v.name); put("kind",v.kind.name); put("cycles",v.cycles)
+        put("steps",JSONArray().apply { v.steps.forEach { s -> put(JSONObject().apply {
+            put("id",s.id); put("stepNumber",s.stepNumber); put("temperatureC",s.temperatureC)
+            put("durationValue",s.durationValue); put("durationUnit",s.durationUnit)
+        }) } })
+    }
+    private fun readStage(o: JSONObject) = PcrProgramStage(
+        id=o.str("id",UUID.randomUUID().toString()), name=o.str("name"),
+        kind=runCatching { PcrStageKind.valueOf(o.str("kind","OTHER")) }.getOrDefault(PcrStageKind.OTHER),
+        cycles=o.int("cycles",1), steps=o.arr("steps").mapItems { s ->
+            PcrTempStep(s.str("id",UUID.randomUUID().toString()),s.int("stepNumber",1),s.num("temperatureC"),s.int("durationValue"),s.str("durationUnit","s"))
+        }
+    )
+    fun encodeAssayVersion(v: GeneAssayVersion) = JSONObject().apply {
+        put("primers",JSONArray().apply { v.primers.forEach { put(primer(it)) } })
+        put("expectedBands",JSONArray().apply { v.expectedBands.forEach { b -> put(JSONObject().apply { put("label",b.label); put("sizeBp",b.sizeBp); put("shouldAppear",b.shouldAppear) }) } })
+        put("genotypeRules",JSONArray().apply { v.genotypeRules.forEach { r -> put(JSONObject().apply {
+            put("id",r.id); put("resultLabel",r.resultLabel); put("requiredBands",JSONObject().apply { r.requiredBands.forEach { (k,value) -> put(k,value) } })
+        }) } })
+        put("recipeItems",JSONArray().apply { v.recipeItems.forEach { put(ingredient(it)) } })
+        put("totalVolumeUl",v.totalVolumeUl); put("autoCalcWater",v.autoCalcWater); put("pcrProgram",v.pcrProgram)
+        put("programStages",JSONArray().apply { v.programStages.forEach { put(stage(it)) } })
+        put("controlPrimers",JSONArray().apply { v.controlPrimers.forEach { put(primer(it)) } })
+        put("controlRecipeItems",JSONArray().apply { v.controlRecipeItems.forEach { put(ingredient(it)) } })
+        put("controlTotalVolumeUl",v.controlTotalVolumeUl); put("controlAutoCalcWater",v.controlAutoCalcWater)
+        put("controlProgramStages",JSONArray().apply { v.controlProgramStages.forEach { put(stage(it)) } })
+        put("notes",v.notes)
+    }.toString()
+    fun decodeAssayVersion(id:String,geneId:String,label:String,json:String):GeneAssayVersion = runCatching {
+        val o=JSONObject(json)
+        GeneAssayVersion(
+            id=id,geneId=geneId,versionLabel=label,
+            primers=o.arr("primers").mapItems(::readPrimer),
+            expectedBands=o.arr("expectedBands").mapItems { GeneBandSpec(it.str("label"),if(it.isNull("sizeBp")) null else it.int("sizeBp"),it.bool("shouldAppear",true)) },
+            genotypeRules=o.arr("genotypeRules").mapItems { r ->
+                val bands=r.obj("requiredBands"); val map=mutableMapOf<String,Boolean>()
+                bands.keys().forEach { k -> map[k]=bands.optBoolean(k) }
+                GenotypeComboRule(r.str("id",UUID.randomUUID().toString()),r.str("resultLabel"),map)
+            },
+            recipeItems=o.arr("recipeItems").mapItems(::readIngredient), totalVolumeUl=o.num("totalVolumeUl",20.0),
+            autoCalcWater=o.bool("autoCalcWater"),pcrProgram=o.str("pcrProgram"),
+            programStages=o.arr("programStages").mapItems(::readStage),
+            controlPrimers=o.arr("controlPrimers").mapItems(::readPrimer),
+            controlRecipeItems=o.arr("controlRecipeItems").mapItems(::readIngredient),
+            controlTotalVolumeUl=o.num("controlTotalVolumeUl",20.0),
+            controlAutoCalcWater=o.bool("controlAutoCalcWater"),
+            controlProgramStages=o.arr("controlProgramStages").mapItems(::readStage),notes=o.str("notes")
+        )
+    }.getOrElse { GeneAssayVersion(id=id,geneId=geneId,versionLabel=label) }
+
+    private fun recipeLine(v:PcrRecipeLine)=JSONObject().apply {
+        put("name",v.name);put("singleRxnVolumeUl",v.singleRxnVolumeUl);put("calculatedVolumeUl",v.calculatedVolumeUl)
+        put("actualVolumeUl",v.actualVolumeUl);put("reactionMultiplier",v.reactionMultiplier)
+        put("isCommonMasterMix",v.isCommonMasterMix);put("isOverridden",v.isOverridden)
+        put("overrideReason",v.overrideReason);put("overrideOperator",v.overrideOperator)
+    }
+    private fun readRecipeLine(o:JSONObject)=PcrRecipeLine(
+        o.str("name"),o.num("singleRxnVolumeUl"),o.num("calculatedVolumeUl"),
+        o.num("actualVolumeUl",o.num("calculatedVolumeUl")),o.int("reactionMultiplier"),
+        o.bool("isCommonMasterMix"),o.bool("isOverridden"),o.str("overrideReason"),o.str("overrideOperator")
+    )
+    private fun snapshot(v:PcrRecipeSnapshot)=JSONObject().apply {
+        put("items",JSONArray().apply { v.items.forEach { put(recipeLine(it)) } })
+        put("expectedBandsSummary",v.expectedBandsSummary)
+        put("programStages",JSONArray().apply { v.programStages.forEach { put(stage(it)) } })
+    }
+    private fun readSnapshot(o:JSONObject)=PcrRecipeSnapshot(
+        o.arr("items").mapItems(::readRecipeLine),o.str("expectedBandsSummary"),o.arr("programStages").mapItems(::readStage)
+    )
+    fun encodeTask(v:PCRTask)=JSONObject().apply {
+        put("geneName",v.geneName);put("assayVersionId",v.assayVersionId);put("sampleIds",JSONArray(v.sampleIds))
+        put("calculation",JSONObject().apply {
+            put("sampleCount",v.calculation.sampleCount);put("samplesPerRow",v.calculation.samplesPerRow)
+            put("rowsNeeded",v.calculation.rowsNeeded);put("positiveControls",v.calculation.positiveControls)
+            put("negativeControls",v.calculation.negativeControls);put("ladderLanes",v.calculation.ladderLanes)
+            put("totalReactions",v.calculation.totalReactions);put("isValid",v.calculation.isValid)
+        })
+        put("recipeSnapshot",snapshot(v.recipeSnapshot));put("controlRecipeSnapshot",v.controlRecipeSnapshot?.let(::snapshot))
+        put("status",v.status);put("operator",v.operator);put("experimentDate",v.experimentDate);put("notes",v.notes)
+    }.toString()
+    fun decodeTask(id:String,batchId:String,name:String,geneId:String,json:String):PCRTask=runCatching {
+        val o=JSONObject(json);val m=o.obj("calculation")
+        PCRTask(id,batchId,name,geneId,o.str("geneName"),o.str("assayVersionId"),
+            (0 until o.arr("sampleIds").length()).map { o.arr("sampleIds").optString(it) },
+            PcrMixCalculation(m.int("sampleCount"),m.int("samplesPerRow",23),m.int("rowsNeeded"),
+                m.int("positiveControls"),m.int("negativeControls"),m.int("ladderLanes"),m.int("totalReactions"),m.bool("isValid")),
+            readSnapshot(o.obj("recipeSnapshot")),if(o.isNull("controlRecipeSnapshot")) null else readSnapshot(o.obj("controlRecipeSnapshot")),
+            o.str("status","待实验"),o.str("operator"),o.str("experimentDate"),o.str("notes"))
+    }.getOrElse { PCRTask(id=id,batchId=batchId,name=name,geneId=geneId) }
+
+    fun encodeGel(v:PCRGelImage)=JSONObject().apply {
+        put("imageWidth",v.imageWidth);put("imageHeight",v.imageHeight);put("machinePreset",v.machinePreset.name)
+        put("lanesPerRow",v.lanesPerRow);put("rowCount",v.rowCount);put("zoomScale",v.zoomScale.toDouble())
+        put("horizontalAdjust",v.horizontalAdjust.toDouble());put("verticalAdjust",v.verticalAdjust.toDouble())
+        put("overlayOffsetX",v.overlayOffsetX.toDouble());put("overlayOffsetY",v.overlayOffsetY.toDouble())
+        put("showOverlay",v.showOverlay);put("notes",v.notes)
+    }.toString()
+    fun decodeGel(id:String,taskId:String,path:String,json:String):PCRGelImage=runCatching {
+        val o=JSONObject(json)
+        PCRGelImage(id,taskId,path,o.int("imageWidth"),o.int("imageHeight"),
+            runCatching { MachineGelPreset.valueOf(o.str("machinePreset","CUSTOM")) }.getOrDefault(MachineGelPreset.CUSTOM),
+            o.int("lanesPerRow",25),o.int("rowCount",1),o.num("zoomScale",1.0).toFloat(),
+            o.num("horizontalAdjust").toFloat(),o.num("verticalAdjust").toFloat(),
+            o.num("overlayOffsetX").toFloat(),o.num("overlayOffsetY").toFloat(),o.bool("showOverlay",true),o.str("notes"))
+    }.getOrElse { PCRGelImage(id=id,taskId=taskId,imagePath=path) }
 }
