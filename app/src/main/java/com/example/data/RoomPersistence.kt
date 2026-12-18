@@ -226,7 +226,7 @@ abstract class MouseLabDatabase : RoomDatabase() {
                 if (!hasColumn(db, "system_settings", "nextMouseSeq")) {
                     db.execSQL("ALTER TABLE system_settings ADD COLUMN nextMouseSeq INTEGER NOT NULL DEFAULT 1")
                 }
-                db.execSQL("UPDATE system_settings SET nextMouseSeq = MAX(nextMouseSeq, COALESCE((SELECT MAX(CAST(substr(id, -6) AS INTEGER)) + 1 FROM mice WHERE id GLOB 'M-[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]'), 1))")
+                db.execSQL("UPDATE system_settings SET nextMouseSeq = MAX(nextMouseSeq, COALESCE((SELECT MAX(CAST(substr(id, -6) AS INTEGER)) + 1 FROM mice WHERE id LIKE 'M-%'), 1))")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_mice_toeId ON mice(toeId)")
                 db.execSQL("DROP TABLE mouse_id_map")
             }
