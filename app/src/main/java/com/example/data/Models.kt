@@ -161,39 +161,42 @@ data class LitterStartInfo(
     val existingLitters: List<Litter> = emptyList()
 )
 
-enum class ActionType(val wireValue: String) {
-    ADD_LITTER("add_litter"),
-    UPDATE_LITTER("update_litter"),
-    NUMBER_LITTER("number_litter"),
-    BATCH_CAGE_ENTRY("batch_cage_entry"),
-    TRANSFER_CAGE("transfer_cage"),
-    MARK_DEATH("mark_death"),
-    UNMARK_DEATH("unmark_death"),
-    UNMARK_LITTER_DEATH("unmark_litter_death"),
-    RENAME_LITTER("rename_litter"),
-    BATCH_GENOTYPE("batch_genotype"),
-    GENOTYPE_ENTRY("genotype_entry"),
-    UPDATE_MOUSE("update_mouse"),
-    UPDATE_MOUSE_NOTES("update_mouse_notes"),
-    TISSUE_SAMPLING("tissue_sampling"),
-    START_BREEDING("start_breeding"),
-    END_BREEDING("end_breeding"),
-    BATCH_TRANSFER_ZONE("batch_transfer_zone"),
-    WEAN_LITTER("wean_litter"),
-    REGENOTYPE_SAMPLE("regenotype_sample"),
-    REGENOTYPE_RESULT("regenotype_result"),
-    DELETE_CAGE("delete_cage"),
-    DELETE_MOUSE("delete_mouse");
-
-    companion object {
-        val ALL: Set<String> = entries.map { it.wireValue }.toSet()
-        fun from(value: String): ActionType? = entries.firstOrNull { it.wireValue == value }
-    }
+object ActionType {
+    const val CREATE_MOUSE = "create_mouse"
+    const val ADD_LITTER = "add_litter"
+    const val UPDATE_LITTER = "update_litter"
+    const val NUMBER_LITTER = "number_litter"
+    const val BATCH_CAGE_ENTRY = "batch_cage_entry"
+    const val TRANSFER_CAGE = "transfer_cage"
+    const val MARK_DEATH = "mark_death"
+    const val UNMARK_DEATH = "unmark_death"
+    const val UNMARK_LITTER_DEATH = "unmark_litter_death"
+    const val RENAME_LITTER = "rename_litter"
+    const val BATCH_GENOTYPE = "batch_genotype"
+    const val GENOTYPE_ENTRY = "genotype_entry"
+    const val UPDATE_MOUSE = "update_mouse"
+    const val UPDATE_MOUSE_NOTES = "update_mouse_notes"
+    const val TISSUE_SAMPLING = "tissue_sampling"
+    const val START_BREEDING = "start_breeding"
+    const val END_BREEDING = "end_breeding"
+    const val BATCH_TRANSFER_ZONE = "batch_transfer_zone"
+    const val WEAN_LITTER = "wean_litter"
+    const val REGENOTYPE_SAMPLE = "regenotype_sample"
+    const val REGENOTYPE_RESULT = "regenotype_result"
+    const val DELETE_CAGE = "delete_cage"
+    const val DELETE_MOUSE = "delete_mouse"
+    val ALL: Set<String> = setOf(
+        CREATE_MOUSE, ADD_LITTER, UPDATE_LITTER, NUMBER_LITTER, BATCH_CAGE_ENTRY,
+        TRANSFER_CAGE, MARK_DEATH, UNMARK_DEATH, UNMARK_LITTER_DEATH, RENAME_LITTER,
+        BATCH_GENOTYPE, GENOTYPE_ENTRY, UPDATE_MOUSE, UPDATE_MOUSE_NOTES, TISSUE_SAMPLING,
+        START_BREEDING, END_BREEDING, BATCH_TRANSFER_ZONE, WEAN_LITTER,
+        REGENOTYPE_SAMPLE, REGENOTYPE_RESULT, DELETE_CAGE, DELETE_MOUSE
+    )
 }
 
 data class ProposedAction(
     val id: String = UUID.randomUUID().toString(),
-    val type: ActionType,
+    val type: String,
     val summary: String = "",
     val payloadJson: String = "{}",
     val missingFields: List<String> = emptyList(),
