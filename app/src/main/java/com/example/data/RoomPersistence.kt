@@ -227,12 +227,42 @@ interface ColonyDao {
 @Dao
 interface GenotypingDao {
     @Query("SELECT * FROM genes ORDER BY name") suspend fun getGenes(): List<GeneEntity>
+    @Query("SELECT * FROM genes WHERE id = :id LIMIT 1") suspend fun getGeneById(id: String): GeneEntity?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertGene(value: GeneEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertGenes(values: List<GeneEntity>)
+    @Query("DELETE FROM genes WHERE id = :id") suspend fun deleteGene(id: String)
+
     @Query("SELECT * FROM gene_assay_versions WHERE geneId = :geneId ORDER BY versionLabel") suspend fun getVersionsForGene(geneId: String): List<GeneAssayVersionEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertAssayVersion(value: GeneAssayVersionEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertAssayVersions(values: List<GeneAssayVersionEntity>)
+    @Query("DELETE FROM gene_assay_versions WHERE id = :id") suspend fun deleteAssayVersion(id: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertBatch(value: GenotypingBatchEntity)
+    @Query("SELECT * FROM genotyping_batches WHERE id = :id LIMIT 1") suspend fun getBatchById(id: String): GenotypingBatchEntity?
+    @Query("DELETE FROM genotyping_batches WHERE id = :id") suspend fun deleteBatch(id: String)
+
     @Query("SELECT * FROM genotyping_samples WHERE batchId = :batchId ORDER BY sampleNumber") suspend fun getSamplesForBatch(batchId: String): List<GenotypingSampleEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertSample(value: GenotypingSampleEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertSamples(values: List<GenotypingSampleEntity>)
+    @Query("DELETE FROM genotyping_samples WHERE id = :id") suspend fun deleteSample(id: String)
+
     @Query("SELECT * FROM pcr_tasks WHERE id = :id LIMIT 1") suspend fun getTaskById(id: String): PcrTaskEntity?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertTask(value: PcrTaskEntity)
+    @Query("DELETE FROM pcr_tasks WHERE id = :id") suspend fun deleteTask(id: String)
+
     @Query("SELECT * FROM pcr_gel_images WHERE taskId = :taskId ORDER BY rowCount, id") suspend fun getGelImagesForTask(taskId: String): List<PcrGelImageEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertGelImage(value: PcrGelImageEntity)
+    @Query("DELETE FROM pcr_gel_images WHERE id = :id") suspend fun deleteGelImage(id: String)
+
     @Query("SELECT * FROM pcr_lane_mappings WHERE gelImageId = :gelId ORDER BY laneNumber") suspend fun getLaneMappingsForGel(gelId: String): List<PcrLaneMappingEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertLaneMapping(value: PcrLaneMappingEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertLaneMappings(values: List<PcrLaneMappingEntity>)
+    @Query("DELETE FROM pcr_lane_mappings WHERE id = :id") suspend fun deleteLaneMapping(id: String)
+
     @Query("SELECT * FROM pcr_interpretations WHERE taskId = :taskId ORDER BY sampleNumber") suspend fun getInterpretationsForTask(taskId: String): List<PcrInterpretationEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertInterpretation(value: PcrInterpretationEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertInterpretations(values: List<PcrInterpretationEntity>)
+    @Query("DELETE FROM pcr_interpretations WHERE id = :id") suspend fun deleteInterpretation(id: String)
 }
 
 @Entity(tableName = "genes")
@@ -279,7 +309,56 @@ data class PcrLaneMappingEntity(@PrimaryKey val id: String, val gelImageId: Stri
     fun toDomain() = PCRLaneMapping(id, gelImageId, taskId, laneNumber, laneType, sampleId, sampleNumber, isEnabled, confirmed)
 }
 @Entity(tableName = "pcr_interpretations")
-data class PcrInterpretationEntity(@PrimaryKey val id: String, val taskId: String, val batchId: String, val sampleId: String, val sampleNumber: Int, val mouseId: String, val geneId: String, val geneName: String, val gelImageId: String, val laneNumber: Int, val resultValue: String, val version: Int, val revisionsJson: String)
+data class PcrInterpretationEntity(
+    @PrimaryKey val id: String,
+    val taskId: String,
+    val batchId: String,
+    val sampleId: String,
+    val sampleNumber: Int,
+    val mouseId: String,
+    val geneId: String,
+    val geneName: String,
+    val gelImageId: String,
+    val laneNumber: Int,
+    val resultValue: String,
+    val version: Int,
+    val revisionsJson: String
+) {
+    fun toDomain(): PCRInterpretation = PCRInterpretation(
+        id, taskId, batchId, sampleId, sampleNumber, mouseId, geneId, geneName,
+        gelImageId, laneNumber, resultValue, version, decodeRevisions(revisionsJson)
+    )
+
+    companion object {
+        fun fromDomain(value: PCRInterpretation): PcrInterpretationEntity =
+            PcrInterpretationEntity(
+                value.id, value.taskId, value.batchId, value.sampleId, value.sampleNumber,
+                value.mouseId, value.geneId, value.geneName, value.gelImageId, value.laneNumber,
+                value.resultValue, value.version, encodeRevisions(value.revisions)
+            )
+
+        private fun encodeRevisions(values: List<GelInterpretationRevision>): String =
+            JSONArray().apply {
+                values.forEach { revision ->
+                    put(org.json.JSONObject().apply {
+                        put("resultValue", revision.resultValue)
+                        put("version", revision.version)
+                    })
+                }
+            }.toString()
+
+        private fun decodeRevisions(json: String): List<GelInterpretationRevision> = runCatching {
+            val array = JSONArray(json)
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                GelInterpretationRevision(
+                    resultValue = item.optString("resultValue", ""),
+                    version = item.optInt("version", 1)
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+}
 
 @Database(
     entities = [
