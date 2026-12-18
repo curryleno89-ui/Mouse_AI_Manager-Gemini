@@ -62,3 +62,14 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - Added a regression test for mixed-case / whitespace variants.
 - Commits: `9f84f58` (normalization fix), `5ee8457` (regression test).
 - Verification status: source and test changes committed; no Android build or unit-test execution has been performed in this environment. This is a targeted correctness fix, not evidence that the overall module compiles.
+
+
+## 2026-12-18 — Room repository groundwork
+
+- Added Flow query accessors for the colony tables (mice, cages, litters, zones, racks, genotype tests, tissue samplings, cage-change sheets, audit logs, primer loci, and pending confirmations) so a repository can expose live snapshots without polling.
+- Added Flow query accessors for genotyping genes, batches, samples, PCR tasks, gel images, lane mappings, and interpretations.
+- Added `CageChangeSheetEntity` ↔ `CageChangeSheet` conversion.
+- Added persisted batch code and creation timestamp fields to `GenotypingBatchEntity`; bumped Room schema from v4 to v5 and added `MIGRATION_4_5` with explicit default values for existing rows.
+- Fixed an accidental duplicate `observeMice()` declaration during the DAO edit before proceeding.
+- Commits: `3341af0`, `9642bf6`, `09d91c0`, `47ac0a0`.
+- Not yet complete: `ColonyRepository` itself is still absent; the new flows are persistence primitives only. No Android compile, Room schema validation, migration test, or unit test has been run in this environment.
