@@ -1,0 +1,317 @@
+package com.example.data
+
+import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+/**
+ * Reconstructed core colony domain types.
+ *
+ * Internal mouse IDs are immutable database identities; toeId is the user-facing
+ * laboratory identifier and is intentionally non-unique and may be blank.
+ */
+enum class MouseGender(val displayName: String) {
+    M("公"), F("母"), UNKNOWN("未定");
+
+    companion object {
+        fun from(value: String?): MouseGender = when (value?.trim()?.uppercase()) {
+            "M", "MALE", "公", "雄" -> M
+            "F", "FEMALE", "母", "雌" -> F
+            else -> UNKNOWN
+        }
+    }
+}
+
+enum class MouseStatus(val displayName: String) {
+    ALIVE("存活"), DEAD("已死亡"), EUTHANIZED("已处死"), ARCHIVED("已归档");
+
+    companion object {
+        fun from(value: String?): MouseStatus = when (value?.trim()) {
+            "已死亡", "死亡", "死亡归档" -> DEAD
+            "已处死", "处死" -> EUTHANIZED
+            "已归档", "归档" -> ARCHIVED
+            else -> ALIVE
+        }
+    }
+}
+
+data class Mouse(
+    val id: String = "",
+    val toeId: String = "",
+    val gender: MouseGender = MouseGender.UNKNOWN,
+    val strain: String = "",
+    val genotype: String = "待鉴定",
+    val cageId: String = "待分笼",
+    val origin: String = "",
+    val birthDate: String = "",
+    val litterId: String = "",
+    val status: String = "存活",
+    val notes: String = "",
+    val createdAt: String = nowIso(),
+    val updatedAt: String = nowIso()
+) {
+    val displayId: String get() = toeId.ifBlank { "未编号" }
+    val isAlive: Boolean get() = isMouseAlive(status)
+}
+
+data class Cage(
+    val id: String,
+    val type: String = "普通笼",
+    val zone: String = "104副楼二楼鼠房",
+    val capacity: Int = 5,
+    val notes: String = "",
+    val rackCode: String = ""
+)
+
+data class FacilityZone(
+    val id: String,
+    val name: String,
+    val code: String = "",
+    val description: String = "",
+    val color: String = "#64748B",
+    val isDefault: Boolean = false
+)
+
+data class FacilityRack(
+    val id: String,
+    val code: String,
+    val name: String = code,
+    val zone: String = "",
+    val type: String = "普通笼架",
+    val capacity: Int = 0,
+    val description: String = "",
+    val sortOrder: Int = 0
+)
+
+data class Litter(
+    val id: String,
+    val cageId: String,
+    val birthCount: Int = 0,
+    val birthDate: String = "",
+    val sireId: String = "",
+    val damId: String = "",
+    val deadCount: Int = 0,
+    val notes: String = "",
+    val weanedCount: Int = 0,
+    val archived: Boolean = false
+) {
+    fun getCount(): Int = (birthCount - deadCount).coerceAtLeast(0)
+    fun getStatus(): String = when {
+        archived -> "已归档"
+        weanedCount >= getCount() && getCount() > 0 -> "已离乳"
+        deadCount >= birthCount && birthCount > 0 -> "全部死亡"
+        else -> "哺乳中"
+    }
+    val count: Int get() = getCount()
+    val status: String get() = getStatus()
+}
+
+data class GenotypeTest(
+    val id: String = UUID.randomUUID().toString(),
+    val mouseId: String,
+    val locus1: String = "",
+    val locus2: String = "",
+    val combinedGenotype: String = "",
+    val phase: String = "",
+    val samplingDate: String = "",
+    val testDate: String = "",
+    val recommendation: String = "",
+    val originalGenotype: String = "",
+    val comparisonStatus: String = "",
+    val operator: String = "",
+    val notes: String = ""
+)
+
+data class TissueSampling(
+    val id: String = UUID.randomUUID().toString(),
+    val mouseIds: List<String> = emptyList(),
+    val tissueSite: String = "",
+    val experimentName: String = "",
+    val samplingDate: String = "",
+    val operator: String = "",
+    val notes: String = ""
+)
+
+data class AuditLog(
+    val id: String = UUID.randomUUID().toString(),
+    val timestamp: String = nowIso(),
+    val eventType: String = "",
+    val targetMice: List<String> = emptyList(),
+    val targetCage: String = "",
+    val targetLitter: String = "",
+    val details: String = "",
+    val operatorPrompt: String = "",
+    val status: String = "已完成"
+)
+
+data class ColonySnapshot(
+    val mice: List<Mouse> = emptyList(),
+    val cages: List<Cage> = emptyList(),
+    val litters: List<Litter> = emptyList(),
+    val zones: List<FacilityZone> = emptyList(),
+    val racks: List<FacilityRack> = emptyList(),
+    val auditLogs: List<AuditLog> = emptyList()
+)
+
+data class LitterStartInfo(
+    val nextLitterId: String = "",
+    val suggestedBirthDate: String = LocalDate.now().toString(),
+    val existingLitters: List<Litter> = emptyList()
+)
+
+enum class ActionType(val wireValue: String) {
+    ADD_LITTER("add_litter"),
+    UPDATE_LITTER("update_litter"),
+    NUMBER_LITTER("number_litter"),
+    BATCH_CAGE_ENTRY("batch_cage_entry"),
+    TRANSFER_CAGE("transfer_cage"),
+    MARK_DEATH("mark_death"),
+    UNMARK_DEATH("unmark_death"),
+    UNMARK_LITTER_DEATH("unmark_litter_death"),
+    RENAME_LITTER("rename_litter"),
+    BATCH_GENOTYPE("batch_genotype"),
+    GENOTYPE_ENTRY("genotype_entry"),
+    UPDATE_MOUSE("update_mouse"),
+    UPDATE_MOUSE_NOTES("update_mouse_notes"),
+    TISSUE_SAMPLING("tissue_sampling"),
+    START_BREEDING("start_breeding"),
+    END_BREEDING("end_breeding"),
+    BATCH_TRANSFER_ZONE("batch_transfer_zone"),
+    WEAN_LITTER("wean_litter"),
+    REGENOTYPE_SAMPLE("regenotype_sample"),
+    REGENOTYPE_RESULT("regenotype_result"),
+    DELETE_CAGE("delete_cage"),
+    DELETE_MOUSE("delete_mouse");
+
+    companion object {
+        val ALL: Set<String> = entries.map { it.wireValue }.toSet()
+        fun from(value: String): ActionType? = entries.firstOrNull { it.wireValue == value }
+    }
+}
+
+data class ProposedAction(
+    val id: String = UUID.randomUUID().toString(),
+    val type: String,
+    val summary: String = "",
+    val payloadJson: String = "{}",
+    val missingFields: List<String> = emptyList(),
+    val needsClarification: Boolean = false,
+    val clarificationPrompt: String = "",
+    val warning: String = ""
+) {
+    fun payloadObj(): JSONObject = runCatching { JSONObject(payloadJson) }.getOrElse { JSONObject() }
+}
+
+data class PendingConfirmation(
+    val id: String = UUID.randomUUID().toString(),
+    val originalPrompt: String = "",
+    val parsedSummary: String = "",
+    val actions: List<ProposedAction> = emptyList(),
+    val hasClarificationNeeded: Boolean = actions.any { it.needsClarification },
+    val status: String = "待确认",
+    val createdAt: String = nowIso(),
+    val parseSource: String = "",
+    val modelUsed: String = "",
+    val fallbackReason: String = ""
+)
+
+data class ExecutionResult(
+    val successCount: Int = 0,
+    val failedCount: Int = 0,
+    val summary: String = "",
+    val details: List<String> = emptyList()
+)
+
+data class BatchImportSummary(
+    val importedCount: Int = 0,
+    val updatedCount: Int = 0,
+    val skippedCount: Int = 0,
+    val errors: List<String> = emptyList()
+)
+
+data class BatchConfirmationResult(
+    val confirmedCount: Int = 0,
+    val partialCount: Int = 0,
+    val conflictWarnings: List<GenotypeConflictWarning> = emptyList()
+)
+
+data class GenotypeConflictWarning(val mouseId: String, val message: String = "")
+
+data class GenotypeConfirmation(
+    val mouseId: String,
+    val genotype: String,
+    val recommendation: String = ""
+)
+
+data class GenotypeSheetParseResult(
+    val rows: List<ImportRowLike> = emptyList(),
+    val errors: List<String> = emptyList()
+)
+
+interface ImportRowLike {
+    val rowNumber: Int
+}
+
+data class ImportValidationIssue(val rowNumber: Int, val message: String)
+data class ImportValidationResult<T>(val validRows: List<T>, val issues: List<ImportValidationIssue>)
+data class ImportRow(val rowNumber: Int, val values: Map<String, String>) : ImportRowLike
+
+data class BreedingGenotypeInference(
+    val mouseId: String,
+    val geneId: String = "",
+    val inferenceStatus: String = "",
+    val requiresPcr: Boolean = true,
+    val theoreticalOutcomes: List<String> = emptyList()
+)
+
+data class CageChangeSheet(
+    val id: String = UUID.randomUUID().toString(),
+    val rackCode: String = "",
+    val room: String = "",
+    val groupLabel: String = "",
+    val weekNo: Int = 0,
+    val year: Int = LocalDate.now().year,
+    val dateStart: String = "",
+    val dateEnd: String = "",
+    val weekday: String = "",
+    val litterStart: String = "",
+    val operator: String = "",
+    val reviewer: String = "",
+    val notes: String = "",
+    val recordsJson: String = "[]",
+    val status: String = "草稿",
+    val createdAt: String = nowIso(),
+    val updatedAt: String = nowIso(),
+    val changeLogJson: String = "[]"
+)
+
+data class PrimerLocus(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String = "",
+    val description: String = "",
+    val systemType: String = "",
+    val forwardPrimer: String = "",
+    val reversePrimer: String = "",
+    val reversePrimer2: String = "",
+    val tm: Double = 0.0,
+    val wtBand: String = "",
+    val mutBand: String = "",
+    val creBand: String = "",
+    val isCustom: Boolean = false
+)
+
+fun nowIso(): String = Instant.now().toString()
+fun genderDisplay(gender: MouseGender): String = gender.displayName
+fun isMouseAlive(status: String): Boolean = status !in setOf("已死亡", "死亡", "已处死", "处死", "已归档")
+fun normalizeToeId(value: String): String = value.trim()
+fun normalizeInternalMouseId(value: String): String = value.trim().uppercase()
+fun isInternalMouseId(value: String): Boolean = Regex("^M-\\d{4}-\\d{6}$").matches(value.trim().uppercase())
+fun toeKey(value: String): String = normalizeToeId(value).uppercase()
+fun toeMatches(left: String, right: String): Boolean = toeKey(left) == toeKey(right)
+fun buildNumberedIds(start: Int, end: Int): List<String> =
+    if (end < start) emptyList() else (start..end).map(Int::toString)
+fun formatMouseDisambiguationHint(mouse: Mouse): String =
+    listOf(mouse.toeId.ifBlank { "未编号" }, mouse.cageId, mouse.gender.displayName, mouse.genotype)
+        .filter(String::isNotBlank).joinToString(" · ")
