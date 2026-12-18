@@ -217,7 +217,6 @@ interface ColonyDao {
     @Query("SELECT * FROM pending_confirmations WHERE status = '待确认' ORDER BY createdAt DESC LIMIT 1")
     fun observePendingConfirmation(): kotlinx.coroutines.flow.Flow<PendingConfirmationEntity?>
     @Query("SELECT * FROM mice ORDER BY id") suspend fun getMice(): List<MouseEntity>
-    @Query("SELECT * FROM mice ORDER BY id") fun observeMice(): kotlinx.coroutines.flow.Flow<List<MouseEntity>>
     @Query("SELECT * FROM mice WHERE id = :id LIMIT 1") suspend fun getMouse(id: String): MouseEntity?
     @Query("SELECT * FROM mice WHERE toeId = :toeId ORDER BY id") suspend fun getMiceByToeId(toeId: String): List<MouseEntity>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertMouse(value: MouseEntity)
@@ -314,7 +313,24 @@ data class GeneAssayVersionEntity(@PrimaryKey val id: String, val geneId: String
     }
 }
 @Entity(tableName = "genotyping_batches")
-data class GenotypingBatchEntity(@PrimaryKey val id: String, val name: String, val date: String, val operator: String, val notes: String, val status: String)
+data class GenotypingBatchEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val date: String,
+    val operator: String,
+    val notes: String,
+    val status: String,
+    val batchCode: String = "",
+    val createdAt: String = ""
+) {
+    fun toDomain() = GenotypingBatch(id, batchCode, name, date, operator, notes, status, createdAt)
+    companion object {
+        fun fromDomain(value: GenotypingBatch) = GenotypingBatchEntity(
+            value.id, value.name, value.date, value.operator, value.notes, value.status,
+            value.batchCode, value.createdAt
+        )
+    }
+}
 @Entity(tableName = "genotyping_samples")
 data class GenotypingSampleEntity(@PrimaryKey val id: String, val batchId: String, val mouseId: String, val sampleNumber: Int, val geneIdsJson: String, val clipStatus: String) {
     fun toDomain(): GenotypingSample = GenotypingSample(id, batchId, mouseId, sampleNumber, runCatching {
