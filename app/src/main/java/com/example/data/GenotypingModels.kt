@@ -341,7 +341,7 @@ object PcrMixCalculator {
         val capacity = if (gelFormatWells == 27) 25 else 23
         val rows = kotlin.math.ceil(sampleCount.toDouble() / capacity).toInt()
         val controls = rows
-        val ladders = kotlin.math.ceil((sampleCount + controls * 2).toDouble() / capacity).toInt()
+        val ladders = kotlin.math.ceil(sampleCount.toDouble() / 10.0).toInt()
         val total = sampleCount + controls * 2 + ladders
         return PcrMixCalculation(sampleCount, capacity, rows, controls, controls, ladders, total, true)
     }
