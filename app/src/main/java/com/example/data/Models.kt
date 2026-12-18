@@ -37,18 +37,6 @@ enum class MouseStatus(val displayName: String) {
     }
 }
 
-enum class MouseStatus(val displayName: String) {
-    ALIVE("存活"), DEAD("已死亡"), EUTHANIZED("已处死"), ARCHIVED("已归档");
-
-    companion object {
-        fun from(value: String?): MouseStatus = when (value?.trim()) {
-            "已死亡", "死亡", "死亡归档" -> DEAD
-            "已处死", "处死" -> EUTHANIZED
-            "已归档", "归档" -> ARCHIVED
-            else -> ALIVE
-        }
-    }
-}
 
 data class Mouse(
     val id: String = "",
