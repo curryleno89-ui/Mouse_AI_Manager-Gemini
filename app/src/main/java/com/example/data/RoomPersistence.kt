@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import org.json.JSONArray
 import java.util.UUID
@@ -195,16 +196,32 @@ abstract class MouseLabDatabase : RoomDatabase() {
                 if (!hasColumn(db, "mice", "toeId")) {
                     db.execSQL("ALTER TABLE mice ADD COLUMN toeId TEXT NOT NULL DEFAULT ''")
                     db.execSQL("UPDATE mice SET toeId = CASE WHEN id LIKE 'M-%' THEN substr(id, length(id)-3, 4) ELSE id END")
-                    db.execSQL("UPDATE mice SET id = 'M-LEGACY-' || rowid WHERE id NOT LIKE 'M-%'")
                 }
+                db.execSQL("CREATE TEMP TABLE mouse_id_map(oldId TEXT PRIMARY KEY, newId TEXT NOT NULL)")
+                db.query("SELECT id FROM mice WHERE id NOT GLOB 'M-[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]' ORDER BY id").use { cursor ->
+                    var seq = 1L
+                    while (cursor.moveToNext()) {
+                        val oldId = cursor.getString(0)
+                        val newId = "M-2026-" + (900000L + seq).toString().padStart(6, '0')
+                        db.execSQL("INSERT INTO mouse_id_map(oldId,newId) VALUES(?,?)", arrayOf(oldId,newId))
+                        seq++
+                    }
+                }
+                db.execSQL("UPDATE mice SET id = (SELECT newId FROM mouse_id_map WHERE oldId = mice.id) WHERE id IN (SELECT oldId FROM mouse_id_map)")
+                db.execSQL("UPDATE litters SET sireId = COALESCE((SELECT newId FROM mouse_id_map WHERE oldId = litters.sireId), sireId), damId = COALESCE((SELECT newId FROM mouse_id_map WHERE oldId = litters.damId), damId)")
+                db.execSQL("UPDATE genotype_tests SET mouseId = COALESCE((SELECT newId FROM mouse_id_map WHERE oldId = genotype_tests.mouseId), mouseId)")
                 if (!hasColumn(db, "system_settings", "nextMouseSeq")) {
                     db.execSQL("ALTER TABLE system_settings ADD COLUMN nextMouseSeq INTEGER NOT NULL DEFAULT 1")
                 }
+                db.execSQL("UPDATE system_settings SET nextMouseSeq = MAX(nextMouseSeq, (SELECT COUNT(*) + 1 FROM mice))")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_mice_toeId ON mice(toeId)")
+                db.execSQL("DROP TABLE mouse_id_map")
             }
         }
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
+                if (!hasColumn(db, "litters", "weanedCount")) db.execSQL("ALTER TABLE litters ADD COLUMN weanedCount INTEGER NOT NULL DEFAULT 0")
+                if (!hasColumn(db, "litters", "archived")) db.execSQL("ALTER TABLE litters ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("CREATE TABLE IF NOT EXISTS genes (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, shortName TEXT NOT NULL, assayType TEXT NOT NULL, customAssayTypeName TEXT NOT NULL, description TEXT NOT NULL, species TEXT NOT NULL, isActive INTEGER NOT NULL, currentVersionId TEXT NOT NULL)")
                 db.execSQL("CREATE TABLE IF NOT EXISTS gene_assay_versions (id TEXT NOT NULL PRIMARY KEY, geneId TEXT NOT NULL, versionLabel TEXT NOT NULL, payloadJson TEXT NOT NULL)")
                 db.execSQL("CREATE TABLE IF NOT EXISTS genotyping_batches (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, date TEXT NOT NULL, operator TEXT NOT NULL, notes TEXT NOT NULL, status TEXT NOT NULL)")
