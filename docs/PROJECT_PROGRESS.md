@@ -1,6 +1,6 @@
 # MouseLab Android Recovery — Project Progress
 
-Last updated: 2026-12-18 (PCR interpretation history and DAO update)
+Last updated: 2026-12-18 (first CI failure triage and parser/Room fixes)
 
 ## Current position
 
@@ -36,7 +36,7 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - Genotyping DAO write methods now exist, but transaction boundaries, relationship constraints, and repository integration remain incomplete.
 - The `ColonyRepository` / genotyping persistence support layer is still incomplete.
 - Migration 2→3 requires validation against historical schema fixtures, especially JSON references and ID collisions.
-- The project has not yet been confirmed to compile or pass the complete test suite. The latest push-triggered Android CI run for the test commit was cancelled; the pull-request-triggered run was pending when checked. Neither is a passing verification result.
+- CI run `50316945517` completed with failure at `:app:kspDebugKotlin`; unit tests did not run. The log shows broad source-contract mismatches across existing UI/ViewModel files, missing `ColonyRepository` / `MouseIncompleteHelper` / `MouseLabDatabase.getInstance`, plus direct Room/parser issues.\n- Follow-up fixes in `aab38d0` and `137d10c` add the missing `JSONObject` import, remove a query sort by a non-column (`rowCount` is inside payload JSON), add the parser's date-normalization helper, and support zero-padded number generation. These follow-up commits have not yet been validated by a new CI run.\n- The largest blocker is not isolated to Room: the reconstructed domain models do not yet satisfy the current UI/ViewModel API contract. The project must be reconciled against all existing screens and view models before a successful build is realistic.
 
 ## Data safety rules
 
