@@ -455,7 +455,7 @@ fun MouseDetailDialog(
                     Text("生存与实验状态", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         MouseStatus.ALL.forEach { st ->
-                            FilterChip(selected = status == st, onClick = { status = st }, label = { Text(st) })
+                            FilterChip(selected = status == st, onClick = { status = st }, label = { Text(st.displayName) })
                         }
                     }
 
