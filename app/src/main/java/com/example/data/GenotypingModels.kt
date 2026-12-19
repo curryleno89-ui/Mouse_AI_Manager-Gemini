@@ -21,10 +21,10 @@ enum class AssayTypeOption(val label: String, val systemCount: Int) {
     }
 }
 
-object InferenceStatus {
-    const val RECOMMENDED = "RECOMMENDED"
-    const val THEORETICAL_KNOWN = "THEORETICAL_KNOWN"
-    const val UNDETERMINED = "UNDETERMINED"
+enum class InferenceStatus(val label: String) {
+    RECOMMENDED("推荐检测"),
+    THEORETICAL_KNOWN("理论已知"),
+    UNDETERMINED("无法自动判断")
 }
 
 object GenotypingStatuses {
@@ -39,6 +39,10 @@ object GenotypingStatuses {
     const val SUMMARY_PARTIAL = "部分完成"
     const val SUMMARY_COMPLETE = "已完成"
     const val SUMMARY_PENDING_REVIEW = "待复核"
+    const val CLIP_CLIPPED = "已剪尾"
+    const val CLIP_UNCLIPPED = "未剪尾"
+    const val CLIP_FAILED = "剪尾失败"
+    const val CLIP_LOST = "样本丢失"
     val NON_GENOTYPE_OPTIONS: List<String> = listOf(
         NON_GENO_WEAK_REVIEW, NON_GENO_NOT_TESTED, NON_GENO_ANOMALY_REVIEW
     )
