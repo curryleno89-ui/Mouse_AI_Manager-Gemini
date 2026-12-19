@@ -22,7 +22,7 @@ data class RackGridDefinition(
 ) {
     fun slotLabel(columnIndex: Int, rowIndex: Int): String {
         val column = columns.getOrNull(columnIndex).orEmpty()
-        return if (column.isBlank()) "" else "$"+"column"+"$"+"{rowIndex + 1}"
+        return if (column.isBlank()) "" else column + (rowIndex + 1)
     }
 }
 
@@ -42,7 +42,7 @@ object CageLayoutHelper {
         if (columns.isEmpty()) return null
         val rows = layout.slots[rackNo].orEmpty().size
         return RackGridDefinition(
-            title = "$"+"roomName · $"+"rackNo 号架",
+            title = roomName + " · " + rackNo + " 号架",
             colCount = columns.size,
             rowCount = rows,
             columns = columns
