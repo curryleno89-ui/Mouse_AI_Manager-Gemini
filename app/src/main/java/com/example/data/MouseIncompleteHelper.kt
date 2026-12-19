@@ -35,11 +35,13 @@ object MouseIncompleteHelper {
         }
     }
 
+    fun isIncomplete(mouse: Mouse): Boolean = mouse.missingFields().isNotEmpty()
+
     fun getIncompleteFields(mouse: Mouse): List<IncompleteMouseField> =
         mouse.missingFields()
 
     fun getStats(mice: List<Mouse>): MouseIncompleteStats {
-        val aliveMice = mice.filter { it.status == MouseStatus.ALIVE }
+        val aliveMice = mice.filter { isMouseAlive(it.status) }
         val incomplete = aliveMice.filter { it.missingFields().isNotEmpty() }
         return MouseIncompleteStats(
             incompleteMice = incomplete,
