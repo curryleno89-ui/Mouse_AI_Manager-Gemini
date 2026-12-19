@@ -332,8 +332,9 @@ class ColonyRepository(
         database.withTransaction {
             val current = colonyDao.getLitters().firstOrNull { it.id == litter.id }?.toDomain()
                 ?: throw NoSuchElementException("找不到窝记录：${litter.id}")
-            require(pups.size <= current.count) {
-                "本次离乳数量（${pups.size}）超过当前未编号幼鼠数（${current.count}）"
+            val remainingUnweaned = (current.count - current.weanedCount).coerceAtLeast(0)
+            require(pups.size <= remainingUnweaned) {
+                "本次离乳数量（${pups.size}）超过当前未离乳幼鼠数（${remainingUnweaned}）"
             }
             val now = nowIso()
             val mice = pups.map { pup ->
