@@ -438,6 +438,77 @@ data class GenotypingSample(
     val recommendedGeneIds: List<String> = emptyList()
 )
 
+
+/**
+ * Mendelian inference is intentionally conservative: it only calculates a locus
+ * when both parents have an explicitly identifiable diploid allele pair.
+ * Combined multi-gene genotype strings are never guessed across loci.
+ */
+object ParentalInheritanceEngine {
+    private val allelePair = Regex("""([A-Za-z0-9+−-]+)\\s*/\\s*([A-Za-z0-9+−-]+)""")
+
+    fun inferForMouse(
+        mouse: Mouse,
+        mice: List<Mouse>,
+        litters: List<Litter>,
+        genes: List<Gene>,
+        versionsById: Map<String, GeneAssayVersion>
+    ): List<BreedingGenotypeInference> {
+        val litter = litters.firstOrNull { it.id.equals(mouse.litterId, true) }
+        val sire = litter?.sireId?.let { parentRef -> mice.firstOrNull {
+            it.id.equals(parentRef, true) || it.toeId.equals(parentRef, true)
+        } }
+        val dam = litter?.damId?.let { parentRef -> mice.firstOrNull {
+            it.id.equals(parentRef, true) || it.toeId.equals(parentRef, true)
+        } }
+        return genes.filter { it.isActive }.map { gene ->
+            val sirePair = sire?.let { extractAlleles(it.genotype, gene, genes.size) }
+            val damPair = dam?.let { extractAlleles(it.genotype, gene, genes.size) }
+            val outcomes = if (sirePair != null && damPair != null) {
+                (sirePair.flatMap { paternal -> damPair.map { maternal -> canonicalPair(paternal, maternal) } })
+                    .distinct().sorted()
+            } else emptyList()
+            val status = when {
+                outcomes.isEmpty() -> InferenceStatus.UNDETERMINED
+                outcomes.size == 1 -> InferenceStatus.THEORETICAL_KNOWN
+                else -> InferenceStatus.RECOMMENDED
+            }
+            val reason = when {
+                litter == null -> "未找到所属窝记录，无法定位亲本"
+                sire == null || dam == null -> "亲本档案不完整，无法同时读取父母本基因型"
+                sirePair == null || damPair == null -> "亲本基因型未明确标注该位点的两个等位基因"
+                outcomes.size == 1 -> "父母本组合仅产生一种理论结果；仍应按实验方案决定是否抽检"
+                else -> "父母本组合存在多种理论结果，建议进行 PCR 鉴定"
+            }
+            BreedingGenotypeInference(
+                mouseId = mouse.id,
+                geneId = gene.id,
+                inferenceStatus = status,
+                requiresPcr = status != InferenceStatus.THEORETICAL_KNOWN,
+                theoreticalOutcomes = outcomes,
+                geneName = gene.shortName.ifBlank { gene.name },
+                selectedForTest = status == InferenceStatus.RECOMMENDED || status == InferenceStatus.UNDETERMINED,
+                reason = reason
+            )
+        }
+    }
+
+    private fun extractAlleles(genotype: String, gene: Gene, geneCount: Int): List<String>? {
+        val raw = genotype.trim()
+        if (raw.isBlank() || raw in setOf("待鉴定", "未鉴定", "未知", "待检测")) return null
+        val tokens = raw.split(Regex("[;；,，\\n]")).map(String::trim).filter(String::isNotBlank)
+        val geneKeys = listOf(gene.shortName, gene.name).filter(String::isNotBlank)
+        val candidate = tokens.firstOrNull { token ->
+            geneKeys.any { key -> token.contains(key, ignoreCase = true) }
+        } ?: if (geneCount == 1) raw else return null
+        val pair = allelePair.find(candidate)?.groupValues?.drop(1) ?: return null
+        return pair.takeIf { it.size == 2 && it.all(String::isNotBlank) }
+    }
+
+    private fun canonicalPair(first: String, second: String): String =
+        listOf(first, second).sorted().joinToString("/")
+}
+
 object PcrMixCalculator {
     fun calculateSummary(sampleCount: Int, gelFormatWells: Int): PcrMixCalculation {
         if (sampleCount <= 0) return PcrMixCalculation(sampleCount = sampleCount, isValid = false)
