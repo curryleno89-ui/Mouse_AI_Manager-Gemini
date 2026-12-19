@@ -381,7 +381,7 @@ data class GenotypingSampleEntity(@PrimaryKey val id: String, val batchId: Strin
     companion object {
         fun fromDomain(value: GenotypingSample) = GenotypingSampleEntity(
             value.id, value.batchId, value.mouseId, value.sampleNumber,
-            JSONArray(value.geneIds).toString(), value.clipStatus
+            JSONArray(value.selectedGeneIds).toString(), value.clipStatus
         )
     }
 }
