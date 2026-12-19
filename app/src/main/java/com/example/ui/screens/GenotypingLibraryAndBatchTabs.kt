@@ -247,7 +247,7 @@ fun GeneLibraryTab(
                                 if (effectivePrimers.isNotEmpty()) {
                                     effectivePrimers.forEach { p ->
                                         Text(
-                                            "引物 ${p.displaySummary()}",
+                                            "引物 ${p.displaySummary}",
                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont)
                                         )
                                     }
@@ -339,7 +339,7 @@ fun GeneLibraryTab(
                                         }
                                     }
                                 }
-                                Text("条带：${v.bandsSummary()}", style = MaterialTheme.typography.labelSmall)
+                                Text("条带：${v.bandsSummary}", style = MaterialTheme.typography.labelSmall)
                                 Text("判读选项：${v.allInterpretationOptions().joinToString(" / ")}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                                 Text("创建时间：${v.createdAt.take(16)}", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                             }
