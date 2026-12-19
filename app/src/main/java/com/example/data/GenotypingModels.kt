@@ -223,7 +223,9 @@ data class PCRLaneMapping(
     val sampleNumber: Int?,
     val isEnabled: Boolean = true,
     val confirmed: Boolean = isEnabled
-)
+) {
+    val gelId: String get() = gelImageId
+}
 
 data class PcrProgramPreviewRow(
     val stageName: String,
@@ -355,15 +357,22 @@ data class PcrRecipeLine(
     val isCommonMasterMix: Boolean = false,
     val isOverridden: Boolean = false,
     val overrideReason: String = "",
-    val overrideOperator: String = ""
+    val overrideOperator: String = "",
+    val unit: String = "μL"
 )
 
 data class PcrRecipeSnapshot(
     val items: List<PcrRecipeLine> = emptyList(),
     val expectedBandsSummary: String = "",
     val programStages: List<PcrProgramStage> = emptyList(),
-    val interpretationOptions: List<String> = emptyList()
+    val interpretationOptions: List<String> = emptyList(),
+    val systemTitle: String = "目标基因体系",
+    val totalVolumeUl: Double = 20.0,
+    val primerSummary: String = ""
 )
+
+typealias PcrMixLineSnapshot = PcrRecipeLine
+typealias PcrCalculationSummary = PcrMixCalculation
 
 data class PCRTask(
     val id: String = UUID.randomUUID().toString(),
