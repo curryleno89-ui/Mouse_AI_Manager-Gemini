@@ -364,7 +364,7 @@ fun OverviewZoneSection(
     onNavigate: (AppRoute) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cageUsageText = if (zoneSummary.totalCapacity != null) {
+    val cageUsageText = if (zoneSummary.totalCapacity > 0) {
         "${zoneSummary.usedCages} / ${zoneSummary.totalCapacity}"
     } else {
         "${zoneSummary.usedCages} 笼"
