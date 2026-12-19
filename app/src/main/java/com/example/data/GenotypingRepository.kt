@@ -215,7 +215,7 @@ class GenotypingRepository(
             imageHeight = imageHeight, machinePreset = machinePreset, lanesPerRow = lanesPerRow,
             rowCount = rowCount, displayOrder = (current.maxOfOrNull { it.displayOrder } ?: 0) + 1, notes = notes)
         dao.upsertGelImage(PcrGelImageEntity.fromDomain(gel))
-        gel
+        return gel
     }
 
     suspend fun updateGelViewerState(gel: PCRGelImage) {
