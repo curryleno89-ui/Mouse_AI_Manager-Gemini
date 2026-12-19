@@ -189,3 +189,9 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - Verification: tests have been authored but not run. Android CI run `50480491566` was pending at the time of this update; no passing build/test result is claimed.
 - This restores the settings data contract only. The repository, live snapshot composition, stats model, and write-through settings updater remain unimplemented. PR #2 remains Draft and unmerged; `main` remains unchanged.
 
+## 2026-12-19 — Initial Room-backed repository slice
+
+- Added `ColonyRepository.kt` with a real Room-backed `colonyFlow` assembled from colony and genotyping DAO observation flows. It maps mice, cages, litters, zones, racks, genotype tests, audit logs, cage-change sheets, genotyping batches/samples and settings into `ColonySnapshot`.
+- Added the pending-confirmation observation flow, settings-row initialization (settings only; no sample colony records are fabricated), serialized settings updates, mouse save/update/batch-update/delete operations, and basic cage/litter/zone/rack/primer-locus DAO writes.
+- The repository is intentionally a partial implementation. It does **not** yet implement the full `MainViewModel` contract, confirmation execution, litter-weaning transactions, cage movement semantics, genotype sampling/import, backup/restore, or the dedicated genotyping workflow object. These must not be treated as complete.
+- No Android build or unit tests were run in this step. The file is committed to the recovery branch, but compile correctness remains unverified; the existing broad ViewModel/UI contract gaps remain.
