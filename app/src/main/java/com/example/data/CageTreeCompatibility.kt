@@ -15,7 +15,104 @@ data class CageTreeNode(
     val cageId: String? = null
 )
 
+
+data class CageBlock(
+    val zone: String,
+    val rackNo: String,
+    val cageId: String,
+    val mice: List<Mouse>,
+    val unnumberedCount: Int = 0,
+    val litterSummary: String = ""
+)
+
 object DataCenterExporter {
+
+
+    fun buildFlatCsv(mice: List<Mouse>, cages: List<Cage>): String {
+        val cageById = cages.associateBy { it.id }
+        val rows = mutableListOf<List<Any?>>(
+            listOf("内部ID", "剪趾编号", "性别", "基因型", "品系", "出生日期", "分区", "物理笼架", "笼号", "窝号", "状态", "备注")
+        )
+        mice.sortedWith { a, b -> naturalCompare(a.toeId, b.toeId) }.forEach { mouse ->
+            val cage = cageById[mouse.cageId]
+            val placement = cage?.let { resolveCagePlacement(it) } ?: CagePlacement()
+            rows += listOf(mouse.id, mouse.toeId, mouse.gender.displayName, mouse.genotype, mouse.strain,
+                mouse.birthDate, cage?.zone.orEmpty(), placement.rackNo, mouse.cageId,
+                mouse.litterId, mouse.status.displayName, mouse.notes)
+        }
+        return toCsv(rows)
+    }
+
+    fun buildCageBlocks(
+        mice: List<Mouse>,
+        cages: List<Cage>,
+        includeEmptyCages: Boolean,
+        zoneOrder: List<String>,
+        litters: List<Litter>
+    ): List<CageBlock> {
+        val activeMice = mice.filter { isMouseAlive(it.status) }
+        val cagesToExport = if (includeEmptyCages) cages else cages.filter { cage ->
+            activeMice.any { it.cageId.equals(cage.id, true) } || litters.any { it.cageId.equals(cage.id, true) && it.getCount() > it.weanedCount }
+        }
+        return cagesToExport.sortedWith(compareBy<Cage> {
+            val order = zoneOrder.indexOf(it.zone)
+            if (order < 0) Int.MAX_VALUE else order
+        }.thenBy { it.zone }.thenBy { resolveCagePlacement(it).rackNo }.thenBy { it.id })
+            .map { cage ->
+                val inCage = activeMice.filter { it.cageId.equals(cage.id, true) }
+                val unweaned = litters.filter { it.cageId.equals(cage.id, true) && !it.archived }
+                    .sumOf { (it.getCount() - it.weanedCount).coerceAtLeast(0) }
+                CageBlock(
+                    zone = cage.zone, rackNo = resolveCagePlacement(cage).rackNo,
+                    cageId = cage.id, mice = inCage,
+                    unnumberedCount = unweaned,
+                    litterSummary = litters.filter { it.cageId.equals(cage.id, true) && !it.archived }
+                        .joinToString("、") { it.id + ":" + (it.getCount() - it.weanedCount).coerceAtLeast(0) }
+                )
+            }
+    }
+
+    fun buildCageBlockCsv(blocks: List<CageBlock>): String {
+        val rows = mutableListOf<List<Any?>>(
+            listOf("分区", "物理笼架", "笼号", "内部ID", "剪趾编号", "性别", "基因型", "品系", "窝号", "未编号幼鼠数", "窝记录")
+        )
+        blocks.forEach { block ->
+            if (block.mice.isEmpty()) {
+                rows += listOf(block.zone, block.rackNo, block.cageId, "", "", "", "", "", "", block.unnumberedCount, block.litterSummary)
+            } else {
+                block.mice.forEach { mouse ->
+                    rows += listOf(block.zone, block.rackNo, block.cageId, mouse.id, mouse.toeId,
+                        mouse.gender.displayName, mouse.genotype, mouse.strain, mouse.litterId,
+                        block.unnumberedCount, block.litterSummary)
+                }
+            }
+            repeat(block.unnumberedCount.coerceAtMost(100)) { index ->
+                rows += listOf(block.zone, block.rackNo, block.cageId, "", "未编号幼鼠 ${index + 1}", "", "待鉴定", "", "", "", block.litterSummary)
+            }
+        }
+        return toCsv(rows)
+    }
+
+    fun buildGenotypeRecordsCsv(tests: List<GenotypeTest>, mice: List<Mouse>): String {
+        val miceById = mice.associateBy { it.id }
+        val rows = mutableListOf<List<Any?>>(
+            listOf("内部ID", "剪趾编号", "位点1", "位点2", "组合基因型", "建议", "采样日期", "检测日期", "比对状态", "操作人", "备注")
+        )
+        tests.forEach { test ->
+            val mouse = miceById[test.mouseId]
+            rows += listOf(test.mouseId, mouse?.toeId.orEmpty(), test.locus1, test.locus2,
+                test.combinedGenotype, test.recommendation, test.samplingDate, test.testDate,
+                test.comparisonStatus, test.operator, test.notes)
+        }
+        return toCsv(rows)
+    }
+
+    private fun toCsv(rows: List<List<Any?>>): String = "\uFEFF" + rows.joinToString("\r\n") { row ->
+        row.joinToString(",") { value ->
+            val text = value?.toString().orEmpty()
+            "\"" + text.replace("\"", "\"\"") + "\""
+        }
+    }
 
     fun buildCageChangeSheetCsv(sheet: CageChangeSheet): String {
         fun cell(value: Any?): String {
