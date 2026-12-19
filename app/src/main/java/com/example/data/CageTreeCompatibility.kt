@@ -119,7 +119,7 @@ object DataCenterExporter {
             val raw = value?.toString().orEmpty()
             return "\"" + raw.replace("\"", "\"\"") + "\""
         }
-        val rows = mutableListOf(
+        val rows = mutableListOf<List<Any?>>(
             listOf("笼号", "库内已编号", "库内未编号", "实清成鼠", "实清幼鼠", "提示", "新窝号", "出生只数", "出生日期", "死亡鼠编号", "处理类型", "确认状态")
         )
         sheet.records.forEach { record ->
