@@ -57,7 +57,8 @@ class GenotypingRepository(
         val code = batchCodeInput.trim().ifBlank { allocateNextBatchCode() }
         require(dao.getAllBatchesForCodeAllocation().none { it.batchCode.equals(code, true) }) { "批次编号已存在：$code" }
         val batch = GenotypingBatch(batchCode = code, name = name.trim(), date = date.trim(),
-            operator = operator.trim(), notes = notes.trim(), createdAt = nowIso())
+            operator = operator.trim(), notes = notes.trim(), createdAt = nowIso(),
+            nextSampleNumber = selectedMice.size + 1, selectedGeneIds = selectedGeneIds.distinct())
         val samples = selectedMice.mapIndexed { index, mouse ->
             val recommended = inferences.filter { it.mouseId == mouse.id && it.selectedForTest }
                 .map { it.geneId }.filter(String::isNotBlank).distinct()
@@ -90,6 +91,10 @@ class GenotypingRepository(
                 )
             }
             if (samples.isNotEmpty()) dao.upsertSamples(samples.map(GenotypingSampleEntity::fromDomain))
+            dao.upsertBatch(GenotypingBatchEntity.fromDomain(batch.copy(
+                nextSampleNumber = start + samples.size,
+                selectedGeneIds = (batch.selectedGeneIds + geneIds).distinct()
+            )))
             samples
         }
 
@@ -109,6 +114,12 @@ class GenotypingRepository(
                 sample.copy(selectedGeneIds = selectedGeneIds.distinct(), recommendedGeneIds = recommended)
             }
             if (updated.isNotEmpty()) dao.upsertSamples(updated.map(GenotypingSampleEntity::fromDomain))
+            dao.getBatchById(batchId)?.toDomain()?.let { batch ->
+                dao.upsertBatch(GenotypingBatchEntity.fromDomain(batch.copy(
+                    selectedGeneIds = selectedGeneIds.distinct(),
+                    nextSampleNumber = (updated.maxOfOrNull { it.sampleNumber } ?: 0) + 1
+                )))
+            }
         }
 
     suspend fun updateSampleClipStatus(sampleId: String, status: String, notes: String? = null) {
@@ -213,7 +224,7 @@ class GenotypingRepository(
             "泳道映射与胶图/PCR任务不匹配"
         }
         require(mappings.map { it.laneNumber }.distinct().size == mappings.size) { "泳道号不能重复" }
-        dao.upsertLaneMappings(mappings)
+        dao.upsertLaneMappings(mappings.map(PcrLaneMappingEntity::fromDomain))
     }
 
     suspend fun deleteGelImage(gelId: String) = database.withTransaction {
