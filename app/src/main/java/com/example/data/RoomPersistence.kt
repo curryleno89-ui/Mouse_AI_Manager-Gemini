@@ -274,6 +274,7 @@ interface ColonyDao {
     @Query("DELETE FROM facility_racks WHERE id IN (:ids)") suspend fun deleteRacks(ids: List<String>)
     @Query("DELETE FROM facility_racks WHERE id = :id") suspend fun deleteRack(id: String)
     @Query("SELECT * FROM genotype_tests ORDER BY testDate") suspend fun getGenotypeTests(): List<GenotypeTestEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertGenotypeTest(value: GenotypeTestEntity)
     @Query("SELECT * FROM tissue_samplings ORDER BY samplingDate") suspend fun getTissueSamplings(): List<TissueSamplingEntity>
     @Query("SELECT * FROM system_settings WHERE id = 1 LIMIT 1") fun observeSettings(): kotlinx.coroutines.flow.Flow<SystemSettingsEntity?>
     @Query("SELECT * FROM system_settings WHERE id = 1 LIMIT 1") suspend fun getSettings(): SystemSettingsEntity?
@@ -281,6 +282,9 @@ interface ColonyDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun savePending(value: PendingConfirmationEntity)
     @Query("SELECT * FROM pending_confirmations WHERE status = '待确认' ORDER BY createdAt DESC LIMIT 1") suspend fun getPendingConfirmation(): PendingConfirmationEntity?
     @Query("SELECT * FROM audit_logs ORDER BY timestamp DESC") suspend fun getAuditLogs(): List<AuditLogEntity>
+    @Query("SELECT * FROM cage_change_sheets ORDER BY updatedAt DESC") suspend fun getCageChangeSheets(): List<CageChangeSheetEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertCageChangeSheet(value: CageChangeSheetEntity)
+    @Query("DELETE FROM cage_change_sheets WHERE id = :id") suspend fun deleteCageChangeSheet(id: String)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAuditLog(value: AuditLogEntity)
     @Query("DELETE FROM mice") suspend fun clearMice()
     @Query("DELETE FROM cages") suspend fun clearCages()
