@@ -66,7 +66,8 @@ class GenotypingRepository(
                 id = UUID.randomUUID().toString(), batchId = batch.id, mouseId = mouse.id,
                 sampleNumber = index + 1, selectedGeneIds = selectedGeneIds.distinct(),
                 clipStatus = GenotypingStatuses.CLIP_UNCLIPPED, toeIdSnapshot = mouse.toeId,
-                cageIdSnapshot = mouse.cageId, recommendedGeneIds = recommended
+                cageIdSnapshot = mouse.cageId, recommendedGeneIds = recommended,
+                litterIdSnapshot = mouse.litterId, genderSnapshot = mouse.gender.displayName
             )
         }
         dao.upsertBatch(GenotypingBatchEntity.fromDomain(batch))
@@ -87,7 +88,8 @@ class GenotypingRepository(
                     id = UUID.randomUUID().toString(), batchId = batch.id, mouseId = mouse.id,
                     sampleNumber = start + index, selectedGeneIds = geneIds.distinct(),
                     clipStatus = GenotypingStatuses.CLIP_UNCLIPPED, toeIdSnapshot = mouse.toeId,
-                    cageIdSnapshot = mouse.cageId, recommendedGeneIds = geneIds.distinct()
+                    cageIdSnapshot = mouse.cageId, recommendedGeneIds = geneIds.distinct(),
+                    litterIdSnapshot = mouse.litterId, genderSnapshot = mouse.gender.displayName
                 )
             }
             if (samples.isNotEmpty()) dao.upsertSamples(samples.map(GenotypingSampleEntity::fromDomain))
@@ -123,7 +125,7 @@ class GenotypingRepository(
         }
 
     suspend fun updateSampleClipStatus(sampleId: String, status: String, notes: String? = null) {
-        val sample = dao.getAllSamplesForLookup().firstOrNull { it.id == sampleId }
+        val sample = dao.getAllSamplesForLookup().firstOrNull { it.id == sampleId }?.toDomain()
             ?: throw NoSuchElementException("找不到剪尾样本")
         require(status in setOf(GenotypingStatuses.CLIP_CLIPPED, GenotypingStatuses.CLIP_UNCLIPPED,
             GenotypingStatuses.CLIP_FAILED, GenotypingStatuses.CLIP_LOST)) { "未知的剪尾状态：$status" }
@@ -134,8 +136,8 @@ class GenotypingRepository(
         require(status in setOf(GenotypingStatuses.CLIP_CLIPPED, GenotypingStatuses.CLIP_UNCLIPPED,
             GenotypingStatuses.CLIP_FAILED, GenotypingStatuses.CLIP_LOST)) { "未知的剪尾状态：$status" }
         val ids = sampleIds.toSet()
-        dao.getAllSamplesForLookup().filter { it.id in ids }.forEach {
-            dao.upsertSample(GenotypingSampleEntity.fromDomain(it.copy(clipStatus = status)))
+        dao.getAllSamplesForLookup().filter { it.id in ids }.forEach { entity ->
+            dao.upsertSample(GenotypingSampleEntity.fromDomain(entity.toDomain().copy(clipStatus = status)))
         }
     }
 
@@ -164,12 +166,15 @@ class GenotypingRepository(
             batchId = batchId, name = name.trim(), geneId = geneId,
             geneName = gene.shortName.ifBlank { gene.name }, assayVersionId = version.id,
             sampleIds = selected.map { it.id }, calculation = calculation,
-            recipeSnapshot = snapshot(version.recipeItems, version.expectedBands, version.programStages, version.allInterpretationOptions(),
-                "目标基因体系", version.totalVolumeUl, version.effectivePrimers()),
-            controlRecipeSnapshot = if (gene.isDualSystem()) snapshot(version.controlRecipeItems, emptyList(), version.controlProgramStages, emptyList(),
+            recipeSnapshot = snapshot(version.effectiveRecipeItems(), version.expectedBands, version.effectiveProgramStages(), version.allInterpretationOptions(),
+                "目标基因体系", version.totalVolumeUl, version.effectivePrimers()).copy(
+                    pcrProgram = version.pcrProgram, positiveControlInfo = version.positiveControlInfo
+                ),
+            controlRecipeSnapshot = if (gene.isDualSystem()) snapshot(version.effectiveControlRecipeItems(), emptyList(), version.controlProgramStages, emptyList(),
                 "WT 内参体系", version.controlTotalVolumeUl, version.controlPrimers) else null,
             operator = operator, experimentDate = experimentDate, notes = notes, createdAt = nowIso(),
-            sampleNumbers = selected.map { it.sampleNumber }, gelFormatWells = gelFormatWells
+            sampleNumbers = selected.map { it.sampleNumber }, gelFormatWells = gelFormatWells,
+            assayVersionLabel = version.versionLabel, assayType = gene.effectiveAssayTypeDisplay()
         )
         dao.upsertTask(PcrTaskEntity.fromDomain(task))
         task
@@ -245,8 +250,9 @@ class GenotypingRepository(
                     id = old?.id ?: UUID.randomUUID().toString(), taskId = task.id, batchId = task.batchId,
                     sampleId = sample.id, sampleNumber = sample.sampleNumber, mouseId = sample.mouseId,
                     geneId = task.geneId, geneName = task.geneName.ifBlank { gene?.name.orEmpty() },
-                    gelImageId = entry.gelImageId, laneNumber = entry.laneNumber ?: 0,
+                    gelId = entry.gelImageId, laneNumber = entry.laneNumber,
                     resultValue = entry.resultValue, version = (old?.version ?: 0) + 1,
+                    isNonGenotypeStatus = entry.isNonGenotypeStatus,
                     revisions = old?.let { it.revisions + GelInterpretationRevision(it.resultValue, it.version) }.orEmpty(),
                     notes = entry.note.ifBlank { operator }
                 )
