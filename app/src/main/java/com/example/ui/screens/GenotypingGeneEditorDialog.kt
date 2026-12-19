@@ -708,7 +708,7 @@ private fun AssayBasicInfoSection(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PrimersConfigSection(
-    systemTag: String,
+    systemTag: PcrSystemTag,
     primers: SnapshotStateList<PrimerSpec>
 ) {
     Row(
