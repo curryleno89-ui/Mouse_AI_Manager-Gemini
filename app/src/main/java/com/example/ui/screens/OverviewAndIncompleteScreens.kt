@@ -403,7 +403,7 @@ fun IncompleteMiceScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("留空字段保持原值不变", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("" to "不改性别", MouseGender.M to "♂ 公", MouseGender.F to "♀ 母").forEach { (g, lbl) ->
+                        listOf("" to "不改性别", MouseGender.M.name to "♂ 公", MouseGender.F.name to "♀ 母").forEach { (g, lbl) ->
                             FilterChip(selected = bGender == g, onClick = { bGender = g }, label = { Text(lbl) })
                         }
                     }
