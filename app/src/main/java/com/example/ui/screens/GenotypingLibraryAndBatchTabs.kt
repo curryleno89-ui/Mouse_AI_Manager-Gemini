@@ -76,6 +76,7 @@ import com.example.data.isMouseAlive
 import com.example.data.mousePrimaryLabel
 import com.example.data.normalizeLitterId
 import com.example.data.todayIso
+import com.example.data.zoneIn
 import com.example.ui.MainViewModel
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.StatusPill
@@ -390,9 +391,9 @@ fun NewGenotypingBatchTab(
     val littersById = remember(colony.litters) { colony.litters.associateBy { normalizeLitterId(it.id).uppercase() } }
     val miceById = remember(colony.mice) { colony.mice.associateBy { it.id.uppercase() } }
 
-    val aliveZoneMice = remember(colony.mice, selectedZone) {
+    val aliveZoneMice = remember(colony.mice, colony.cages, selectedZone) {
         colony.mice.filter { m ->
-            isMouseAlive(m.status) && (selectedZone == "全部分区" || m.zone == selectedZone)
+            isMouseAlive(m.status) && (selectedZone == "全部分区" || m.zoneIn(colony.cages) == selectedZone)
         }
     }
     val rackOptions = remember(aliveZoneMice, cagesById) {
