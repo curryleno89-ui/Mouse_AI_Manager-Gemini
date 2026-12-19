@@ -206,7 +206,32 @@ data class SystemSettingsEntity(
     @PrimaryKey val id: Int = 1, val defaultZone: String = "104副楼二楼鼠房", val defaultOperator: String = "实验员",
     val rackOrderJson: String = "[]", val cageOrderJson: String = "[]", val pinnedMouseIdsJson: String = "[]",
     val nextMouseSeq: Long = 1L
-)
+) {
+    fun toDomain(): ColonySettings = ColonySettings(
+        defaultZone = defaultZone,
+        defaultOperator = defaultOperator,
+        rackOrder = decodeStringList(rackOrderJson),
+        cageOrder = decodeStringList(cageOrderJson),
+        pinnedMouseIds = decodeStringList(pinnedMouseIdsJson),
+        nextMouseSeq = nextMouseSeq.coerceAtLeast(1L)
+    )
+
+    companion object {
+        fun fromDomain(value: ColonySettings): SystemSettingsEntity = SystemSettingsEntity(
+            defaultZone = value.defaultZone,
+            defaultOperator = value.defaultOperator,
+            rackOrderJson = JSONArray(value.rackOrder).toString(),
+            cageOrderJson = JSONArray(value.cageOrder).toString(),
+            pinnedMouseIdsJson = JSONArray(value.pinnedMouseIds).toString(),
+            nextMouseSeq = value.nextMouseSeq.coerceAtLeast(1L)
+        )
+
+        private fun decodeStringList(json: String): List<String> = runCatching {
+            val array = JSONArray(json)
+            (0 until array.length()).map { array.optString(it) }
+        }.getOrDefault(emptyList())
+    }
+}
 
 @Dao
 interface ColonyDao {
@@ -247,6 +272,7 @@ interface ColonyDao {
     @Query("DELETE FROM facility_racks WHERE id = :id") suspend fun deleteRack(id: String)
     @Query("SELECT * FROM genotype_tests ORDER BY testDate") suspend fun getGenotypeTests(): List<GenotypeTestEntity>
     @Query("SELECT * FROM tissue_samplings ORDER BY samplingDate") suspend fun getTissueSamplings(): List<TissueSamplingEntity>
+    @Query("SELECT * FROM system_settings WHERE id = 1 LIMIT 1") fun observeSettings(): kotlinx.coroutines.flow.Flow<SystemSettingsEntity?>
     @Query("SELECT * FROM system_settings WHERE id = 1 LIMIT 1") suspend fun getSettings(): SystemSettingsEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveSettings(value: SystemSettingsEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun savePending(value: PendingConfirmationEntity)
