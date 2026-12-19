@@ -338,9 +338,12 @@ data class ImportRow(val rowNumber: Int, val values: Map<String, String>)
 data class BreedingGenotypeInference(
     val mouseId: String,
     val geneId: String = "",
-    val inferenceStatus: String = "",
+    val inferenceStatus: InferenceStatus = InferenceStatus.UNDETERMINED,
     val requiresPcr: Boolean = true,
-    val theoreticalOutcomes: List<String> = emptyList()
+    val theoreticalOutcomes: List<String> = emptyList(),
+    val geneName: String = "",
+    val selectedForTest: Boolean = true,
+    val reason: String = ""
 )
 
 const val CAGE_CHANGE_CONFIRM_PENDING = "待核对"
