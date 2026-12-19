@@ -627,6 +627,99 @@ object PcrMixCalculator {
     }
 }
 
+data class GelValidationIssue(
+    val title: String,
+    val detail: String,
+    val isBlockingError: Boolean = false
+)
+
+data class GelValidationReport(
+    val issues: List<GelValidationIssue> = emptyList(),
+    val warnings: List<GelValidationIssue> = emptyList()
+) {
+    val hasBlockingErrors: Boolean get() = issues.any { it.isBlockingError }
+    val hasWarnings: Boolean get() = warnings.isNotEmpty() || issues.any { !it.isBlockingError }
+}
+
 object GelInterpretationValidator {
     fun validate(result: String): Boolean = result.isNotBlank()
+
+    fun parseBucketSampleNumbers(raw: String): Pair<List<Int>, Boolean> {
+        val values = mutableListOf<Int>()
+        var invalid = false
+        raw.split(Regex("[,，、;；\\s]+")).filter(String::isNotBlank).forEach { token ->
+            val range = Regex("^(\\d+)-(\\d+)$").matchEntire(token)
+            if (range != null) {
+                val start = range.groupValues[1].toIntOrNull()
+                val end = range.groupValues[2].toIntOrNull()
+                if (start == null || end == null || start <= 0 || end < start || end - start > 500) invalid = true
+                else values.addAll(start..end)
+            } else {
+                val number = token.toIntOrNull()
+                if (number == null || number <= 0) invalid = true else values += number
+            }
+        }
+        return values.distinct().sorted() to invalid
+    }
+
+    fun validateTask(
+        task: PCRTask,
+        samples: List<GenotypingSample>,
+        gels: List<PCRGelImage>,
+        laneMappings: List<PCRLaneMapping>,
+        interpretations: List<PCRInterpretation>
+    ): GelValidationReport {
+        val errors = mutableListOf<GelValidationIssue>()
+        val warnings = mutableListOf<GelValidationIssue>()
+        val sampleById = samples.associateBy { it.id }
+        val gelById = gels.associateBy { it.id }
+        laneMappings.groupBy { it.laneNumber }.filterValues { it.size > 1 }.forEach { (lane, _) ->
+            errors += GelValidationIssue("泳道重复", "L" + lane + " 被重复映射。", true)
+        }
+        laneMappings.forEach { mapping ->
+            val gel = gelById[mapping.gelId]
+            if (gel == null) {
+                errors += GelValidationIssue("胶图不存在", "泳道 L" + mapping.laneNumber + " 关联的胶图不存在。", true)
+            } else if (mapping.laneNumber !in 1..(gel.lanesPerRow * gel.rowCount)) {
+                errors += GelValidationIssue("泳道越界", "L" + mapping.laneNumber + " 超出当前胶板孔位范围。", true)
+            }
+            if (mapping.laneType == GenotypingStatuses.LANE_SAMPLE) {
+                val sample = mapping.sampleId?.let(sampleById::get)
+                if (sample == null || mapping.sampleNumber != sample.sampleNumber) {
+                    errors += GelValidationIssue("样本映射无效", "L" + mapping.laneNumber + " 未正确关联本任务样本。", true)
+                }
+            }
+        }
+        interpretations.forEach { interpretation ->
+            val sample = sampleById[interpretation.sampleId]
+            if (sample == null || sample.sampleNumber != interpretation.sampleNumber) {
+                errors += GelValidationIssue("判读样本无效", "样本序号 " + interpretation.sampleNumber + " 不属于当前任务。", true)
+            }
+            if (interpretation.gelId.isNotBlank() && interpretation.gelId !in gelById) {
+                errors += GelValidationIssue("判读胶图不存在", "样本 #" + interpretation.sampleNumber + " 关联的胶图已不存在。", true)
+            }
+        }
+        val mappedSamples = laneMappings.filter { it.laneType == GenotypingStatuses.LANE_SAMPLE }
+            .mapNotNull { it.sampleNumber }.toSet()
+        val duplicateSampleMappings = laneMappings.filter { it.laneType == GenotypingStatuses.LANE_SAMPLE }
+            .mapNotNull { it.sampleNumber }.groupingBy { it }.eachCount().filterValues { it > 1 }
+        duplicateSampleMappings.keys.forEach { number ->
+            warnings += GelValidationIssue("样本重复上样", "样本 #" + number + " 被映射到多个泳道。")
+        }
+        val missingMappings = samples.filter { it.sampleNumber !in mappedSamples }
+        if (missingMappings.isNotEmpty()) {
+            warnings += GelValidationIssue("样本尚未映射", "有 " + missingMappings.size + " 个任务样本尚未分配泳道。")
+        }
+        if (gels.isEmpty()) warnings += GelValidationIssue("尚无胶板", "请先创建胶板并完成泳道映射。")
+        val laneTypes = laneMappings.map { it.laneType }.toSet()
+        if (GenotypingStatuses.LANE_LADDER !in laneTypes) warnings += GelValidationIssue("缺少 Marker", "尚未设置 Marker / Ladder 泳道。")
+        if (GenotypingStatuses.LANE_POS_CTRL !in laneTypes) warnings += GelValidationIssue("缺少阳性对照", "尚未设置阳性对照泳道。")
+        if (GenotypingStatuses.LANE_NEG_CTRL !in laneTypes) warnings += GelValidationIssue("缺少阴性对照", "尚未设置阴性对照泳道。")
+        val interpreted = interpretations.map { it.sampleNumber }.toSet()
+        val missingInterpretations = samples.filter { it.sampleNumber !in interpreted }
+        if (missingInterpretations.isNotEmpty()) {
+            warnings += GelValidationIssue("判读尚未完成", "还有 " + missingInterpretations.size + " 个样本未录入判读结果。")
+        }
+        return GelValidationReport(errors, warnings)
+    }
 }
