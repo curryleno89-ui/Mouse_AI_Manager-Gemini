@@ -347,8 +347,13 @@ interface GenotypingDao {
 }
 
 @Entity(tableName = "genes")
-data class GeneEntity(@PrimaryKey val id: String, val name: String, val shortName: String, val assayType: String, val customAssayTypeName: String, val description: String, val species: String, val isActive: Boolean, val currentVersionId: String) {
-    fun toDomain() = Gene(id, name, shortName, assayType, customAssayTypeName, description, species, isActive, currentVersionId)
+data class GeneEntity(
+    @PrimaryKey val id: String, val name: String, val shortName: String, val assayType: String,
+    val customAssayTypeName: String, val description: String, val species: String,
+    val isActive: Boolean, val currentVersionId: String,
+    @ColumnInfo(defaultValue = "''") val defaultNotes: String = ""
+) {
+    fun toDomain() = Gene(id, name, shortName, assayType, customAssayTypeName, description, species, isActive, currentVersionId, defaultNotes)
     companion object {
         fun fromDomain(value: Gene) = GeneEntity(
             value.id, value.name, value.shortName, value.assayType, value.customAssayTypeName,
