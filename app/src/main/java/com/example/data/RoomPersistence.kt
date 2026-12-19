@@ -693,22 +693,24 @@ private object GenotypingJson {
         put("name",v.name);put("singleRxnVolumeUl",v.singleRxnVolumeUl);put("calculatedVolumeUl",v.calculatedVolumeUl)
         put("actualVolumeUl",v.actualVolumeUl);put("reactionMultiplier",v.reactionMultiplier)
         put("isCommonMasterMix",v.isCommonMasterMix);put("isOverridden",v.isOverridden)
-        put("overrideReason",v.overrideReason);put("overrideOperator",v.overrideOperator)
+        put("overrideReason",v.overrideReason);put("overrideOperator",v.overrideOperator);put("unit",v.unit)
     }
     private fun readRecipeLine(o:JSONObject)=PcrRecipeLine(
         o.str("name"),o.num("singleRxnVolumeUl"),o.num("calculatedVolumeUl"),
         o.num("actualVolumeUl",o.num("calculatedVolumeUl")),o.int("reactionMultiplier"),
-        o.bool("isCommonMasterMix"),o.bool("isOverridden"),o.str("overrideReason"),o.str("overrideOperator")
+        o.bool("isCommonMasterMix"),o.bool("isOverridden"),o.str("overrideReason"),o.str("overrideOperator"),o.str("unit","μL")
     )
     private fun snapshot(v:PcrRecipeSnapshot)=JSONObject().apply {
         put("items",JSONArray().apply { v.items.forEach { put(recipeLine(it)) } })
         put("expectedBandsSummary",v.expectedBandsSummary)
         put("programStages",JSONArray().apply { v.programStages.forEach { put(stage(it)) } })
         put("interpretationOptions",JSONArray(v.interpretationOptions))
+        put("systemTitle",v.systemTitle);put("totalVolumeUl",v.totalVolumeUl);put("primerSummary",v.primerSummary)
     }
     private fun readSnapshot(o:JSONObject)=PcrRecipeSnapshot(
         o.arr("items").mapItems(::readRecipeLine),o.str("expectedBandsSummary"),o.arr("programStages").mapItems(::readStage),
-        (0 until o.arr("interpretationOptions").length()).map { o.arr("interpretationOptions").optString(it) }
+        (0 until o.arr("interpretationOptions").length()).map { o.arr("interpretationOptions").optString(it) },
+        o.str("systemTitle","目标基因体系"),o.num("totalVolumeUl",20.0),o.str("primerSummary")
     )
     fun encodeTask(v:PCRTask)=JSONObject().apply {
         put("geneName",v.geneName);put("assayVersionId",v.assayVersionId);put("sampleIds",JSONArray(v.sampleIds))
