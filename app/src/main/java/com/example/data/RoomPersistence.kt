@@ -511,7 +511,7 @@ data class PcrInterpretationEntity(
         GeneEntity::class, GeneAssayVersionEntity::class, GenotypingBatchEntity::class, GenotypingSampleEntity::class,
         PcrTaskEntity::class, PcrGelImageEntity::class, PcrLaneMappingEntity::class, PcrInterpretationEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 @TypeConverters(RoomConverters::class)
@@ -604,7 +604,14 @@ abstract class MouseLabDatabase : RoomDatabase() {
                 }
             }
         }
-        val ALL_MIGRATIONS = arrayOf(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!hasColumn(db, "pcr_interpretations", "notes")) {
+                    db.execSQL("ALTER TABLE pcr_interpretations ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+                }
+            }
+        }
+        val ALL_MIGRATIONS = arrayOf(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
         private fun hasColumn(db: SupportSQLiteDatabase, table: String, column: String): Boolean =
             db.query("PRAGMA table_info($table)").use { cursor ->
                 val index = cursor.getColumnIndex("name")
