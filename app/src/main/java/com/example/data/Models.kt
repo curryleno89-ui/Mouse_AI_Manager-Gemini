@@ -147,6 +147,19 @@ data class AuditLog(
     val status: String = "已完成"
 )
 
+/**
+ * User-configurable colony preferences persisted in the singleton system_settings row.
+ * Lists are ordered exactly as supplied by the UI; empty lists mean use natural/default ordering.
+ */
+data class ColonySettings(
+    val defaultZone: String = "104副楼二楼鼠房",
+    val defaultOperator: String = "实验员",
+    val rackOrder: List<String> = emptyList(),
+    val cageOrder: List<String> = emptyList(),
+    val pinnedMouseIds: List<String> = emptyList(),
+    val nextMouseSeq: Long = 1L
+)
+
 data class ColonySnapshot(
     val mice: List<Mouse> = emptyList(),
     val cages: List<Cage> = emptyList(),
@@ -158,7 +171,8 @@ data class ColonySnapshot(
     val genotypeConfirmations: List<GenotypeConfirmation> = emptyList(),
     val genotypingBatches: List<GenotypingBatch> = emptyList(),
     val genotypingSamples: List<GenotypingSample> = emptyList(),
-    val cageChangeSheets: List<CageChangeSheet> = emptyList()
+    val cageChangeSheets: List<CageChangeSheet> = emptyList(),
+    val settings: ColonySettings = ColonySettings()
 )
 
 data class LitterStartInfo(
