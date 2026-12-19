@@ -533,7 +533,7 @@ object GenotypingSheetFormatter {
         )
         samples.sortedBy { it.sampleNumber }.forEach { sample ->
             val geneNames = (sample.recommendedGeneIds.ifEmpty { sample.selectedGeneIds })
-                .mapNotNull { genesById[it]?.shortName?.ifBlank { genesById[it]?.name } }
+                .mapNotNull { id -> genesById[id]?.let { gene -> gene.shortName.ifBlank { gene.name } } }
                 .joinToString("、")
             rows += listOf(batch.batchCode, batch.name, sample.sampleNumber, sample.mouseId,
                 sample.toeIdSnapshot, sample.cageIdSnapshot, geneNames, sample.clipStatus)
