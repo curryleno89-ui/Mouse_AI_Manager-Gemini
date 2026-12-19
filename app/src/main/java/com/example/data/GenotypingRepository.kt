@@ -138,21 +138,25 @@ class GenotypingRepository(
         val selected = dao.getSamplesForBatch(batchId).map { it.toDomain() }.filter { it.id in sampleIds.toSet() }
         require(selected.isNotEmpty()) { "PCR 任务至少需要一个样本" }
         val calculation = PcrMixCalculator.calculateSummary(selected.size, gelFormatWells)
-        fun snapshot(items: List<PcrRecipeIngredient>, bands: List<GeneBandSpec>, stages: List<PcrProgramStage>, options: List<String>) =
+        fun snapshot(items: List<PcrRecipeIngredient>, bands: List<GeneBandSpec>, stages: List<PcrProgramStage>, options: List<String>, title: String, totalVolume: Double, primers: List<PrimerSpec>) =
             PcrRecipeSnapshot(
                 items = items.map { item ->
                     val volume = item.singleRxnVolumeUl * calculation.totalReactions
-                    PcrRecipeLine(item.name, item.singleRxnVolumeUl, volume, volume, calculation.totalReactions, item.isCommonMasterMix)
+                    PcrRecipeLine(item.name, item.singleRxnVolumeUl, volume, volume, calculation.totalReactions, item.isCommonMasterMix, unit = item.unit)
                 },
                 expectedBandsSummary = bands.joinToString("、") { it.formattedLabel() },
-                programStages = stages, interpretationOptions = options
+                programStages = stages, interpretationOptions = options,
+                systemTitle = title, totalVolumeUl = totalVolume,
+                primerSummary = primers.joinToString("、") { it.name }
             )
         val task = PCRTask(
             batchId = batchId, name = name.trim(), geneId = geneId,
             geneName = gene.shortName.ifBlank { gene.name }, assayVersionId = version.id,
             sampleIds = selected.map { it.id }, calculation = calculation,
-            recipeSnapshot = snapshot(version.recipeItems, version.expectedBands, version.programStages, version.allInterpretationOptions()),
-            controlRecipeSnapshot = if (gene.isDualSystem()) snapshot(version.controlRecipeItems, emptyList(), version.controlProgramStages, emptyList()) else null,
+            recipeSnapshot = snapshot(version.recipeItems, version.expectedBands, version.programStages, version.allInterpretationOptions(),
+                "目标基因体系", version.totalVolumeUl, version.effectivePrimers()),
+            controlRecipeSnapshot = if (gene.isDualSystem()) snapshot(version.controlRecipeItems, emptyList(), version.controlProgramStages, emptyList(),
+                "WT 内参体系", version.controlTotalVolumeUl, version.controlPrimers) else null,
             operator = operator, experimentDate = experimentDate, notes = notes, createdAt = nowIso(),
             sampleNumbers = selected.map { it.sampleNumber }, gelFormatWells = gelFormatWells
         )
