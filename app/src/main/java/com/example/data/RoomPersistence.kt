@@ -352,7 +352,7 @@ data class GeneEntity(@PrimaryKey val id: String, val name: String, val shortNam
     companion object {
         fun fromDomain(value: Gene) = GeneEntity(
             value.id, value.name, value.shortName, value.assayType, value.customAssayTypeName,
-            value.description, value.species, value.isActive, value.currentVersionId
+            value.description, value.species, value.isActive, value.currentVersionId, value.defaultNotes
         )
     }
 }
@@ -374,13 +374,18 @@ data class GenotypingBatchEntity(
     val notes: String,
     val status: String,
     @ColumnInfo(defaultValue = "''") val batchCode: String = "",
-    @ColumnInfo(defaultValue = "''") val createdAt: String = ""
+    @ColumnInfo(defaultValue = "''") val createdAt: String = "",
+    @ColumnInfo(defaultValue = "'[]'") val selectedGeneIdsJson: String = "[]",
+    @ColumnInfo(defaultValue = "1") val nextSampleNumber: Int = 1
 ) {
-    fun toDomain() = GenotypingBatch(id, batchCode, name, date, operator, notes, status, createdAt)
+    fun toDomain() = GenotypingBatch(
+        id, batchCode, name, date, operator, notes, status, createdAt, nextSampleNumber,
+        runCatching { val a = JSONArray(selectedGeneIdsJson); (0 until a.length()).map { a.optString(it) } }.getOrDefault(emptyList())
+    )
     companion object {
         fun fromDomain(value: GenotypingBatch) = GenotypingBatchEntity(
             value.id, value.name, value.date, value.operator, value.notes, value.status,
-            value.batchCode, value.createdAt
+            value.batchCode, value.createdAt, JSONArray(value.selectedGeneIds).toString(), value.nextSampleNumber
         )
     }
 }
@@ -501,7 +506,7 @@ data class PcrInterpretationEntity(
         GeneEntity::class, GeneAssayVersionEntity::class, GenotypingBatchEntity::class, GenotypingSampleEntity::class,
         PcrTaskEntity::class, PcrGelImageEntity::class, PcrLaneMappingEntity::class, PcrInterpretationEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 @TypeConverters(RoomConverters::class)
@@ -581,7 +586,20 @@ abstract class MouseLabDatabase : RoomDatabase() {
                 }
             }
         }
-        val ALL_MIGRATIONS = arrayOf(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!hasColumn(db, "genes", "defaultNotes")) {
+                    db.execSQL("ALTER TABLE genes ADD COLUMN defaultNotes TEXT NOT NULL DEFAULT ''")
+                }
+                if (!hasColumn(db, "genotyping_batches", "selectedGeneIdsJson")) {
+                    db.execSQL("ALTER TABLE genotyping_batches ADD COLUMN selectedGeneIdsJson TEXT NOT NULL DEFAULT '[]'")
+                }
+                if (!hasColumn(db, "genotyping_batches", "nextSampleNumber")) {
+                    db.execSQL("ALTER TABLE genotyping_batches ADD COLUMN nextSampleNumber INTEGER NOT NULL DEFAULT 1")
+                }
+            }
+        }
+        val ALL_MIGRATIONS = arrayOf(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
         private fun hasColumn(db: SupportSQLiteDatabase, table: String, column: String): Boolean =
             db.query("PRAGMA table_info($table)").use { cursor ->
                 val index = cursor.getColumnIndex("name")
