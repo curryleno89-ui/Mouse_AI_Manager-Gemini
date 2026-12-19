@@ -465,11 +465,12 @@ data class PcrInterpretationEntity(
     val laneNumber: Int,
     val resultValue: String,
     val version: Int,
-    val revisionsJson: String
+    val revisionsJson: String,
+    @ColumnInfo(defaultValue = "''") val notes: String = ""
 ) {
     fun toDomain(): PCRInterpretation = PCRInterpretation(
         id, taskId, batchId, sampleId, sampleNumber, mouseId, geneId, geneName,
-        gelImageId, laneNumber, resultValue, version, decodeRevisions(revisionsJson)
+        gelImageId, laneNumber, resultValue, version, decodeRevisions(revisionsJson), notes
     )
 
     companion object {
@@ -477,7 +478,7 @@ data class PcrInterpretationEntity(
             PcrInterpretationEntity(
                 value.id, value.taskId, value.batchId, value.sampleId, value.sampleNumber,
                 value.mouseId, value.geneId, value.geneName, value.gelImageId, value.laneNumber,
-                value.resultValue, value.version, encodeRevisions(value.revisions)
+                value.resultValue, value.version, encodeRevisions(value.revisions), value.notes
             )
 
         private fun encodeRevisions(values: List<GelInterpretationRevision>): String =
