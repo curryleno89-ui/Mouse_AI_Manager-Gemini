@@ -94,30 +94,57 @@ class ColonyRepository(
         )
     }
 
-    val colonyFlow: Flow<ColonySnapshot> = combine(
-        coreSnapshot,
-        activitySnapshot,
-        genotypingCatalogSnapshot,
-        genotypingWorkSnapshot,
-        genotypingReviewSnapshot,
-        personalLabSnapshot,
-        colonyDao.observeSettings()
-    ) { core, activity, catalog, work, review, personal, settings ->
+    // Keep each combine within the typed overloads (up to five flows). The previous
+    // seven-flow call selected the vararg Array<Any?> overload and made the destructured
+    // lambda parameters invalid at compile time.
+    private val coreWithActivity: Flow<ColonySnapshot> = combine(coreSnapshot, activitySnapshot) { core, activity ->
         core.copy(
             genotypeTests = activity.genotypeTests,
             auditLogs = activity.auditLogs,
-            cageChangeSheets = activity.cageChangeSheets,
-            genes = catalog.genes,
-            geneAssayVersions = catalog.geneAssayVersions,
+            cageChangeSheets = activity.cageChangeSheets
+        )
+    }
+
+    private val catalogWithWork: Flow<ColonySnapshot> = combine(
+        genotypingCatalogSnapshot, genotypingWorkSnapshot
+    ) { catalog, work ->
+        catalog.copy(
             genotypingBatches = work.genotypingBatches,
             genotypingSamples = work.genotypingSamples,
             pcrTasks = work.pcrTasks,
-            pcrGelImages = work.pcrGelImages,
+            pcrGelImages = work.pcrGelImages
+        )
+    }
+
+    private val reviewWithPersonal: Flow<ColonySnapshot> = combine(
+        genotypingReviewSnapshot, personalLabSnapshot
+    ) { review, personal ->
+        review.copy(
             pcrLaneMappings = review.pcrLaneMappings,
             pcrInterpretations = review.pcrInterpretations,
             tissueSamplings = personal.tissueSamplings,
-            primerLoci = personal.primerLoci,
-            settings = settings?.toDomain() ?: ColonySettings()
+            primerLoci = personal.primerLoci
+        )
+    }
+
+    val colonyFlow: Flow<ColonySnapshot> = combine(
+        coreWithActivity,
+        catalogWithWork,
+        reviewWithPersonal,
+        colonyDao.observeSettings().map { it?.toDomain() ?: ColonySettings() }
+    ) { core, catalog, reviewPersonal, settings ->
+        core.copy(
+            genes = catalog.genes,
+            geneAssayVersions = catalog.geneAssayVersions,
+            genotypingBatches = catalog.genotypingBatches,
+            genotypingSamples = catalog.genotypingSamples,
+            pcrTasks = catalog.pcrTasks,
+            pcrGelImages = catalog.pcrGelImages,
+            pcrLaneMappings = reviewPersonal.pcrLaneMappings,
+            pcrInterpretations = reviewPersonal.pcrInterpretations,
+            tissueSamplings = reviewPersonal.tissueSamplings,
+            primerLoci = reviewPersonal.primerLoci,
+            settings = settings
         )
     }
 
