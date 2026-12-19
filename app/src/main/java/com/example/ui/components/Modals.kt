@@ -236,7 +236,7 @@ fun NewMouseDialog(
                                         Mouse(
                                             id = "",
                                             toeId = toeId,
-                                            gender = gender,
+                                            gender = gender.name,
                                             strain = strain,
                                             genotype = genotype,
                                             cageId = cageId,
@@ -307,7 +307,7 @@ fun NewMouseDialog(
                                             toeId = t,
                                             cageId = batchCage,
                                             strain = batchStrain,
-                                            status = MouseStatus.ALIVE
+                                            status = MouseStatus.ALIVE.displayName
                                         )
                                     }
                                     scope.launch {
@@ -396,7 +396,7 @@ fun MouseDetailDialog(
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
                             color = TextMuted
                         )
-                        Text("分区：${mouse.zone} · 建档：${mouse.createdAt}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        Text("分区：${mouse.zoneIn(colony.cages)} · 建档：${mouse.createdAt}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                     }
                     IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "关闭小鼠详情") }
                 }
@@ -502,7 +502,7 @@ fun MouseDetailDialog(
                                 cageId = cageId,
                                 birthDate = birthDate,
                                 litterId = litterId,
-                                status = status,
+                                status = status.displayName,
                                 notes = notes
                             )
                             onDismiss()
