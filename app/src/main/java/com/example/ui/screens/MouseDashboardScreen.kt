@@ -277,7 +277,7 @@ fun MouseDashboardScreen(
                                 items(statusItems) { (k, lbl) ->
                                     FilterChip(selected = statusFilter == k, onClick = { statusFilter = k }, label = { Text(lbl) })
                                 }
-                                val genderItems = listOf("ALL" to "全性别", MouseGender.M to "♂ 公", MouseGender.F to "♀ 母")
+                                val genderItems = listOf("ALL" to "全性别", "M" to "♂ 公", "F" to "♀ 母")
                                 items(genderItems) { (g, lbl) ->
                                     FilterChip(selected = genderFilter == g, onClick = { genderFilter = g }, label = { Text(lbl) })
                                 }
