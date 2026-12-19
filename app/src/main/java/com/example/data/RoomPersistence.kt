@@ -404,7 +404,9 @@ data class GenotypingSampleEntity(@PrimaryKey val id: String, val batchId: Strin
             clipStatus = clipStatus,
             toeIdSnapshot = payload.optString("toeIdSnapshot", ""),
             cageIdSnapshot = payload.optString("cageIdSnapshot", ""),
-            recommendedGeneIds = (0 until payload.optJSONArray("recommendedGeneIds").let { it?.length() ?: 0 }).map { payload.getJSONArray("recommendedGeneIds").optString(it) }
+            recommendedGeneIds = (0 until payload.optJSONArray("recommendedGeneIds").let { it?.length() ?: 0 }).map { payload.getJSONArray("recommendedGeneIds").optString(it) },
+            litterIdSnapshot = payload.optString("litterIdSnapshot", ""),
+            genderSnapshot = payload.optString("genderSnapshot", "未定")
         )
     }.getOrElse {
         GenotypingSample(id, batchId, mouseId, sampleNumber, runCatching {
@@ -419,6 +421,8 @@ data class GenotypingSampleEntity(@PrimaryKey val id: String, val batchId: Strin
                 put("toeIdSnapshot", value.toeIdSnapshot)
                 put("cageIdSnapshot", value.cageIdSnapshot)
                 put("recommendedGeneIds", JSONArray(value.recommendedGeneIds))
+                put("litterIdSnapshot", value.litterIdSnapshot)
+                put("genderSnapshot", value.genderSnapshot)
             }.toString(), value.clipStatus
         )
     }
@@ -648,10 +652,10 @@ private object GenotypingJson {
         targetSystem=runCatching { PcrSystemTag.valueOf(o.str("targetSystem",o.str("systemTag","PRIMARY"))) }.getOrDefault(PcrSystemTag.PRIMARY)
     )
     private fun ingredient(v: PcrRecipeIngredient) = JSONObject().apply {
-        put("name",v.name); put("singleRxnVolumeUl",v.singleRxnVolumeUl); put("unit",v.unit); put("isCommonMasterMix",v.isCommonMasterMix)
+        put("name",v.name); put("singleRxnVolumeUl",v.singleRxnVolumeUl); put("unit",v.unit); put("isCommonMasterMix",v.isCommonMasterMix); put("notes",v.notes)
     }
     private fun readIngredient(o: JSONObject) = PcrRecipeIngredient(
-        o.str("name"),o.num("singleRxnVolumeUl"),o.str("unit","μL"),o.bool("isCommonMasterMix")
+        o.str("name"),o.num("singleRxnVolumeUl"),o.str("unit","μL"),o.bool("isCommonMasterMix"),o.str("notes")
     )
     private fun stage(v: PcrProgramStage) = JSONObject().apply {
         put("id",v.id); put("name",v.name); put("kind",v.kind.name); put("cycles",v.cycles)
@@ -737,11 +741,13 @@ private object GenotypingJson {
         put("programStages",JSONArray().apply { v.programStages.forEach { put(stage(it)) } })
         put("interpretationOptions",JSONArray(v.interpretationOptions))
         put("systemTitle",v.systemTitle);put("totalVolumeUl",v.totalVolumeUl);put("primerSummary",v.primerSummary)
+        put("pcrProgram",v.pcrProgram);put("positiveControlInfo",v.positiveControlInfo)
     }
     private fun readSnapshot(o:JSONObject)=PcrRecipeSnapshot(
         o.arr("items").mapItems(::readRecipeLine),o.str("expectedBandsSummary"),o.arr("programStages").mapItems(::readStage),
         (0 until o.arr("interpretationOptions").length()).map { o.arr("interpretationOptions").optString(it) },
-        o.str("systemTitle","目标基因体系"),o.num("totalVolumeUl",20.0),o.str("primerSummary")
+        o.str("systemTitle","目标基因体系"),o.num("totalVolumeUl",20.0),o.str("primerSummary"),
+        o.str("pcrProgram"),o.str("positiveControlInfo")
     )
     fun encodeTask(v:PCRTask)=JSONObject().apply {
         put("geneName",v.geneName);put("assayVersionId",v.assayVersionId);put("sampleIds",JSONArray(v.sampleIds))
