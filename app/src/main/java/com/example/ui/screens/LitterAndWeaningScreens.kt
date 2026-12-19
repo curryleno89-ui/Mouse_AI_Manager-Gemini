@@ -414,7 +414,7 @@ fun LitterManagerScreen(
 
 private data class PupDraftRow(
     val toeId: String,
-    val gender: String,
+    val gender: MouseGender,
     val targetCage: String,
     val strain: String,
     val genotype: String
@@ -433,9 +433,9 @@ fun WeaningAssistantScreen(
     var showToeCalc by remember { mutableStateOf(false) }
     var activeWeanLitter by remember { mutableStateOf<Litter?>(null) }
 
-    val pendingLitters = remember(colony.litters, selectedZone) {
+    val pendingLitters = remember(colony.litters, colony.cages, selectedZone) {
         colony.litters.filter {
-            (selectedZone == "全部分区" || it.zone == selectedZone) &&
+            (selectedZone == "全部分区" || it.zoneIn(colony.cages) == selectedZone) &&
                 it.status != LitterStatus.COMPLETE &&
                 it.status != LitterStatus.TERMINATED &&
                 it.count > 0
