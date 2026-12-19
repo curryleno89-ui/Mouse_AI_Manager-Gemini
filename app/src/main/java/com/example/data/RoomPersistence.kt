@@ -260,6 +260,7 @@ interface ColonyDao {
     @Query("DELETE FROM mice WHERE id = :id") suspend fun deleteMouse(id: String)
     @Query("SELECT * FROM cages ORDER BY id") suspend fun getCages(): List<CageEntity>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertCage(value: CageEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertCages(values: List<CageEntity>)
     @Query("DELETE FROM cages WHERE id = :id") suspend fun deleteCage(id: String)
     @Query("SELECT * FROM litters ORDER BY birthDate, id") suspend fun getLitters(): List<LitterEntity>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertLitter(value: LitterEntity)
@@ -269,6 +270,8 @@ interface ColonyDao {
     @Query("DELETE FROM facility_zones WHERE id = :id") suspend fun deleteZone(id: String)
     @Query("SELECT * FROM facility_racks ORDER BY sortOrder, code") suspend fun getRacks(): List<FacilityRackEntity>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertRack(value: FacilityRackEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertRacks(values: List<FacilityRackEntity>)
+    @Query("DELETE FROM facility_racks WHERE id IN (:ids)") suspend fun deleteRacks(ids: List<String>)
     @Query("DELETE FROM facility_racks WHERE id = :id") suspend fun deleteRack(id: String)
     @Query("SELECT * FROM genotype_tests ORDER BY testDate") suspend fun getGenotypeTests(): List<GenotypeTestEntity>
     @Query("SELECT * FROM tissue_samplings ORDER BY samplingDate") suspend fun getTissueSamplings(): List<TissueSamplingEntity>
