@@ -310,27 +310,33 @@ interface GenotypingDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertBatch(value: GenotypingBatchEntity)
     @Query("SELECT * FROM genotyping_batches WHERE id = :id LIMIT 1") suspend fun getBatchById(id: String): GenotypingBatchEntity?
+    @Query("SELECT * FROM genotyping_batches") suspend fun getAllBatchesForCodeAllocation(): List<GenotypingBatchEntity>
     @Query("DELETE FROM genotyping_batches WHERE id = :id") suspend fun deleteBatch(id: String)
 
     @Query("SELECT * FROM genotyping_samples WHERE batchId = :batchId ORDER BY sampleNumber") suspend fun getSamplesForBatch(batchId: String): List<GenotypingSampleEntity>
+    @Query("SELECT * FROM genotyping_samples") suspend fun getAllSamplesForLookup(): List<GenotypingSampleEntity>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertSample(value: GenotypingSampleEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertSamples(values: List<GenotypingSampleEntity>)
     @Query("DELETE FROM genotyping_samples WHERE id = :id") suspend fun deleteSample(id: String)
 
     @Query("SELECT * FROM pcr_tasks WHERE id = :id LIMIT 1") suspend fun getTaskById(id: String): PcrTaskEntity?
+    @Query("SELECT * FROM pcr_tasks WHERE batchId = :batchId") suspend fun getTasksForBatch(batchId: String): List<PcrTaskEntity>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertTask(value: PcrTaskEntity)
     @Query("DELETE FROM pcr_tasks WHERE id = :id") suspend fun deleteTask(id: String)
 
     @Query("SELECT * FROM pcr_gel_images WHERE taskId = :taskId ORDER BY id") suspend fun getGelImagesForTask(taskId: String): List<PcrGelImageEntity>
+    @Query("SELECT * FROM pcr_gel_images WHERE id = :id LIMIT 1") suspend fun getGelImageById(id: String): PcrGelImageEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertGelImage(value: PcrGelImageEntity)
     @Query("DELETE FROM pcr_gel_images WHERE id = :id") suspend fun deleteGelImage(id: String)
 
     @Query("SELECT * FROM pcr_lane_mappings WHERE gelImageId = :gelId ORDER BY laneNumber") suspend fun getLaneMappingsForGel(gelId: String): List<PcrLaneMappingEntity>
+    @Query("SELECT * FROM pcr_lane_mappings WHERE gelImageId = :gelId") suspend fun getAllLaneMappingsForGel(gelId: String): List<PcrLaneMappingEntity>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertLaneMapping(value: PcrLaneMappingEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertLaneMappings(values: List<PcrLaneMappingEntity>)
     @Query("DELETE FROM pcr_lane_mappings WHERE id = :id") suspend fun deleteLaneMapping(id: String)
 
     @Query("SELECT * FROM pcr_interpretations WHERE taskId = :taskId ORDER BY sampleNumber") suspend fun getInterpretationsForTask(taskId: String): List<PcrInterpretationEntity>
+    @Query("SELECT * FROM pcr_interpretations WHERE batchId = :batchId ORDER BY sampleNumber") suspend fun getAllInterpretationsForBatch(batchId: String): List<PcrInterpretationEntity>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertInterpretation(value: PcrInterpretationEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertInterpretations(values: List<PcrInterpretationEntity>)
     @Query("DELETE FROM pcr_interpretations WHERE id = :id") suspend fun deleteInterpretation(id: String)
