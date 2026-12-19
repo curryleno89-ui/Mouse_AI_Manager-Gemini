@@ -538,7 +538,7 @@ fun PcrTasksTab(
                                     color = EmeraldAccent
                                 )
                                 if (selectedVersion != null) {
-                                    Text("绑定当前方案版本：${selectedVersion.versionLabel}（${selectedVersion.bandsSummary()}）", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                    Text("绑定当前方案版本：${selectedVersion.versionLabel}（${selectedVersion.bandsSummary}）", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                                 }
                             }
                         }
