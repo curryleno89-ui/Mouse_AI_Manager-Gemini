@@ -154,6 +154,32 @@ class ColonyRepository(
         colonyDao.upsertMice(updated)
     }
 
+    suspend fun markMiceDead(mouseIds: List<String>, status: String, reason: String) {
+        val targetStatus = MouseStatus.from(status)
+        require(targetStatus != MouseStatus.ALIVE) { "死亡/处置状态不能设置为存活" }
+        val ids = mouseIds.toSet()
+        if (ids.isEmpty()) return
+        val now = nowIso()
+        val updated = colonyDao.getMice().filter { it.id in ids }.map { entity ->
+            entity.toDomain().copy(status = targetStatus, notes = listOf(entity.notes, reason)
+                .filter(String::isNotBlank).joinToString("；"), updatedAt = now)
+                .let(MouseEntity::fromDomain)
+        }
+        colonyDao.upsertMice(updated)
+    }
+
+    suspend fun restoreMiceAlive(mouseIds: List<String>, targetCage: String? = null) {
+        val ids = mouseIds.toSet()
+        if (ids.isEmpty()) return
+        val now = nowIso()
+        val updated = colonyDao.getMice().filter { it.id in ids }.map { entity ->
+            entity.toDomain().copy(status = MouseStatus.ALIVE,
+                cageId = targetCage ?: entity.cageId, updatedAt = now)
+                .let(MouseEntity::fromDomain)
+        }
+        colonyDao.upsertMice(updated)
+    }
+
     suspend fun deleteMicePermanently(mouseIds: List<String>) {
         mouseIds.distinct().forEach { colonyDao.deleteMouse(it) }
     }
@@ -162,10 +188,90 @@ class ColonyRepository(
     suspend fun deleteCage(cageId: String) = colonyDao.deleteCage(cageId)
     suspend fun upsertLitter(litter: Litter) = colonyDao.upsertLitter(LitterEntity.fromDomain(litter))
     suspend fun deleteLitter(litterId: String) = colonyDao.deleteLitter(litterId)
-    suspend fun upsertZone(zone: FacilityZone) = colonyDao.upsertZone(FacilityZoneEntity.fromDomain(zone))
-    suspend fun deleteZone(zoneId: String) = colonyDao.deleteZone(zoneId)
-    suspend fun upsertRack(rack: FacilityRack) = colonyDao.upsertRack(FacilityRackEntity.fromDomain(rack))
-    suspend fun deleteRack(rackId: String) = colonyDao.deleteRack(rackId)
+    suspend fun upsertZone(zone: FacilityZone, previousName: String? = null) {
+        if (!previousName.isNullOrBlank() && previousName != zone.name) {
+            val cages = colonyDao.getCages().filter { it.zone.equals(previousName, true) }
+                .map { it.copy(zone = zone.name) }
+            val racks = colonyDao.getRacks().filter { it.zone.equals(previousName, true) }
+                .map { it.copy(zone = zone.name) }
+            if (cages.isNotEmpty()) colonyDao.upsertCages(cages)
+            if (racks.isNotEmpty()) colonyDao.upsertRacks(racks)
+        }
+        colonyDao.upsertZone(FacilityZoneEntity.fromDomain(zone))
+    }
+
+    suspend fun deleteZone(zoneId: String) {
+        val zone = colonyDao.getZones().firstOrNull { it.id == zoneId } ?: return
+        val fallback = colonyDao.getSettings()?.defaultZone?.takeIf { it.isNotBlank() && !it.equals(zone.name, true) }
+            ?: colonyDao.getZones().firstOrNull { it.id != zoneId }?.name.orEmpty()
+        val cages = colonyDao.getCages().filter { it.zone.equals(zone.name, true) }
+            .map { it.copy(zone = fallback, rackCode = "") }
+        val racks = colonyDao.getRacks().filter { it.zone.equals(zone.name, true) }
+        if (cages.isNotEmpty()) colonyDao.upsertCages(cages)
+        if (racks.isNotEmpty()) colonyDao.deleteRacks(racks.map { it.id })
+        colonyDao.deleteZone(zoneId)
+    }
+
+    suspend fun assignCagesToZone(cageIds: List<String>, targetZone: String) {
+        require(targetZone.isNotBlank()) { "目标分区不能为空" }
+        val ids = cageIds.toSet()
+        val updated = colonyDao.getCages().filter { it.id in ids }.map { it.copy(zone = targetZone) }
+        if (updated.isNotEmpty()) colonyDao.upsertCages(updated)
+    }
+
+    suspend fun moveCageToRack(cageId: String, zone: String, newRackCode: String) {
+        val cage = colonyDao.getCages().firstOrNull { it.id == cageId }
+            ?: throw NoSuchElementException("找不到笼位：$cageId")
+        require(newRackCode.isNotBlank()) { "目标笼架编号不能为空" }
+        colonyDao.upsertCage(cage.copy(zone = zone, rackCode = newRackCode))
+    }
+
+    suspend fun swapOrMoveCage(sourceCageId: String, targetCageId: String, zone: String, targetRackCode: String) {
+        val cages = colonyDao.getCages()
+        val source = cages.firstOrNull { it.id == sourceCageId }
+            ?: throw NoSuchElementException("找不到源笼位：$sourceCageId")
+        val target = cages.firstOrNull { it.id == targetCageId }
+            ?: throw NoSuchElementException("找不到目标笼位：$targetCageId")
+        val updated = if (source.rackCode == target.rackCode && source.zone == target.zone) {
+            listOf(source.copy(zone = zone, rackCode = targetRackCode), target.copy(zone = source.zone, rackCode = source.rackCode))
+        } else {
+            listOf(source.copy(zone = zone, rackCode = targetRackCode), target.copy(zone = zone, rackCode = source.rackCode))
+        }
+        colonyDao.upsertCages(updated)
+    }
+
+    suspend fun adjustLitterCounts(litterId: String, newRemaining: Int? = null, deadDelta: Int = 0) {
+        val entity = colonyDao.getLitters().firstOrNull { it.id == litterId }
+            ?: throw NoSuchElementException("找不到窝记录：$litterId")
+        val current = entity.toDomain()
+        val dead = (current.deadCount + deadDelta).coerceIn(0, current.birthCount)
+        val remaining = newRemaining ?: current.getCount()
+        require(remaining >= 0) { "存活幼鼠数量不能为负数" }
+        val updated = current.copy(
+            birthCount = remaining + dead,
+            deadCount = dead,
+            weanedCount = current.weanedCount.coerceAtMost(remaining)
+        )
+        colonyDao.upsertLitter(LitterEntity.fromDomain(updated))
+    }
+    suspend fun upsertRack(rack: FacilityRack, previousCode: String? = null) {
+        if (!previousCode.isNullOrBlank() && previousCode != rack.code) {
+            val affected = colonyDao.getCages().filter { it.rackCode.equals(previousCode, true) }
+                .map { it.copy(rackCode = rack.code, zone = rack.zone) }
+            if (affected.isNotEmpty()) colonyDao.upsertCages(affected)
+        }
+        colonyDao.upsertRack(FacilityRackEntity.fromDomain(rack))
+    }
+
+    suspend fun deleteRack(rackId: String) {
+        val rack = colonyDao.getRacks().firstOrNull { it.id == rackId }
+        if (rack != null) {
+            val affected = colonyDao.getCages().filter { it.rackCode.equals(rack.code, true) }
+                .map { it.copy(rackCode = "") }
+            if (affected.isNotEmpty()) colonyDao.upsertCages(affected)
+        }
+        colonyDao.deleteRack(rackId)
+    }
     suspend fun upsertPrimerLocus(locus: PrimerLocus) =
         colonyDao.upsertPrimerLocus(PrimerLocusEntity.fromDomain(locus))
     suspend fun deletePrimerLocus(id: String) = colonyDao.deletePrimerLocus(id)
