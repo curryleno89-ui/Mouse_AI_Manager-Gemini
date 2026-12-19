@@ -16,6 +16,26 @@ data class CageTreeNode(
 )
 
 object DataCenterExporter {
+
+    fun buildCageChangeSheetCsv(sheet: CageChangeSheet): String {
+        fun cell(value: Any?): String {
+            val raw = value?.toString().orEmpty()
+            return "\"" + raw.replace("\"", "\"\"") + "\""
+        }
+        val rows = mutableListOf(
+            listOf("笼号", "库内已编号", "库内未编号", "实清成鼠", "实清幼鼠", "提示", "新窝号", "出生只数", "出生日期", "死亡鼠编号", "处理类型", "确认状态")
+        )
+        sheet.records.forEach { record ->
+            rows += listOf(
+                record.cageId, record.refNumberedCount, record.refUnnumberedCount,
+                record.countedNumbered, record.countedUnnumbered, record.plannedHint,
+                record.newLitters, record.birthCount, record.birthDate, record.deathMouseIds,
+                record.operation, record.confirm
+            )
+        }
+        return rows.joinToString("\n") { row -> row.joinToString(",") { cell(it) } }
+    }
+
     fun buildCageTree(
         cages: List<Cage>,
         mice: List<Mouse>,
