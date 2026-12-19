@@ -281,7 +281,14 @@ data class BatchConfirmationResult(
     val conflictWarnings: List<GenotypeConflictWarning> = emptyList()
 )
 
-data class GenotypeConflictWarning(val mouseId: String, val message: String = "")
+data class GenotypeConflictWarning(
+    val mouseId: String,
+    val message: String = "",
+    val sampleNumber: Int = 0,
+    val toeIdSnapshot: String = "",
+    val beforeGenotype: String = "",
+    val afterGenotype: String = ""
+)
 
 data class GenotypeConfirmation(
     val mouseId: String,
@@ -290,7 +297,12 @@ data class GenotypeConfirmation(
     val confirmed: Boolean = false,
     val locusResults: Map<String, String> = emptyMap(),
     val summaryStatus: String = GenotypingStatuses.SUMMARY_PENDING_REVIEW,
-    val hasConflict: Boolean = false
+    val hasConflict: Boolean = false,
+    val batchId: String = "",
+    val sampleNumber: Int = 0,
+    val toeIdSnapshot: String = "",
+    val beforeGenotype: String = "",
+    val afterGenotype: String = genotype
 )
 
 data class GenotypeSheetImportResult(
