@@ -284,7 +284,7 @@ class GenotypingRepository(
             }
             val retained = mouse.genotype.split(Regex("[;；]")).map(String::trim).filter(String::isNotBlank)
                 .filterNot { old -> additions.keys.any { old.startsWith(it, true) } }
-            val merged = (retained + additions.map { (gene, result) -> "$"+"gene $"+"result" }).distinct().joinToString("；")
+            val merged = (retained + additions.map { (gene, result) -> gene + " " + result }).distinct().joinToString("；")
             colonyDao.upsertMouse(MouseEntity.fromDomain(mouse.copy(genotype = merged, updatedAt = nowIso())))
             confirmed++
             if (preview.summaryStatus == GenotypingStatuses.SUMMARY_PARTIAL) partial++
