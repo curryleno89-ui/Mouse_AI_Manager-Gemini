@@ -9,11 +9,14 @@ enum class AssayTypeOption(val label: String, val systemCount: Int) {
     OTHER("其他", 1);
 
     companion object {
-        fun normalizeLegacy(value: String): Pair<String, String> = when (value.trim()) {
+        fun fromLabel(value: String): AssayTypeOption =
+            entries.firstOrNull { it.label == value } ?: OTHER
+
+        fun normalizeLegacy(value: String, customName: String = ""): Pair<String, String> = when (value.trim()) {
             "常规PCR", "常规 PCR", "单重 PCR", "单条带 PCR" -> SINGLE_PCR.label to ""
             "三引物多重 PCR", "多重PCR", "多重 PCR", "双条带 PCR" -> MULTIPLEX_PCR.label to ""
             "内参双对引物PCR", "目标基因 + 内参 PCR", "目标基因+内参 PCR" -> TARGET_PLUS_CONTROL.label to ""
-            else -> if (value.isBlank()) SINGLE_PCR.label to "" else OTHER.label to value.trim()
+            else -> if (value.isBlank()) SINGLE_PCR.label to "" else OTHER.label to customName.ifBlank { value.trim() }
         }
     }
 }
@@ -35,6 +38,10 @@ object GenotypingStatuses {
     const val NON_GENO_ANOMALY_REVIEW = "异常组合/待复核"
     const val SUMMARY_PARTIAL = "部分完成"
     const val SUMMARY_COMPLETE = "已完成"
+    const val SUMMARY_PENDING_REVIEW = "待复核"
+    val NON_GENOTYPE_OPTIONS: List<String> = listOf(
+        NON_GENO_WEAK_REVIEW, NON_GENO_NOT_TESTED, NON_GENO_ANOMALY_REVIEW
+    )
 }
 
 data class Gene(
@@ -46,7 +53,8 @@ data class Gene(
     val description: String = "",
     val species: String = "Mouse",
     val isActive: Boolean = true,
-    val currentVersionId: String = ""
+    val currentVersionId: String = "",
+    val defaultNotes: String = ""
 ) {
     fun effectiveAssayTypeOption(): AssayTypeOption =
         AssayTypeOption.entries.firstOrNull { it.label == assayType } ?: AssayTypeOption.OTHER
@@ -58,7 +66,9 @@ data class Gene(
 data class GeneBandSpec(
     val label: String,
     val sizeBp: Int? = null,
-    val shouldAppear: Boolean = true
+    val shouldAppear: Boolean = true,
+    val targetSystem: PcrSystemTag = PcrSystemTag.PRIMARY,
+    val meaning: String = ""
 ) {
     fun formattedLabel(): String = if (sizeBp == null) label else "$label: $sizeBp bp"
 }
@@ -66,7 +76,9 @@ data class GeneBandSpec(
 data class GenotypeComboRule(
     val id: String = UUID.randomUUID().toString(),
     val resultLabel: String = "",
-    val requiredBands: Map<String, Boolean> = emptyMap()
+    val requiredBands: Map<String, Boolean> = emptyMap(),
+    val bandStates: Map<String, Boolean> = requiredBands,
+    val notes: String = ""
 )
 
 data class PcrRecipeIngredient(
@@ -78,16 +90,37 @@ data class PcrRecipeIngredient(
 
 enum class PcrSystemTag { PRIMARY, CONTROL }
 
+enum class PrimerDirection(val code: String, val label: String) {
+    F("F", "正向引物"), R("R", "反向引物"), R1("R1", "反向引物 1"), R2("R2", "反向引物 2")
+}
+
+enum class PcrDurationUnit(val symbol: String) {
+    SECOND("s"), MINUTE("min"), INFINITE("∞")
+}
+
 data class PrimerSpec(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val direction: String = "",
     val sequence: String = "",
     val volumeUl: Double = 0.0,
-    val systemTag: PcrSystemTag = PcrSystemTag.PRIMARY
-)
+    val systemTag: PcrSystemTag = PcrSystemTag.PRIMARY,
+    val targetSystem: PcrSystemTag = systemTag
+) {
+    val displaySummary: String get() = listOf(name, direction, sequence).filter(String::isNotBlank).joinToString(" · ")
+}
 
-enum class PcrStageKind { INITIAL_DENATURE, CYCLING, FINAL_EXTENSION, HOLD, OTHER }
+enum class PcrStageKind {
+    INITIAL_DENATURE, CYCLING, FINAL_EXTENSION, HOLD, OTHER;
+
+    val label: String get() = when (this) {
+        INITIAL_DENATURE -> "预变性"
+        CYCLING -> "循环扩增"
+        FINAL_EXTENSION -> "终延伸"
+        HOLD -> "保温"
+        OTHER -> "其他"
+    }
+}
 
 data class PcrTempStep(
     val id: String = UUID.randomUUID().toString(),
@@ -109,6 +142,17 @@ data class GeneAssayVersion(
     val id: String = UUID.randomUUID().toString(),
     val geneId: String = "",
     val versionLabel: String = "v1.0",
+    val versionNumber: Int = 1,
+    val primerF: String = "",
+    val primerR1: String = "",
+    val primerR2: String = "",
+    val tm: Double = 60.0,
+    val interpretationOptions: List<String> = emptyList(),
+    val positiveControlInfo: String = "",
+    val negativeControlInfo: String = "",
+    val legacyProgramNeedsReview: Boolean = false,
+    val controlPcrProgram: String = "",
+    val createdAt: String = nowIso(),
     val primers: List<PrimerSpec> = emptyList(),
     val expectedBands: List<GeneBandSpec> = emptyList(),
     val genotypeRules: List<GenotypeComboRule> = emptyList(),
@@ -126,12 +170,25 @@ data class GeneAssayVersion(
 ) {
     fun evaluateBandCombination(observed: Map<String, Boolean>): String {
         val matched = genotypeRules.firstOrNull { rule ->
-            rule.requiredBands.all { (band, present) -> observed[band] == present }
+            rule.bandStates.all { (band, present) -> observed[band] == present }
         }
         if (matched != null) return matched.resultLabel
         return GenotypingStatuses.NON_GENO_ANOMALY_REVIEW
     }
     fun effectiveRecipeItems(): List<PcrRecipeIngredient> = recipeItems
+    fun effectivePrimers(): List<PrimerSpec> = primers.ifEmpty {
+        listOfNotNull(
+            primerF.takeIf(String::isNotBlank)?.let { PrimerSpec(name = it, direction = "F") },
+            primerR1.takeIf(String::isNotBlank)?.let { PrimerSpec(name = it, direction = "R1") },
+            primerR2.takeIf(String::isNotBlank)?.let { PrimerSpec(name = it, direction = "R2") }
+        )
+    }
+    fun effectiveProgramStages(): List<PcrProgramStage> =
+        programStages.ifEmpty { PcrProgramFormatter.tryParseLegacyProgram(pcrProgram).first }
+    fun effectiveControlRecipeItems(): List<PcrRecipeIngredient> = controlRecipeItems
+    fun allInterpretationOptions(): List<String> =
+        (interpretationOptions + genotypeRules.map { it.resultLabel }).map(String::trim).filter(String::isNotBlank).distinct()
+    val bandsSummary: String get() = expectedBands.joinToString("、") { it.formattedLabel() }
 }
 
 data class InterpretationEntryInput(
@@ -164,12 +221,15 @@ data class PCRLaneMapping(
     val confirmed: Boolean = isEnabled
 )
 
-data class PcrPreviewRow(
+data class PcrProgramPreviewRow(
     val stageName: String,
-    val cyclesText: String,
+    val stepNumber: Int,
     val temperatureText: String,
-    val durationText: String
+    val durationText: String,
+    val cyclesText: String
 )
+
+typealias PcrPreviewRow = PcrProgramPreviewRow
 
 object PcrProgramFormatter {
     fun toPreviewRows(stages: List<PcrProgramStage>): List<PcrPreviewRow> =
@@ -180,10 +240,11 @@ object PcrProgramFormatter {
                     else -> "${step.durationValue} ${step.durationUnit}"
                 }
                 PcrPreviewRow(
-                    stage.name,
-                    if (stage.kind == PcrStageKind.CYCLING) "${stage.cycles} 次" else "",
-                    "${step.temperatureC} ℃",
-                    duration
+                    stageName = stage.name,
+                    stepNumber = step.stepNumber,
+                    temperatureText = "${step.temperatureC} ℃",
+                    durationText = duration,
+                    cyclesText = if (stage.kind == PcrStageKind.CYCLING) "${stage.cycles} 次" else ""
                 )
             }
         }
@@ -195,15 +256,35 @@ object PcrProgramFormatter {
         if (value.isBlank()) emptyList<PcrProgramStage>() to true else emptyList<PcrProgramStage>() to false
     fun toReadableText(stages: List<PcrProgramStage>): String =
         stages.joinToString("\n") { stage -> "${stage.name}（${stage.cycles}次）" }
+
+    fun createBlankStage(kind: PcrStageKind, index: Int): PcrProgramStage {
+        val defaultStep = when (kind) {
+            PcrStageKind.INITIAL_DENATURE -> PcrTempStep(stepNumber = 1, temperatureC = 95.0, durationValue = 3, durationUnit = "min")
+            PcrStageKind.CYCLING -> PcrTempStep(stepNumber = 1, temperatureC = 95.0, durationValue = 30, durationUnit = "s")
+            PcrStageKind.FINAL_EXTENSION -> PcrTempStep(stepNumber = 1, temperatureC = 72.0, durationValue = 5, durationUnit = "min")
+            PcrStageKind.HOLD -> PcrTempStep(stepNumber = 1, temperatureC = 4.0, durationValue = 0, durationUnit = "∞")
+            PcrStageKind.OTHER -> PcrTempStep(stepNumber = 1, temperatureC = 0.0, durationValue = 30, durationUnit = "s")
+        }
+        return PcrProgramStage(
+            name = kind.label,
+            kind = kind,
+            cycles = if (kind == PcrStageKind.CYCLING) 35 else 1,
+            steps = listOf(defaultStep.copy(id = "step_${index}_1"))
+        )
+    }
 }
 
-data class RecipeBalance(
-    val isOverVolume: Boolean,
+data class ReactionBalanceReport(
+    val targetTotalUl: Double,
+    val usedWithoutWaterUl: Double,
     val autoWaterUl: Double,
+    val isOverVolume: Boolean,
     val errorMessage: String? = null
 )
 
 object PcrRecipeHelper {
+    const val DEFAULT_TOTAL_VOLUME_UL = 20.0
+
     fun createDefaultNewGenePrimers(): List<PrimerSpec> = listOf(
         PrimerSpec(name = "Forward primer", direction = "F", volumeUl = 1.0),
         PrimerSpec(name = "Reverse primer", direction = "R", volumeUl = 1.0)
@@ -212,19 +293,25 @@ object PcrRecipeHelper {
         PcrRecipeIngredient("PCR Mix", 10.0, "μL", true),
         PcrRecipeIngredient("DNA 模板", 2.0, "μL", false)
     )
-    fun evaluateBalance(totalVolumeUl: Double, components: List<PcrRecipeIngredient>, primers: List<PrimerSpec>): RecipeBalance {
+    fun evaluateBalance(targetTotalUl: Double, components: List<PcrRecipeIngredient>, primers: List<PrimerSpec>): ReactionBalanceReport {
         val used = components.sumOf { it.singleRxnVolumeUl } + primers.sumOf { it.volumeUl }
-        val water = totalVolumeUl - used
-        return RecipeBalance(water < 0.0, water, if (water < 0.0) "配方总体积超出反应体系" else null)
+        val water = targetTotalUl - used
+        return ReactionBalanceReport(
+            targetTotalUl = targetTotalUl,
+            usedWithoutWaterUl = used,
+            autoWaterUl = water.coerceAtLeast(0.0),
+            isOverVolume = water < 0.0,
+            errorMessage = if (water < 0.0) "配方总体积超出反应体系" else null
+        )
     }
     fun assembleFullRecipeItems(
-        totalVolumeUl: Double,
+        targetTotalUl: Double,
         components: List<PcrRecipeIngredient>,
         primers: List<PrimerSpec>,
         autoCalcWater: Boolean
     ): List<PcrRecipeIngredient> {
         if (!autoCalcWater) return components + primers.map { PcrRecipeIngredient(it.name, it.volumeUl, "μL", false) }
-        val balance = evaluateBalance(totalVolumeUl, components, primers)
+        val balance = evaluateBalance(targetTotalUl, components, primers)
         return components + primers.map { PcrRecipeIngredient(it.name, it.volumeUl, "μL", false) } +
             listOf(PcrRecipeIngredient("ddH2O", balance.autoWaterUl, "μL", true))
     }
@@ -240,7 +327,8 @@ data class GenotypingBatch(
     val operator: String = "",
     val notes: String = "",
     val status: String = "进行中",
-    val createdAt: String = nowIso()
+    val createdAt: String = nowIso(),
+    val nextSampleNumber: Int = 1
 )
 
 data class PcrMixCalculation(
@@ -269,7 +357,8 @@ data class PcrRecipeLine(
 data class PcrRecipeSnapshot(
     val items: List<PcrRecipeLine> = emptyList(),
     val expectedBandsSummary: String = "",
-    val programStages: List<PcrProgramStage> = emptyList()
+    val programStages: List<PcrProgramStage> = emptyList(),
+    val interpretationOptions: List<String> = emptyList()
 )
 
 data class PCRTask(
@@ -286,7 +375,10 @@ data class PCRTask(
     val status: String = "待实验",
     val operator: String = "",
     val experimentDate: String = "",
-    val notes: String = ""
+    val notes: String = "",
+    val createdAt: String = "",
+    val sampleNumbers: List<Int> = emptyList(),
+    val gelFormatWells: Int = 25
 )
 
 data class PCRGelImage(
@@ -304,7 +396,8 @@ data class PCRGelImage(
     val overlayOffsetX: Float = 0f,
     val overlayOffsetY: Float = 0f,
     val showOverlay: Boolean = true,
-    val notes: String = ""
+    val notes: String = "",
+    val displayOrder: Int = 0
 )
 
 data class GelInterpretationRevision(
@@ -325,7 +418,8 @@ data class PCRInterpretation(
     val laneNumber: Int,
     val resultValue: String,
     val version: Int = 1,
-    val revisions: List<GelInterpretationRevision> = emptyList()
+    val revisions: List<GelInterpretationRevision> = emptyList(),
+    val notes: String = ""
 )
 
 data class GenotypingSample(
@@ -334,7 +428,10 @@ data class GenotypingSample(
     val mouseId: String,
     val sampleNumber: Int,
     val selectedGeneIds: List<String> = emptyList(),
-    val clipStatus: String = "待采样"
+    val clipStatus: String = "待采样",
+    val toeIdSnapshot: String = "",
+    val cageIdSnapshot: String = "",
+    val recommendedGeneIds: List<String> = emptyList()
 )
 
 object PcrMixCalculator {
