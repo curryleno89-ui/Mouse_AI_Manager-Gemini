@@ -31,6 +31,11 @@ object GenotypingStatuses {
     const val LANE_LADDER = "LADDER"
     const val LANE_SAMPLE = "SAMPLE"
     const val LANE_EMPTY = "EMPTY"
+    const val LANE_UNLOADED = LANE_EMPTY
+    val ALL_LANE_TYPES: List<Pair<String, String>> = listOf(
+        LANE_LADDER to "Marker / Ladder", LANE_SAMPLE to "样本", LANE_POS_CTRL to "阳性对照",
+        LANE_NEG_CTRL to "阴性对照", LANE_EMPTY to "空孔"
+    )
     const val LANE_POS_CTRL = "POS_CTRL"
     const val LANE_NEG_CTRL = "NEG_CTRL"
     const val NON_GENO_WEAK_REVIEW = "条带弱，待复核"
@@ -90,7 +95,8 @@ data class PcrRecipeIngredient(
     val name: String,
     val singleRxnVolumeUl: Double,
     val unit: String = "μL",
-    val isCommonMasterMix: Boolean = false
+    val isCommonMasterMix: Boolean = false,
+    val notes: String = ""
 )
 
 enum class PcrSystemTag { PRIMARY, CONTROL }
@@ -212,16 +218,26 @@ data class MixOverrideInput(
     val operator: String = ""
 )
 
-enum class MachineGelPreset { LAB_25_WELL, LAB_27_WELL, CUSTOM }
+enum class MachineGelPreset(
+    val label: String,
+    val defaultWellsPerRow: Int,
+    val defaultZoom: Float = 1f,
+    val defaultHorizontalAdjust: Float = 0f,
+    val defaultVerticalAdjust: Float = 0f
+) {
+    LAB_25_WELL("25 孔胶板", 25),
+    LAB_27_WELL("27 孔胶板", 27),
+    CUSTOM("自定义", 25)
+}
 
 data class PCRLaneMapping(
     val id: String,
-    val gelImageId: String,
-    val taskId: String,
-    val laneNumber: Int,
-    val laneType: String,
-    val sampleId: String?,
-    val sampleNumber: Int?,
+    val gelImageId: String = "",
+    val taskId: String = "",
+    val laneNumber: Int = 1,
+    val laneType: String = GenotypingStatuses.LANE_EMPTY,
+    val sampleId: String? = null,
+    val sampleNumber: Int? = null,
     val isEnabled: Boolean = true,
     val confirmed: Boolean = isEnabled
 ) {
@@ -347,7 +363,9 @@ data class PcrMixCalculation(
     val negativeControls: Int = 0,
     val ladderLanes: Int = 0,
     val totalReactions: Int = 0,
-    val isValid: Boolean = sampleCount > 0
+    val isValid: Boolean = sampleCount > 0,
+    val gelFormatWells: Int = 25,
+    val blockReason: String = if (sampleCount <= 0) "请至少选择一个 PCR 样本" else ""
 )
 
 data class PcrRecipeLine(
@@ -370,7 +388,9 @@ data class PcrRecipeSnapshot(
     val interpretationOptions: List<String> = emptyList(),
     val systemTitle: String = "目标基因体系",
     val totalVolumeUl: Double = 20.0,
-    val primerSummary: String = ""
+    val primerSummary: String = "",
+    val pcrProgram: String = "",
+    val positiveControlInfo: String = ""
 )
 
 typealias PcrMixLineSnapshot = PcrRecipeLine
@@ -393,7 +413,9 @@ data class PCRTask(
     val notes: String = "",
     val createdAt: String = "",
     val sampleNumbers: List<Int> = emptyList(),
-    val gelFormatWells: Int = 25
+    val gelFormatWells: Int = 25,
+    val assayVersionLabel: String = "",
+    val assayType: String = ""
 )
 
 data class PCRGelImage(
@@ -412,7 +434,9 @@ data class PCRGelImage(
     val overlayOffsetY: Float = 0f,
     val showOverlay: Boolean = true,
     val notes: String = "",
-    val displayOrder: Int = 0
+    val displayOrder: Int = 0,
+    val offsetX: Float = 0f,
+    val offsetY: Float = 0f
 )
 
 data class GelInterpretationRevision(
@@ -429,13 +453,16 @@ data class PCRInterpretation(
     val mouseId: String,
     val geneId: String,
     val geneName: String,
-    val gelImageId: String,
-    val laneNumber: Int,
+    val gelImageId: String = "",
+    val laneNumber: Int? = null,
     val resultValue: String,
     val version: Int = 1,
     val revisions: List<GelInterpretationRevision> = emptyList(),
-    val notes: String = ""
-)
+    val notes: String = "",
+    val isNonGenotypeStatus: Boolean = resultValue in GenotypingStatuses.NON_GENOTYPE_OPTIONS
+) {
+    val gelId: String get() = gelImageId
+}
 
 data class GenotypingSample(
     val id: String,
@@ -446,7 +473,9 @@ data class GenotypingSample(
     val clipStatus: String = "待采样",
     val toeIdSnapshot: String = "",
     val cageIdSnapshot: String = "",
-    val recommendedGeneIds: List<String> = emptyList()
+    val recommendedGeneIds: List<String> = emptyList(),
+    val litterIdSnapshot: String = "",
+    val genderSnapshot: String = "未定"
 )
 
 
@@ -560,8 +589,8 @@ object GenotypingSheetFormatter {
                 line.calculatedVolumeUl, line.actualVolumeUl, line.unit,
                 if (line.isOverridden) "人工调整：${line.overrideReason}" else "")
         }
-        rows += emptyList()
-        rows += listOf("样本序号", "内部ID", "剪趾编号快照", "笼号快照")
+        rows.add(emptyList())
+        rows.add(listOf("样本序号", "内部ID", "剪趾编号快照", "笼号快照"))
         val sampleMap = samples.associateBy { it.id }
         task.sampleIds.forEach { id ->
             sampleMap[id]?.let { sample ->
@@ -581,14 +610,16 @@ object GenotypingSheetFormatter {
 }
 
 object PcrMixCalculator {
+    val SUPPORTED_GEL_FORMATS: Set<Int> = setOf(25, 27)
+
     fun calculateSummary(sampleCount: Int, gelFormatWells: Int): PcrMixCalculation {
-        if (sampleCount <= 0) return PcrMixCalculation(sampleCount = sampleCount, isValid = false)
+        if (sampleCount <= 0) return PcrMixCalculation(sampleCount = sampleCount, gelFormatWells = gelFormatWells, isValid = false, blockReason = "请至少选择一个 PCR 样本")
         val capacity = if (gelFormatWells == 27) 25 else 23
         val rows = kotlin.math.ceil(sampleCount.toDouble() / capacity).toInt()
         val controls = rows
         val ladders = kotlin.math.ceil(sampleCount.toDouble() / 10.0).toInt()
         val total = sampleCount + controls * 2 + ladders
-        return PcrMixCalculation(sampleCount, capacity, rows, controls, controls, ladders, total, true)
+        return PcrMixCalculation(sampleCount, capacity, rows, controls, controls, ladders, total, true, gelFormatWells, "")
     }
 }
 
