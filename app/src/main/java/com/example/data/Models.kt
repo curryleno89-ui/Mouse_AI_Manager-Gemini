@@ -253,7 +253,10 @@ data class ExecutionResult(
     val failedCount: Int = 0,
     val summary: String = "",
     val details: List<String> = emptyList()
-)
+) {
+    /** Legacy UI name retained as a read-only alias; details remains the stored source. */
+    val logs: List<String> get() = details
+}
 
 data class BatchImportSummary(
     val importedCount: Int = 0,
