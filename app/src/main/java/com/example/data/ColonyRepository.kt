@@ -265,6 +265,101 @@ class ColonyRepository(
         mouseIds.distinct().forEach { colonyDao.deleteMouse(it) }
     }
 
+    /** A single proposed weaning row; the domain gender enum is retained end-to-end. */
+    data class PupWeanSpec(
+        val toeId: String,
+        val gender: MouseGender,
+        val targetCage: String,
+        val genotype: String = "待鉴定",
+        val strain: String = ""
+    )
+
+    /** Return a stable next litter suggestion without reserving or writing an ID. */
+    suspend fun getLitterStartInfo(): LitterStartInfo {
+        val litters = colonyDao.getLitters().map(LitterEntity::toDomain)
+        val numericSuffixes = litters.mapNotNull { litter ->
+            Regex("(\\\\d+)$").find(litter.id)?.groupValues?.get(1)?.toIntOrNull()
+        }
+        val nextNumber = (numericSuffixes.maxOrNull() ?: 0) + 1
+        val width = maxOf(3, numericSuffixes.maxOfOrNull { it.toString().length } ?: 3)
+        return LitterStartInfo(
+            nextLitterId = "L" + nextNumber.toString().padStart(width, '0'),
+            suggestedBirthDate = litters.maxByOrNull { it.birthDate }?.birthDate
+                ?.takeIf(String::isNotBlank) ?: java.time.LocalDate.now().toString(),
+            existingLitters = litters
+        )
+    }
+
+    suspend fun savePendingConfirmation(conf: PendingConfirmation) {
+        require(conf.actions.isNotEmpty()) { "待确认指令没有可执行操作" }
+        colonyDao.savePending(PendingConfirmationEntity.fromDomain(conf))
+    }
+
+    suspend fun updatePendingConfirmation(conf: PendingConfirmation) {
+        require(conf.actions.isNotEmpty()) { "待确认指令没有可执行操作" }
+        colonyDao.savePending(PendingConfirmationEntity.fromDomain(conf))
+    }
+
+    suspend fun rejectPendingConfirmation(id: String) {
+        colonyDao.updatePendingStatus(id, "已取消")
+    }
+
+    /** Adjust only the unweaned/dead counters; historical birth count is never reduced. */
+    suspend fun adjustLitterCounts(litterId: String, newRemaining: Int? = null, deadDelta: Int = 0) {
+        require(deadDelta >= 0) { "新增死亡只数不能为负数" }
+        database.withTransaction {
+            val current = colonyDao.getLitters().firstOrNull { it.id == litterId }?.toDomain()
+                ?: throw NoSuchElementException("找不到窝记录：$litterId")
+            val nextDead = (current.deadCount + deadDelta).coerceAtMost(current.birthCount)
+            val remaining = newRemaining ?: (current.birthCount - nextDead - current.weanedCount).coerceAtLeast(0)
+            require(remaining >= 0) { "剩余幼鼠数不能为负数" }
+            val nextBirthCount = maxOf(current.birthCount, remaining + nextDead + current.weanedCount)
+            colonyDao.upsertLitter(
+                LitterEntity.fromDomain(
+                    current.copy(birthCount = nextBirthCount, deadCount = nextDead)
+                )
+            )
+        }
+    }
+
+    /**
+     * Create all weaned mouse records and update the litter counter atomically.
+     * A failure writing any mouse rolls back both the new records and litter update.
+     */
+    suspend fun weanLitterDetailed(litter: Litter, pups: List<PupWeanSpec>) {
+        require(pups.isNotEmpty()) { "离乳名单不能为空" }
+        require(pups.all { it.targetCage.isNotBlank() }) { "每只幼鼠都必须指定目标笼" }
+        database.withTransaction {
+            val current = colonyDao.getLitters().firstOrNull { it.id == litter.id }?.toDomain()
+                ?: throw NoSuchElementException("找不到窝记录：${litter.id}")
+            require(pups.size <= current.count) {
+                "本次离乳数量（${pups.size}）超过当前未编号幼鼠数（${current.count}）"
+            }
+            val now = nowIso()
+            val mice = pups.map { pup ->
+                Mouse(
+                    id = UUID.randomUUID().toString(),
+                    toeId = pup.toeId.trim(),
+                    gender = pup.gender,
+                    strain = pup.strain,
+                    genotype = pup.genotype,
+                    cageId = pup.targetCage.trim(),
+                    birthDate = current.birthDate,
+                    litterId = current.id,
+                    status = MouseStatus.ALIVE,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            }
+            colonyDao.upsertMice(mice.map(MouseEntity::fromDomain))
+            colonyDao.upsertLitter(
+                LitterEntity.fromDomain(
+                    current.copy(weanedCount = (current.weanedCount + pups.size).coerceAtMost(current.birthCount - current.deadCount))
+                )
+            )
+        }
+    }
+
     suspend fun upsertCage(cage: Cage) = colonyDao.upsertCage(CageEntity.fromDomain(cage))
     suspend fun deleteCage(cageId: String) = colonyDao.deleteCage(cageId)
     suspend fun upsertLitter(litter: Litter) = colonyDao.upsertLitter(LitterEntity.fromDomain(litter))
