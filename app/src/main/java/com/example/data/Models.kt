@@ -28,6 +28,8 @@ enum class MouseStatus(val displayName: String) {
     ALIVE("存活"), BREEDING("配繁"), DEAD("已死亡"), EUTHANIZED("已处死"), ARCHIVED("已归档");
 
     companion object {
+        val ALL: List<MouseStatus> = entries
+
         fun from(value: String?): MouseStatus = when (value?.trim()) {
             "配繁", "繁殖中", "BREEDING" -> BREEDING
             "已死亡", "死亡", "死亡归档", "DEAD" -> DEAD
