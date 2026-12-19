@@ -10,10 +10,21 @@ package com.example.data
 data class RoomRackLayout(
     val prefixed: Boolean = false,
     val racks: Map<String, List<String>> = emptyMap(),
-    val rackColumns: Map<String, List<String>> = emptyMap()
+    val rackColumns: Map<String, List<String>> = emptyMap(),
+    val slots: Map<String, List<String>> = emptyMap()
 )
 
-data class RackGridDefinition(val title: String)
+data class RackGridDefinition(
+    val title: String,
+    val colCount: Int = 0,
+    val rowCount: Int = 0,
+    private val columns: List<String> = emptyList()
+) {
+    fun slotLabel(columnIndex: Int, rowIndex: Int): String {
+        val column = columns.getOrNull(columnIndex).orEmpty()
+        return if (column.isBlank()) "" else "$"+"column"+"$"+"{rowIndex + 1}"
+    }
+}
 
 /**
  * Compatibility helpers used by the cage board. Unknown layouts intentionally
@@ -29,7 +40,13 @@ object CageLayoutHelper {
         val layout = getRoomLayout(roomName) ?: return null
         val columns = layout.rackColumns[rackNo].orEmpty()
         if (columns.isEmpty()) return null
-        return RackGridDefinition(title = "$roomName · $rackNo 号架")
+        val rows = layout.slots[rackNo].orEmpty().size
+        return RackGridDefinition(
+            title = "$"+"roomName · $"+"rackNo 号架",
+            colCount = columns.size,
+            rowCount = rows,
+            columns = columns
+        )
     }
 
     fun dominantStrain(mice: List<Mouse>): String =
