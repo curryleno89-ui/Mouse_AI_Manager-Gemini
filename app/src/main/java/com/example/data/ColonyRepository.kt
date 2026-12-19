@@ -278,7 +278,7 @@ class ColonyRepository(
     suspend fun getLitterStartInfo(): LitterStartInfo {
         val litters = colonyDao.getLitters().map(LitterEntity::toDomain)
         val numericSuffixes = litters.mapNotNull { litter ->
-            Regex("(\\\\d+)$").find(litter.id)?.groupValues?.get(1)?.toIntOrNull()
+            Regex("(\\d+)$").find(litter.id)?.groupValues?.get(1)?.toIntOrNull()
         }
         val nextNumber = (numericSuffixes.maxOrNull() ?: 0) + 1
         val width = maxOf(3, numericSuffixes.maxOfOrNull { it.toString().length } ?: 3)
