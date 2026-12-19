@@ -2,6 +2,7 @@ package com.example.data
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
@@ -67,9 +68,7 @@ class ColonyRepository(
     }
 
     val pendingConfirmationFlow: Flow<PendingConfirmation?> =
-        colonyDao.observePendingConfirmation().let { source ->
-            kotlinx.coroutines.flow.map(source) { it?.toDomain() }
-        }
+        colonyDao.observePendingConfirmation().map { it?.toDomain() }
 
     /** Create the settings row only; never invent or overwrite colony records. */
     suspend fun ensureSeeded() {
@@ -83,7 +82,8 @@ class ColonyRepository(
     suspend fun updateSettings(transform: (ColonySettings) -> ColonySettings): ColonySettings =
         settingsMutex.withLock {
             val current = colonyDao.getSettings()?.toDomain() ?: ColonySettings()
-            val updated = transform(current).copy(nextMouseSeq = transform(current).nextMouseSeq.coerceAtLeast(1L))
+            val transformed = transform(current)
+            val updated = transformed.copy(nextMouseSeq = transformed.nextMouseSeq.coerceAtLeast(1L))
             colonyDao.saveSettings(SystemSettingsEntity.fromDomain(updated))
             updated
         }
@@ -118,13 +118,13 @@ class ColonyRepository(
             ?: throw NoSuchElementException("找不到小鼠记录：$mouseId")
         val updated = current.copy(
             toeId = toeId ?: current.toeId,
-            gender = gender?.let(MouseGender::from) ?: current.gender,
+            gender = gender?.let { MouseGender.from(it) } ?: current.gender,
             strain = strain ?: current.strain,
             genotype = genotype ?: current.genotype,
             cageId = cageId ?: current.cageId,
             birthDate = birthDate ?: current.birthDate,
             litterId = litterId ?: current.litterId,
-            status = status?.let(MouseStatus::from) ?: current.status,
+            status = status?.let { MouseStatus.from(it) } ?: current.status,
             notes = notes ?: current.notes,
             updatedAt = nowIso()
         )
