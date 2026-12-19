@@ -290,6 +290,7 @@ interface ColonyDao {
 @Dao
 interface GenotypingDao {
     @Query("SELECT * FROM genes ORDER BY name") fun observeGenes(): kotlinx.coroutines.flow.Flow<List<GeneEntity>>
+    @Query("SELECT * FROM gene_assay_versions ORDER BY geneId, versionLabel") fun observeAssayVersions(): kotlinx.coroutines.flow.Flow<List<GeneAssayVersionEntity>>
     @Query("SELECT * FROM genotyping_batches ORDER BY date DESC, id") fun observeBatches(): kotlinx.coroutines.flow.Flow<List<GenotypingBatchEntity>>
     @Query("SELECT * FROM genotyping_samples ORDER BY batchId, sampleNumber") fun observeSamples(): kotlinx.coroutines.flow.Flow<List<GenotypingSampleEntity>>
     @Query("SELECT * FROM pcr_tasks ORDER BY id") fun observeTasks(): kotlinx.coroutines.flow.Flow<List<PcrTaskEntity>>

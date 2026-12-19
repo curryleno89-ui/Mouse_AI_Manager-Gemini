@@ -41,30 +41,82 @@ class ColonyRepository(
     private val activitySnapshot = combine(
         colonyDao.observeGenotypeTests(),
         colonyDao.observeAuditLogs(),
-        colonyDao.observeCageChangeSheets(),
-        genotypingDao.observeBatches(),
-        genotypingDao.observeSamples()
-    ) { tests, logs, sheets, batches, samples ->
+        colonyDao.observeCageChangeSheets()
+    ) { tests, logs, sheets ->
         ColonySnapshot(
             genotypeTests = tests.map(GenotypeTestEntity::toDomain),
             auditLogs = logs.map(AuditLogEntity::toDomain),
-            cageChangeSheets = sheets.map(CageChangeSheetEntity::toDomain),
+            cageChangeSheets = sheets.map(CageChangeSheetEntity::toDomain)
+        )
+    }
+
+    private val genotypingCatalogSnapshot = combine(
+        genotypingDao.observeGenes(),
+        genotypingDao.observeAssayVersions()
+    ) { genes, versions ->
+        ColonySnapshot(
+            genes = genes.map(GeneEntity::toDomain),
+            geneAssayVersions = versions.map(GeneAssayVersionEntity::toDomain)
+        )
+    }
+
+    private val genotypingWorkSnapshot = combine(
+        genotypingDao.observeBatches(),
+        genotypingDao.observeSamples(),
+        genotypingDao.observeTasks(),
+        genotypingDao.observeGelImages()
+    ) { batches, samples, tasks, gels ->
+        ColonySnapshot(
             genotypingBatches = batches.map(GenotypingBatchEntity::toDomain),
-            genotypingSamples = samples.map(GenotypingSampleEntity::toDomain)
+            genotypingSamples = samples.map(GenotypingSampleEntity::toDomain),
+            pcrTasks = tasks.map(PcrTaskEntity::toDomain),
+            pcrGelImages = gels.map(PcrGelImageEntity::toDomain)
+        )
+    }
+
+    private val genotypingReviewSnapshot = combine(
+        genotypingDao.observeLaneMappings(),
+        genotypingDao.observeInterpretations()
+    ) { mappings, interpretations ->
+        ColonySnapshot(
+            pcrLaneMappings = mappings.map(PcrLaneMappingEntity::toDomain),
+            pcrInterpretations = interpretations.map(PcrInterpretationEntity::toDomain)
+        )
+    }
+
+    private val personalLabSnapshot = combine(
+        colonyDao.observeTissueSamplings(),
+        colonyDao.observePrimerLoci()
+    ) { samplings, loci ->
+        ColonySnapshot(
+            tissueSamplings = samplings.map(TissueSamplingEntity::toDomain),
+            primerLoci = loci.map(PrimerLocusEntity::toDomain)
         )
     }
 
     val colonyFlow: Flow<ColonySnapshot> = combine(
         coreSnapshot,
         activitySnapshot,
+        genotypingCatalogSnapshot,
+        genotypingWorkSnapshot,
+        genotypingReviewSnapshot,
+        personalLabSnapshot,
         colonyDao.observeSettings()
-    ) { core, activity, settings ->
+    ) { core, activity, catalog, work, review, personal, settings ->
         core.copy(
             genotypeTests = activity.genotypeTests,
             auditLogs = activity.auditLogs,
             cageChangeSheets = activity.cageChangeSheets,
-            genotypingBatches = activity.genotypingBatches,
-            genotypingSamples = activity.genotypingSamples,
+            genes = catalog.genes,
+            geneAssayVersions = catalog.geneAssayVersions,
+            genotypingBatches = work.genotypingBatches,
+            genotypingSamples = work.genotypingSamples,
+            pcrTasks = work.pcrTasks,
+            pcrGelImages = work.pcrGelImages,
+            pcrLaneMappings = review.pcrLaneMappings,
+            pcrInterpretations = review.pcrInterpretations,
+            tissueSamplings = personal.tissueSamplings,
+            primerLoci = personal.primerLoci,
             settings = settings?.toDomain() ?: ColonySettings()
         )
     }

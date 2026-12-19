@@ -169,8 +169,16 @@ data class ColonySnapshot(
     val auditLogs: List<AuditLog> = emptyList(),
     val genotypeTests: List<GenotypeTest> = emptyList(),
     val genotypeConfirmations: List<GenotypeConfirmation> = emptyList(),
+    val genes: List<Gene> = emptyList(),
+    val geneAssayVersions: List<GeneAssayVersion> = emptyList(),
     val genotypingBatches: List<GenotypingBatch> = emptyList(),
     val genotypingSamples: List<GenotypingSample> = emptyList(),
+    val pcrTasks: List<PCRTask> = emptyList(),
+    val pcrGelImages: List<PCRGelImage> = emptyList(),
+    val pcrLaneMappings: List<PCRLaneMapping> = emptyList(),
+    val pcrInterpretations: List<PCRInterpretation> = emptyList(),
+    val tissueSamplings: List<TissueSampling> = emptyList(),
+    val primerLoci: List<PrimerLocus> = emptyList(),
     val cageChangeSheets: List<CageChangeSheet> = emptyList(),
     val settings: ColonySettings = ColonySettings()
 )
