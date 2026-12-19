@@ -456,7 +456,7 @@ data class GenotypingSample(
  * Combined multi-gene genotype strings are never guessed across loci.
  */
 object ParentalInheritanceEngine {
-    private val allelePair = Regex("""([A-Za-z0-9+−-]+)\\s*/\\s*([A-Za-z0-9+−-]+)""")
+    private val allelePair = Regex("""([A-Za-z0-9+−-]+)\s*/\s*([A-Za-z0-9+−-]+)""")
 
     fun inferForMouse(
         mouse: Mouse,
