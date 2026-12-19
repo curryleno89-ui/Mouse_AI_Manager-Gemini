@@ -61,6 +61,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.ColonySnapshot
 import com.example.data.GenotypeConfirmation
+import com.example.data.GenotypeConflictWarning
 import com.example.data.GenotypingBatch
 import com.example.data.GenotypingStatuses
 import com.example.data.Mouse
