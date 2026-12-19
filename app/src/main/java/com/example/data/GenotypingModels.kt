@@ -43,6 +43,7 @@ object GenotypingStatuses {
     const val CLIP_UNCLIPPED = "未剪尾"
     const val CLIP_FAILED = "剪尾失败"
     const val CLIP_LOST = "样本丢失"
+    val ALL_CLIP_STATUSES: List<String> = listOf(CLIP_UNCLIPPED, CLIP_CLIPPED, CLIP_FAILED, CLIP_LOST)
     val NON_GENOTYPE_OPTIONS: List<String> = listOf(
         NON_GENO_WEAK_REVIEW, NON_GENO_NOT_TESTED, NON_GENO_ANOMALY_REVIEW
     )
