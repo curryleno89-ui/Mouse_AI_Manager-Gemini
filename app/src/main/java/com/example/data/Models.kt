@@ -286,7 +286,18 @@ data class GenotypeConflictWarning(val mouseId: String, val message: String = ""
 data class GenotypeConfirmation(
     val mouseId: String,
     val genotype: String,
-    val recommendation: String = ""
+    val recommendation: String = "",
+    val confirmed: Boolean = false,
+    val locusResults: Map<String, String> = emptyMap(),
+    val summaryStatus: String = GenotypingStatuses.SUMMARY_PENDING_REVIEW,
+    val hasConflict: Boolean = false
+)
+
+data class GenotypeSheetImportResult(
+    val updatedCount: Int = 0,
+    val cullCount: Int = 0,
+    val ambiguousToeIds: List<String> = emptyList(),
+    val unmatchedToeIds: List<String> = emptyList()
 )
 
 data class GenotypeSheetGene(val rawGene: String)
