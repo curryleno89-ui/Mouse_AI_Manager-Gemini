@@ -2,11 +2,11 @@ package com.example.data
 
 import java.util.UUID
 
-enum class AssayTypeOption(val label: String, val systemCount: Int) {
-    SINGLE_PCR("常规 PCR", 1),
-    MULTIPLEX_PCR("多重 PCR", 1),
-    TARGET_PLUS_CONTROL("目标基因 + 内参 PCR", 2),
-    OTHER("其他", 1);
+enum class AssayTypeOption(val label: String, val systemCount: Int, val shortHint: String) {
+    SINGLE_PCR("常规 PCR", 1, "单套目标基因引物体系，按目标条带判定基因型。"),
+    MULTIPLEX_PCR("多重 PCR", 1, "同一反应体系中使用多对引物，按多条带组合判定。"),
+    TARGET_PLUS_CONTROL("目标基因 + 内参 PCR", 2, "目标基因与 WT/内参分别配制体系、分别进行 PCR。"),
+    OTHER("其他", 1, "请补充具体检测方法及判读规则。");
 
     companion object {
         fun fromLabel(value: String): AssayTypeOption =
