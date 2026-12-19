@@ -205,3 +205,13 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - These methods are still not covered by automated tests and the repository currently lacks a database transaction boundary for multi-table relocation operations. Those operations need to be moved behind Room transactions before being considered safe for production use; behavior around rack swaps and zone deletion needs dedicated fixtures.
 - Repository implementation remains incomplete: confirmation execution, AI action application, detailed weaning, genotype sampling/import, genotyping workflow persistence, cage-change sheets, backup/restore, and full data clearing are not yet implemented.
 - No local Android build or unit tests were run. CI run `50481045217` was still in progress for the earlier repository slice; the new commits require their own CI run.
+
+## 2026-12-19 — Transactional cage and zone placement
+
+- Injected the existing `MouseLabDatabase` into `ColonyRepository` and updated `MainActivity` to construct the repository from that database instance.
+- Wrapped multi-row cage/rack/zone placement changes in Room `withTransaction`: rename zone, delete zone, assign cages to a zone, move a cage to another rack, swap cage positions, rename rack, and delete rack.
+- Corrected zone deletion so it no longer deletes the physical rack records. Cages and racks formerly in the deleted zone are reassigned to the configured default zone when that zone still exists, otherwise to another remaining zone; if no zone remains, their zone string is cleared while the records are retained.
+- Added validation that cage moves target an existing rack in the selected zone, and that a slot swap uses two distinct existing cages and a real target rack.
+- Commits: `66d0889` (transactional repository changes), `c48ccf9` (database injection in MainActivity).
+- Verification: GitHub Actions run `50481278971` was still executing the unit-test step at the last status check; no test or APK build success is claimed. Recheck CI before treating this change as verified.
+- Remaining risks: legacy migration fixtures and the complete weaning/genotyping repository workflows are still not implemented/verified. The new move validation must be exercised against existing cage/rack data, especially legacy placements without explicit rack rows.
