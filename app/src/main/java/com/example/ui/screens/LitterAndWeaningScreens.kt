@@ -76,6 +76,7 @@ import com.example.data.mousePrimaryLabel
 import com.example.data.nextMouseSerial
 import com.example.data.normalizeLitterId
 import com.example.data.todayIso
+import com.example.data.zoneIn
 import com.example.ui.MainViewModel
 import com.example.ui.components.CageTreePickerDialog
 import com.example.ui.components.EmptyStateCard
@@ -118,8 +119,8 @@ fun LitterManagerScreen(
     var adjustLitter by remember { mutableStateOf<Litter?>(null) }
     var deletingLitter by remember { mutableStateOf<Litter?>(null) }
 
-    val zoneLitters = remember(colony.litters, selectedZone) {
-        if (selectedZone == "全部分区") colony.litters else colony.litters.filter { it.zone == selectedZone }
+    val zoneLitters = remember(colony.litters, colony.cages, selectedZone) {
+        if (selectedZone == "全部分区") colony.litters else colony.litters.filter { it.zoneIn(colony.cages) == selectedZone }
     }
 
     val filtered = remember(zoneLitters, statusFilter, search) {
@@ -253,7 +254,7 @@ fun LitterManagerScreen(
 
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("出生:${litter.birthDate} (${age?.let { "${it}天" } ?: "未知"})", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                            Text("分区:${litter.zone}", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                            Text("分区:${litter.zoneIn(colony.cages)}", style = MaterialTheme.typography.bodySmall, color = TextMuted)
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -540,7 +541,7 @@ fun WeaningAssistantScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(urgencyLabel, style = MaterialTheme.typography.labelSmall, color = urgencyColor, fontWeight = FontWeight.SemiBold)
-                            Text("出生 ${lit.birthDate} · ${lit.zone}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                            Text("出生 ${lit.birthDate} · ${lit.zoneIn(colony.cages)}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                         }
                     }
                 }
