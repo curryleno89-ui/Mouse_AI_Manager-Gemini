@@ -78,7 +78,7 @@ fun shortDate(value: String): String {
 }
 
 fun isActiveForBoard(mouse: Mouse): Boolean =
-    mouse.status == MouseStatus.ALIVE
+    mouse.status == MouseStatus.ALIVE || mouse.status == MouseStatus.BREEDING
 
 fun resolveCagePlacement(cage: Cage): CagePlacement =
     DataCenterExporter.resolveCagePlacement(cage)
