@@ -108,7 +108,7 @@ data class CageChangeSheetEntity(
         fun fromDomain(value: CageChangeSheet) = CageChangeSheetEntity(
             value.id, value.rackCode, value.room, value.groupLabel, value.weekNo, value.year,
             value.dateStart, value.dateEnd, value.weekday, value.litterStart, value.operator,
-            value.reviewer, value.notes, value.recordsJson, value.status, value.createdAt,
+            value.reviewer, value.notes, encodeCageChangeRecords(value.records), value.status, value.createdAt,
             value.updatedAt, value.changeLogJson
         )
     }
