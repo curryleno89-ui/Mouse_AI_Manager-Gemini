@@ -1,5 +1,6 @@
 package com.example.data
 
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -15,8 +16,9 @@ import java.util.UUID
  * genotyping workflows are added in subsequent recovery steps.
  */
 class ColonyRepository(
-    private val colonyDao: ColonyDao,
-    private val genotypingDao: GenotypingDao
+    private val database: MouseLabDatabase,
+    private val colonyDao: ColonyDao = database.colonyDao(),
+    private val genotypingDao: GenotypingDao = database.genotypingDao()
 ) {
     private val settingsMutex = Mutex()
 
@@ -189,88 +191,114 @@ class ColonyRepository(
     suspend fun upsertLitter(litter: Litter) = colonyDao.upsertLitter(LitterEntity.fromDomain(litter))
     suspend fun deleteLitter(litterId: String) = colonyDao.deleteLitter(litterId)
     suspend fun upsertZone(zone: FacilityZone, previousName: String? = null) {
-        if (!previousName.isNullOrBlank() && previousName != zone.name) {
-            val cages = colonyDao.getCages().filter { it.zone.equals(previousName, true) }
-                .map { it.copy(zone = zone.name) }
-            val racks = colonyDao.getRacks().filter { it.zone.equals(previousName, true) }
-                .map { it.copy(zone = zone.name) }
-            if (cages.isNotEmpty()) colonyDao.upsertCages(cages)
-            if (racks.isNotEmpty()) colonyDao.upsertRacks(racks)
+        database.withTransaction {
+            if (!previousName.isNullOrBlank() && previousName != zone.name) {
+                val cages = colonyDao.getCages().filter { it.zone.equals(previousName, true) }
+                    .map { it.copy(zone = zone.name) }
+                val racks = colonyDao.getRacks().filter { it.zone.equals(previousName, true) }
+                    .map { it.copy(zone = zone.name) }
+                if (cages.isNotEmpty()) colonyDao.upsertCages(cages)
+                if (racks.isNotEmpty()) colonyDao.upsertRacks(racks)
+            }
+            colonyDao.upsertZone(FacilityZoneEntity.fromDomain(zone))
         }
-        colonyDao.upsertZone(FacilityZoneEntity.fromDomain(zone))
     }
 
+    /**
+     * Remove a zone without deleting its physical rack records. Existing cages and racks
+     * are reassigned to a valid fallback zone in the same transaction.
+     */
     suspend fun deleteZone(zoneId: String) {
-        val zone = colonyDao.getZones().firstOrNull { it.id == zoneId } ?: return
-        val fallback = colonyDao.getSettings()?.defaultZone?.takeIf { it.isNotBlank() && !it.equals(zone.name, true) }
-            ?: colonyDao.getZones().firstOrNull { it.id != zoneId }?.name.orEmpty()
-        val cages = colonyDao.getCages().filter { it.zone.equals(zone.name, true) }
-            .map { it.copy(zone = fallback, rackCode = "") }
-        val racks = colonyDao.getRacks().filter { it.zone.equals(zone.name, true) }
-        if (cages.isNotEmpty()) colonyDao.upsertCages(cages)
-        if (racks.isNotEmpty()) colonyDao.deleteRacks(racks.map { it.id })
-        colonyDao.deleteZone(zoneId)
+        database.withTransaction {
+            val zone = colonyDao.getZones().firstOrNull { it.id == zoneId } ?: return@withTransaction
+            val remainingZones = colonyDao.getZones().filter { it.id != zoneId }
+            val fallback = colonyDao.getSettings()?.defaultZone
+                ?.takeIf { name -> name.isNotBlank() && !name.equals(zone.name, true) &&
+                    remainingZones.any { it.name.equals(name, true) } }
+                ?: remainingZones.firstOrNull()?.name.orEmpty()
+            val cages = colonyDao.getCages().filter { it.zone.equals(zone.name, true) }
+                .map { it.copy(zone = fallback) }
+            val racks = colonyDao.getRacks().filter { it.zone.equals(zone.name, true) }
+                .map { it.copy(zone = fallback) }
+            if (cages.isNotEmpty()) colonyDao.upsertCages(cages)
+            if (racks.isNotEmpty()) colonyDao.upsertRacks(racks)
+            colonyDao.deleteZone(zoneId)
+        }
     }
 
     suspend fun assignCagesToZone(cageIds: List<String>, targetZone: String) {
         require(targetZone.isNotBlank()) { "目标分区不能为空" }
-        val ids = cageIds.toSet()
-        val updated = colonyDao.getCages().filter { it.id in ids }.map { it.copy(zone = targetZone) }
-        if (updated.isNotEmpty()) colonyDao.upsertCages(updated)
+        database.withTransaction {
+            val zones = colonyDao.getZones()
+            require(zones.isEmpty() || zones.any { it.name.equals(targetZone, true) }) {
+                "目标分区不存在：$targetZone"
+            }
+            val ids = cageIds.toSet()
+            val updated = colonyDao.getCages().filter { it.id in ids }.map { it.copy(zone = targetZone) }
+            if (updated.isNotEmpty()) colonyDao.upsertCages(updated)
+        }
     }
 
     suspend fun moveCageToRack(cageId: String, zone: String, newRackCode: String) {
-        val cage = colonyDao.getCages().firstOrNull { it.id == cageId }
-            ?: throw NoSuchElementException("找不到笼位：$cageId")
-        require(newRackCode.isNotBlank()) { "目标笼架编号不能为空" }
-        colonyDao.upsertCage(cage.copy(zone = zone, rackCode = newRackCode))
+        database.withTransaction {
+            val cage = colonyDao.getCages().firstOrNull { it.id == cageId }
+                ?: throw NoSuchElementException("找不到笼位：$cageId")
+            require(newRackCode.isNotBlank()) { "目标笼架编号不能为空" }
+            val rack = colonyDao.getRacks().firstOrNull {
+                it.code.equals(newRackCode, true) && it.zone.equals(zone, true)
+            }
+            require(rack != null) { "目标笼架不存在：$zone / $newRackCode" }
+            colonyDao.upsertCage(cage.copy(zone = zone, rackCode = rack.code))
+        }
     }
 
     suspend fun swapOrMoveCage(sourceCageId: String, targetCageId: String, zone: String, targetRackCode: String) {
-        val cages = colonyDao.getCages()
-        val source = cages.firstOrNull { it.id == sourceCageId }
-            ?: throw NoSuchElementException("找不到源笼位：$sourceCageId")
-        val target = cages.firstOrNull { it.id == targetCageId }
-            ?: throw NoSuchElementException("找不到目标笼位：$targetCageId")
-        val updated = if (source.rackCode == target.rackCode && source.zone == target.zone) {
-            listOf(source.copy(zone = zone, rackCode = targetRackCode), target.copy(zone = source.zone, rackCode = source.rackCode))
-        } else {
-            listOf(source.copy(zone = zone, rackCode = targetRackCode), target.copy(zone = zone, rackCode = source.rackCode))
+        database.withTransaction {
+            require(sourceCageId != targetCageId) { "源笼位与目标笼位不能相同" }
+            val cages = colonyDao.getCages()
+            val source = cages.firstOrNull { it.id == sourceCageId }
+                ?: throw NoSuchElementException("找不到源笼位：$sourceCageId")
+            val target = cages.firstOrNull { it.id == targetCageId }
+                ?: throw NoSuchElementException("找不到目标笼位：$targetCageId")
+            val targetRack = colonyDao.getRacks().firstOrNull {
+                it.code.equals(targetRackCode, true) && it.zone.equals(zone, true)
+            } ?: throw NoSuchElementException("找不到目标笼架：$zone / $targetRackCode")
+
+            // The UI selects a target cage/slot. Move the source cage into that slot;
+            // move the target cage into the source's former slot (a true position swap).
+            val updatedSource = source.copy(zone = zone, rackCode = targetRack.code)
+            val sourceOldRack = colonyDao.getRacks().firstOrNull {
+                it.code.equals(source.rackCode, true) && it.zone.equals(source.zone, true)
+            }
+            val updatedTarget = target.copy(
+                zone = source.zone,
+                rackCode = sourceOldRack?.code ?: source.rackCode
+            )
+            colonyDao.upsertCages(listOf(updatedSource, updatedTarget))
         }
-        colonyDao.upsertCages(updated)
     }
 
-    suspend fun adjustLitterCounts(litterId: String, newRemaining: Int? = null, deadDelta: Int = 0) {
-        val entity = colonyDao.getLitters().firstOrNull { it.id == litterId }
-            ?: throw NoSuchElementException("找不到窝记录：$litterId")
-        val current = entity.toDomain()
-        val dead = (current.deadCount + deadDelta).coerceIn(0, current.birthCount)
-        val remaining = newRemaining ?: current.getCount()
-        require(remaining >= 0) { "存活幼鼠数量不能为负数" }
-        val updated = current.copy(
-            birthCount = remaining + dead,
-            deadCount = dead,
-            weanedCount = current.weanedCount.coerceAtMost(remaining)
-        )
-        colonyDao.upsertLitter(LitterEntity.fromDomain(updated))
-    }
     suspend fun upsertRack(rack: FacilityRack, previousCode: String? = null) {
-        if (!previousCode.isNullOrBlank() && previousCode != rack.code) {
-            val affected = colonyDao.getCages().filter { it.rackCode.equals(previousCode, true) }
-                .map { it.copy(rackCode = rack.code, zone = rack.zone) }
-            if (affected.isNotEmpty()) colonyDao.upsertCages(affected)
+        database.withTransaction {
+            if (!previousCode.isNullOrBlank() && previousCode != rack.code) {
+                val affected = colonyDao.getCages().filter {
+                    it.rackCode.equals(previousCode, true) && it.zone.equals(rack.zone, true)
+                }.map { it.copy(rackCode = rack.code, zone = rack.zone) }
+                if (affected.isNotEmpty()) colonyDao.upsertCages(affected)
+            }
+            colonyDao.upsertRack(FacilityRackEntity.fromDomain(rack))
         }
-        colonyDao.upsertRack(FacilityRackEntity.fromDomain(rack))
     }
 
     suspend fun deleteRack(rackId: String) {
-        val rack = colonyDao.getRacks().firstOrNull { it.id == rackId }
-        if (rack != null) {
-            val affected = colonyDao.getCages().filter { it.rackCode.equals(rack.code, true) }
-                .map { it.copy(rackCode = "") }
+        database.withTransaction {
+            val rack = colonyDao.getRacks().firstOrNull { it.id == rackId } ?: return@withTransaction
+            val affected = colonyDao.getCages().filter {
+                it.rackCode.equals(rack.code, true) && it.zone.equals(rack.zone, true)
+            }.map { it.copy(rackCode = "") }
             if (affected.isNotEmpty()) colonyDao.upsertCages(affected)
+            colonyDao.deleteRack(rackId)
         }
-        colonyDao.deleteRack(rackId)
     }
     suspend fun upsertPrimerLocus(locus: PrimerLocus) =
         colonyDao.upsertPrimerLocus(PrimerLocusEntity.fromDomain(locus))
