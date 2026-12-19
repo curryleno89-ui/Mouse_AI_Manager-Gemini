@@ -589,7 +589,13 @@ class ColonyRepository(
         val records = cages.sortedWith { a, b -> naturalCompare(a.id, b.id) }.map { cage ->
             val active = mice.filter { it.cageId.equals(cage.id, true) && isMouseAlive(it.status) }
             val unweaned = litters.filter { it.cageId.equals(cage.id, true) && !it.archived }
-            val due = unweaned.filter { litter -> (ageInDays(litter.birthDate) ?: 0L) >= 18L }
+            val due = unweaned.filter { litter ->
+                runCatching {
+                    java.time.temporal.ChronoUnit.DAYS.between(
+                        java.time.LocalDate.parse(litter.birthDate), java.time.LocalDate.now()
+                    ) >= 18L
+                }.getOrDefault(false)
+            }
             CageChangeRecord(
                 cageId = cage.id,
                 refNumberedCount = active.count { it.toeId.isNotBlank() },
