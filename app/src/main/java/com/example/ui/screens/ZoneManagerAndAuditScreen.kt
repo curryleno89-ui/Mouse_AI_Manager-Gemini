@@ -126,8 +126,11 @@ fun ZoneManagerScreen(
             item { EmptyStateCard("暂无实验分区", "点击右上角新增实验动物房或隔离观察区。", Icons.Rounded.Domain) }
         } else {
             items(colony.zones, key = { it.id }) { zone ->
-                val zStat = colony.stats.zoneStats[zone.name]
-                val zoneRacks = colony.racks.filter { it.zone == zone.name }.sortedBy { it.sortOrder }
+                val zoneRacks = colony.racks.filter { it.zone == zone.name || it.zone == zone.code || it.zone == zone.id }.sortedBy { it.sortOrder }
+                val zoneRackCodes = zoneRacks.map { it.code }.toSet()
+                val zoneCages = colony.cages.filter { it.zone == zone.name || it.zone == zone.code || it.zone == zone.id || it.rackCode in zoneRackCodes }
+                val zoneCageIds = zoneCages.map { it.id }.toSet()
+                val zoneMiceCount = colony.mice.count { it.status == com.example.data.MouseStatus.ALIVE && it.cageId in zoneCageIds }
 
                 ElevatedCard(
                     colors = CardDefaults.elevatedCardColors(containerColor = SlateSurfaceContainer),
@@ -158,8 +161,8 @@ fun ZoneManagerScreen(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatusPill("在养 ${zStat?.miceCount ?: 0} 只", EmeraldAccent)
-                            StatusPill("${zStat?.cageCount ?: 0} 笼", IndigoLight)
+                            StatusPill("在养 ${zoneMiceCount} 只", EmeraldAccent)
+                            StatusPill("${zoneCages.size} 笼", IndigoLight)
                             StatusPill("${zoneRacks.size} 个笼架", AmberAccent)
                         }
 
