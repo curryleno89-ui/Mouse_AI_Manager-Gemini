@@ -178,3 +178,14 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - No application Kotlin code was changed in this step. No tests or Android build were run. The new document is an implementation checklist, not evidence that persistence workflows are functional.
 - PR #2 remains open, Draft, and unmerged; `main` remains unchanged.
 
+## 2026-12-19 — Restore the colony settings persistence contract
+
+- Added the `ColonySettings` domain model using the fields already present in the Room singleton row: default zone/operator, ordered rack and cage preferences, pinned mouse IDs, and next mouse sequence.
+- Extended `ColonySnapshot` with a defaulted `settings` property, preserving existing constructor call sites.
+- Added loss-tolerant JSON list decoding and bidirectional `SystemSettingsEntity` ↔ `ColonySettings` mapping. Invalid legacy JSON becomes an empty preference list; invalid sequence values are clamped to 1 rather than silently creating an unusable sequence.
+- Added `ColonyDao.observeSettings()` so the repository can observe the singleton settings row without polling.
+- Added two round-trip/recovery tests in `GenotypingEntityRoundTripTest.kt`.
+- Commits: `44bb3ab` (domain model), `4c7bdf9` (Room mapping and observation query), `edc4589` (tests).
+- Verification: tests have been authored but not run. Android CI run `50480491566` was pending at the time of this update; no passing build/test result is claimed.
+- This restores the settings data contract only. The repository, live snapshot composition, stats model, and write-through settings updater remain unimplemented. PR #2 remains Draft and unmerged; `main` remains unchanged.
+
