@@ -518,6 +518,66 @@ object ParentalInheritanceEngine {
         listOf(first, second).sorted().joinToString("/")
 }
 
+
+/** CSV exports for the individual genotyping workflow. */
+object GenotypingSheetFormatter {
+    fun buildTailClippingCsv(
+        batch: GenotypingBatch,
+        samples: List<GenotypingSample>,
+        genesById: Map<String, Gene>
+    ): String {
+        val rows = mutableListOf<List<Any?>>(
+            listOf("批次编号", "批次名称", "样本序号", "内部ID", "剪趾编号快照", "笼号快照", "待测基因", "剪尾状态")
+        )
+        samples.sortedBy { it.sampleNumber }.forEach { sample ->
+            val geneNames = (sample.recommendedGeneIds.ifEmpty { sample.selectedGeneIds })
+                .mapNotNull { genesById[it]?.shortName?.ifBlank { genesById[it]?.name } }
+                .joinToString("、")
+            rows += listOf(batch.batchCode, batch.name, sample.sampleNumber, sample.mouseId,
+                sample.toeIdSnapshot, sample.cageIdSnapshot, geneNames, sample.clipStatus)
+        }
+        return csv(rows)
+    }
+
+    fun buildPcrMixCsv(
+        batch: GenotypingBatch,
+        task: PCRTask,
+        samples: List<GenotypingSample>
+    ): String {
+        val rows = mutableListOf<List<Any?>>(
+            listOf("批次", batch.batchCode),
+            listOf("任务", task.name),
+            listOf("基因", task.geneName),
+            listOf("样本数", task.calculation.sampleCount),
+            listOf("总反应数", task.calculation.totalReactions),
+            emptyList(),
+            listOf("试剂", "单管体积", "反应倍数", "计算总体积", "实际总体积", "单位", "备注")
+        )
+        task.recipeSnapshot.items.forEach { line ->
+            rows += listOf(line.name, line.singleRxnVolumeUl, line.reactionMultiplier,
+                line.calculatedVolumeUl, line.actualVolumeUl, line.unit,
+                if (line.isOverridden) "人工调整：${line.overrideReason}" else "")
+        }
+        rows += emptyList()
+        rows += listOf("样本序号", "内部ID", "剪趾编号快照", "笼号快照")
+        val sampleMap = samples.associateBy { it.id }
+        task.sampleIds.forEach { id ->
+            sampleMap[id]?.let { sample ->
+                rows += listOf(sample.sampleNumber, sample.mouseId, sample.toeIdSnapshot, sample.cageIdSnapshot)
+            }
+        }
+        return csv(rows)
+    }
+
+    private fun csv(rows: List<List<Any?>>): String =
+        rows.joinToString("\n") { row ->
+            row.joinToString(",") { value ->
+                val text = value?.toString().orEmpty()
+                "\"" + text.replace("\"", "\"\"") + "\""
+            }
+        }
+}
+
 object PcrMixCalculator {
     fun calculateSummary(sampleCount: Int, gelFormatWells: Int): PcrMixCalculation {
         if (sampleCount <= 0) return PcrMixCalculation(sampleCount = sampleCount, isValid = false)
