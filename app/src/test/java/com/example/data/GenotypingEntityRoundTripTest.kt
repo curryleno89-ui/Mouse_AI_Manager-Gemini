@@ -148,4 +148,33 @@ class GenotypingEntityRoundTripTest {
         assertEquals(source, PcrLaneMappingEntity.fromDomain(source).toDomain())
     }
 
+
+    @Test
+    fun systemSettingsPreserveOrderedPreferencesAndSequence() {
+        val source = ColonySettings(
+            defaultZone = "104副楼二楼鼠房",
+            defaultOperator = "实验员A",
+            rackOrder = listOf("1A", "2B", "10C"),
+            cageOrder = listOf("1A1", "1A2", "2B1"),
+            pinnedMouseIds = listOf("M-2026-000001", "M-2026-000019"),
+            nextMouseSeq = 23L
+        )
+
+        assertEquals(source, SystemSettingsEntity.fromDomain(source).toDomain())
+    }
+
+    @Test
+    fun systemSettingsRecoverSafelyFromMalformedLegacyJson() {
+        val restored = SystemSettingsEntity(
+            rackOrderJson = "not-json",
+            cageOrderJson = "[\"1A1\"]",
+            pinnedMouseIdsJson = "{broken",
+            nextMouseSeq = 0L
+        ).toDomain()
+
+        assertEquals(emptyList<String>(), restored.rackOrder)
+        assertEquals(listOf("1A1"), restored.cageOrder)
+        assertEquals(emptyList<String>(), restored.pinnedMouseIds)
+        assertEquals(1L, restored.nextMouseSeq)
+    }
 }
