@@ -236,11 +236,11 @@ fun NewMouseDialog(
                                         Mouse(
                                             id = "",
                                             toeId = toeId,
-                                            gender = gender.name,
+                                            gender = gender,
                                             strain = strain,
                                             genotype = genotype,
                                             cageId = cageId,
-                                            origin = origin,
+                                            origin = origin.name,
                                             birthDate = birthDate,
                                             litterId = litterId,
                                             notes = notes
@@ -496,7 +496,7 @@ fun MouseDetailDialog(
                             viewModel.updateMouseFields(
                                 mouseId = mouse.id,
                                 toeId = toeId,
-                                gender = gender,
+                                gender = gender.name,
                                 strain = strain,
                                 genotype = genotype,
                                 cageId = cageId,
