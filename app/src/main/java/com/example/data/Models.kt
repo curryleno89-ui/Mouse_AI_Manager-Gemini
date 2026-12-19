@@ -193,7 +193,9 @@ data class LitterStartInfo(
     val nextLitterId: String = "",
     val suggestedBirthDate: String = LocalDate.now().toString(),
     val existingLitters: List<Litter> = emptyList()
-)
+) {
+    val nextSuggestion: String get() = nextLitterId
+}
 
 object ActionType {
     const val CREATE_MOUSE = "create_mouse"
@@ -328,6 +330,29 @@ data class BreedingGenotypeInference(
     val theoreticalOutcomes: List<String> = emptyList()
 )
 
+const val CAGE_CHANGE_CONFIRM_PENDING = "待核对"
+const val CAGE_CHANGE_CONFIRM_COMPLETE = "已完成"
+const val CAGE_CHANGE_CONFIRM_REVIEW = "异常/待复核"
+val CAGE_CHANGE_CONFIRM_STATUSES = listOf(
+    CAGE_CHANGE_CONFIRM_PENDING, CAGE_CHANGE_CONFIRM_COMPLETE, CAGE_CHANGE_CONFIRM_REVIEW
+)
+val CAGE_CHANGE_OPERATIONS = listOf("常规换笼", "无需换笼", "新产窝", "死亡处理", "其他")
+
+data class CageChangeRecord(
+    val cageId: String,
+    val refNumberedCount: Int = 0,
+    val refUnnumberedCount: Int = 0,
+    val countedNumbered: String = "",
+    val countedUnnumbered: String = "",
+    val plannedHint: String = "",
+    val newLitters: String = "",
+    val birthCount: String = "",
+    val birthDate: String = "",
+    val deathMouseIds: String = "",
+    val operation: String = "",
+    val confirm: String = CAGE_CHANGE_CONFIRM_PENDING
+)
+
 data class CageChangeSheet(
     val id: String = UUID.randomUUID().toString(),
     val rackCode: String = "",
@@ -346,7 +371,8 @@ data class CageChangeSheet(
     val status: String = "草稿",
     val createdAt: String = nowIso(),
     val updatedAt: String = nowIso(),
-    val changeLogJson: String = "[]"
+    val changeLogJson: String = "[]",
+    val records: List<CageChangeRecord> = decodeCageChangeRecords(recordsJson)
 )
 
 data class PrimerLocus(
@@ -363,6 +389,47 @@ data class PrimerLocus(
     val creBand: String = "",
     val isCustom: Boolean = false
 )
+
+fun decodeCageChangeRecords(json: String): List<CageChangeRecord> = runCatching {
+    val array = org.json.JSONArray(json)
+    (0 until array.length()).mapNotNull { index ->
+        val item = array.optJSONObject(index) ?: return@mapNotNull null
+        CageChangeRecord(
+            cageId = item.optString("cageId", ""),
+            refNumberedCount = item.optInt("refNumberedCount", 0),
+            refUnnumberedCount = item.optInt("refUnnumberedCount", 0),
+            countedNumbered = item.optString("countedNumbered", ""),
+            countedUnnumbered = item.optString("countedUnnumbered", ""),
+            plannedHint = item.optString("plannedHint", ""),
+            newLitters = item.optString("newLitters", ""),
+            birthCount = item.optString("birthCount", ""),
+            birthDate = item.optString("birthDate", ""),
+            deathMouseIds = item.optString("deathMouseIds", ""),
+            operation = item.optString("operation", ""),
+            confirm = item.optString("confirm", CAGE_CHANGE_CONFIRM_PENDING)
+        )
+    }
+}.getOrDefault(emptyList())
+
+fun encodeCageChangeRecords(records: List<CageChangeRecord>): String =
+    org.json.JSONArray().apply {
+        records.forEach { record ->
+            put(org.json.JSONObject().apply {
+                put("cageId", record.cageId)
+                put("refNumberedCount", record.refNumberedCount)
+                put("refUnnumberedCount", record.refUnnumberedCount)
+                put("countedNumbered", record.countedNumbered)
+                put("countedUnnumbered", record.countedUnnumbered)
+                put("plannedHint", record.plannedHint)
+                put("newLitters", record.newLitters)
+                put("birthCount", record.birthCount)
+                put("birthDate", record.birthDate)
+                put("deathMouseIds", record.deathMouseIds)
+                put("operation", record.operation)
+                put("confirm", record.confirm)
+            })
+        }
+    }.toString()
 
 fun nowIso(): String = Instant.now().toString()
 fun genderDisplay(gender: MouseGender): String = gender.displayName
