@@ -33,6 +33,30 @@ data class RackGridDefinition(
 object CageLayoutHelper {
     fun getRoomLayout(roomName: String): RoomRackLayout? = null
 
+    /**
+     * Resolve a physical rack from an entered cage label.
+     *
+     * Explicit room-layout membership takes precedence. When no layout is
+     * configured, only the established numeric-prefix convention (for
+     * example 1A4 -> rack 1) is recognized; labels such as A4 remain unknown.
+     */
+    fun resolvePhysicalRack(cageId: String, roomName: String): String? {
+        val clean = cageId.trim().uppercase().replace(Regex("[’′`\\\"]"), "'")
+        if (clean.isBlank()) return null
+
+        val layout = getRoomLayout(roomName)
+        if (layout != null) {
+            val configured = layout.racks.entries.firstOrNull { (_, cageLabels) ->
+                cageLabels.any { it.trim().equals(clean, ignoreCase = true) }
+            }?.key
+            if (!configured.isNullOrBlank()) return configured
+        }
+
+        val prefixed = Regex("^(\\\\d+)([A-Z]'?)(\\\\d+)$").matchEntire(clean)
+        if (prefixed != null) return prefixed.groupValues[1]
+        return null
+    }
+
     fun rackGroupLetters(roomName: String, rackNo: String): List<String> =
         getRoomLayout(roomName)?.rackColumns?.get(rackNo).orEmpty()
 
