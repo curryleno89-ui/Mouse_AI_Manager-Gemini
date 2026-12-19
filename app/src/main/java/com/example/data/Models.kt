@@ -113,7 +113,12 @@ data class Litter(
         deadCount >= birthCount && birthCount > 0 -> "全部死亡"
         else -> "哺乳中"
     }
+    // Keep the Kotlin property aliases while avoiding JVM getter collisions
+    // with the legacy getCount()/getStatus() methods above.
+    @get:JvmName("getCountValue")
     val count: Int get() = getCount()
+
+    @get:JvmName("getStatusValue")
     val status: String get() = getStatus()
 }
 
