@@ -232,7 +232,7 @@ enum class MachineGelPreset(
 
 data class PCRLaneMapping(
     val id: String,
-    val gelImageId: String = "",
+    val gelId: String = "",
     val taskId: String = "",
     val laneNumber: Int = 1,
     val laneType: String = GenotypingStatuses.LANE_EMPTY,
@@ -241,7 +241,7 @@ data class PCRLaneMapping(
     val isEnabled: Boolean = true,
     val confirmed: Boolean = isEnabled
 ) {
-    val gelId: String get() = gelImageId
+    val gelImageId: String get() = gelId
 }
 
 data class PcrProgramPreviewRow(
@@ -453,7 +453,7 @@ data class PCRInterpretation(
     val mouseId: String,
     val geneId: String,
     val geneName: String,
-    val gelImageId: String = "",
+    val gelId: String = "",
     val laneNumber: Int? = null,
     val resultValue: String,
     val version: Int = 1,
@@ -461,7 +461,7 @@ data class PCRInterpretation(
     val notes: String = "",
     val isNonGenotypeStatus: Boolean = resultValue in GenotypingStatuses.NON_GENOTYPE_OPTIONS
 ) {
-    val gelId: String get() = gelImageId
+    val gelImageId: String get() = gelId
 }
 
 data class GenotypingSample(
