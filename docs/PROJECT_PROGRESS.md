@@ -168,3 +168,13 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - Extended `GenotypingEntityRoundTripTest` with four focused round-trip cases covering genotype test metadata, gene configuration, selected sample gene IDs, and optional lane/sample confirmation state.
 - Commits: `18b75b2` (mappers), `c5382f7` (tests).
 - Verification: test cases are authored but have not been executed; CI result for this head is pending. No claim of a successful Android compile or test run is made.
+
+## 2026-12-19 — Verify the ViewModel-to-DAO repository contract
+
+- Read the complete `MainViewModel.kt` operation surface, `MainActivity.kt` repository construction, the current `ColonySnapshot` and domain models, and the Room DAO interfaces.
+- Added `docs/COLONY_REPOSITORY_IMPLEMENTATION_CONTRACT.md` with the actual ViewModel-required operation groups, the current DAO capability gaps, and a safe implementation sequence.
+- Confirmed that `ColonyDao` has only basic CRUD primitives and that `GenotypingDao` is still missing several collection reads and workflow transaction operations. The UI also expects settings such as `pinnedMouseIds` and `cageOrder`, while the current domain snapshot does not yet expose a settings object. This is why implementing a superficial repository now would conceal unresolved contracts.
+- Commit: `0577325`.
+- No application Kotlin code was changed in this step. No tests or Android build were run. The new document is an implementation checklist, not evidence that persistence workflows are functional.
+- PR #2 remains open, Draft, and unmerged; `main` remains unchanged.
+
