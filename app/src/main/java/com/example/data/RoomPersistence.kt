@@ -655,7 +655,7 @@ private object GenotypingJson {
         put("name",v.name); put("singleRxnVolumeUl",v.singleRxnVolumeUl); put("unit",v.unit); put("isCommonMasterMix",v.isCommonMasterMix); put("notes",v.notes)
     }
     private fun readIngredient(o: JSONObject) = PcrRecipeIngredient(
-        o.str("name"),o.num("singleRxnVolumeUl"),o.str("unit","μL"),o.bool("isCommonMasterMix"),o.str("notes")
+        o.str("name"),o.num("singleRxnVolumeUl"),o.str("unit","μL"),o.bool("isCommonMasterMix"),o.str("notes"),o.str("notes")
     )
     private fun stage(v: PcrProgramStage) = JSONObject().apply {
         put("id",v.id); put("name",v.name); put("kind",v.kind.name); put("cycles",v.cycles)
