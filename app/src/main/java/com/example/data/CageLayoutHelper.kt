@@ -52,7 +52,7 @@ object CageLayoutHelper {
             if (!configured.isNullOrBlank()) return configured
         }
 
-        val prefixed = Regex("^(\\\\d+)([A-Z]'?)(\\\\d+)$").matchEntire(clean)
+        val prefixed = Regex("""^(\d+)([A-Z]'?)(\d+)$""").matchEntire(clean)
         if (prefixed != null) return prefixed.groupValues[1]
         return null
     }
