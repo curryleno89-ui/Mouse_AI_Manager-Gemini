@@ -157,6 +157,7 @@ fun GenderBadge(gender: MouseGender, modifier: Modifier = Modifier) {
 fun MouseStatusBadge(status: com.example.data.MouseStatus, modifier: Modifier = Modifier) {
     val color = when (status) {
         com.example.data.MouseStatus.ALIVE -> EmeraldAccent
+        com.example.data.MouseStatus.BREEDING -> VioletAccent
         com.example.data.MouseStatus.DEAD,
         com.example.data.MouseStatus.EUTHANIZED -> RoseError
         com.example.data.MouseStatus.ARCHIVED -> TextSecondary
