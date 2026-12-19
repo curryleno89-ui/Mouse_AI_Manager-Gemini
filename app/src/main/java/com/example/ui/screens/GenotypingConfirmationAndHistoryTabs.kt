@@ -97,7 +97,7 @@ fun GenotypingHistoryAndConfirmTab(
     val scope = rememberCoroutineScope()
     var search by remember { mutableStateOf("") }
     var previews by remember { mutableStateOf<List<GenotypeConfirmation>>(emptyList()) }
-    var conflictDialogItems by remember { mutableStateOf<List<GenotypeConfirmation>>(emptyList()) }
+    var conflictDialogItems by remember { mutableStateOf<List<GenotypeConflictWarning>>(emptyList()) }
     var showLegacyImportDialog by remember { mutableStateOf(false) }
     val selectedConfirmMouseIds = remember(activeBatch?.id) { mutableStateListOf<String>() }
     val expandedBatchIds = remember { mutableStateMapOf<String, Boolean>() }
