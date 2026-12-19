@@ -22,6 +22,11 @@ class ColonyRepository(
 ) {
     private val settingsMutex = Mutex()
 
+    /** Genotyping workflow service shares this repository's Room transaction boundary. */
+    val genotyping: GenotypingRepository by lazy {
+        GenotypingRepository(database, colonyDao, genotypingDao)
+    }
+
     private val coreSnapshot = combine(
         colonyDao.observeMice(),
         colonyDao.observeCages(),
