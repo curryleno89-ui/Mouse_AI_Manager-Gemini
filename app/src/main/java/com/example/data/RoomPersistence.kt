@@ -481,7 +481,7 @@ data class PcrInterpretationEntity(
         fun fromDomain(value: PCRInterpretation): PcrInterpretationEntity =
             PcrInterpretationEntity(
                 value.id, value.taskId, value.batchId, value.sampleId, value.sampleNumber,
-                value.mouseId, value.geneId, value.geneName, value.gelImageId, value.laneNumber,
+                value.mouseId, value.geneId, value.geneName, value.gelImageId, value.laneNumber ?: 0,
                 value.resultValue, value.version, encodeRevisions(value.revisions), value.notes
             )
 
@@ -756,26 +756,31 @@ private object GenotypingJson {
             put("rowsNeeded",v.calculation.rowsNeeded);put("positiveControls",v.calculation.positiveControls)
             put("negativeControls",v.calculation.negativeControls);put("ladderLanes",v.calculation.ladderLanes)
             put("totalReactions",v.calculation.totalReactions);put("isValid",v.calculation.isValid)
+            put("gelFormatWells",v.calculation.gelFormatWells);put("blockReason",v.calculation.blockReason)
         })
         put("recipeSnapshot",snapshot(v.recipeSnapshot));put("controlRecipeSnapshot",v.controlRecipeSnapshot?.let(::snapshot))
         put("status",v.status);put("operator",v.operator);put("experimentDate",v.experimentDate);put("notes",v.notes)
         put("createdAt",v.createdAt);put("sampleNumbers",JSONArray(v.sampleNumbers));put("gelFormatWells",v.gelFormatWells)
+        put("assayVersionLabel",v.assayVersionLabel);put("assayType",v.assayType)
     }.toString()
     fun decodeTask(id:String,batchId:String,name:String,geneId:String,json:String):PCRTask=runCatching {
         val o=JSONObject(json);val m=o.obj("calculation")
         PCRTask(id,batchId,name,geneId,o.str("geneName"),o.str("assayVersionId"),
             (0 until o.arr("sampleIds").length()).map { o.arr("sampleIds").optString(it) },
             PcrMixCalculation(m.int("sampleCount"),m.int("samplesPerRow",23),m.int("rowsNeeded"),
-                m.int("positiveControls"),m.int("negativeControls"),m.int("ladderLanes"),m.int("totalReactions"),m.bool("isValid")),
+                m.int("positiveControls"),m.int("negativeControls"),m.int("ladderLanes"),m.int("totalReactions"),m.bool("isValid"),
+                m.int("gelFormatWells",25),m.str("blockReason")),
             readSnapshot(o.obj("recipeSnapshot")),if(o.isNull("controlRecipeSnapshot")) null else readSnapshot(o.obj("controlRecipeSnapshot")),
             o.str("status","待实验"),o.str("operator"),o.str("experimentDate"),o.str("notes"),
-            o.str("createdAt"),(0 until o.arr("sampleNumbers").length()).map { o.arr("sampleNumbers").optInt(it) },o.int("gelFormatWells",25))
+            o.str("createdAt"),(0 until o.arr("sampleNumbers").length()).map { o.arr("sampleNumbers").optInt(it) },o.int("gelFormatWells",25),
+            o.str("assayVersionLabel"),o.str("assayType"))
     }.getOrElse { PCRTask(id=id,batchId=batchId,name=name,geneId=geneId) }
 
     fun encodeGel(v:PCRGelImage)=JSONObject().apply {
         put("imageWidth",v.imageWidth);put("imageHeight",v.imageHeight);put("machinePreset",v.machinePreset.name)
         put("lanesPerRow",v.lanesPerRow);put("rowCount",v.rowCount);put("zoomScale",v.zoomScale.toDouble())
         put("horizontalAdjust",v.horizontalAdjust.toDouble());put("verticalAdjust",v.verticalAdjust.toDouble())
+        put("offsetX",v.offsetX.toDouble());put("offsetY",v.offsetY.toDouble())
         put("overlayOffsetX",v.overlayOffsetX.toDouble());put("overlayOffsetY",v.overlayOffsetY.toDouble())
         put("showOverlay",v.showOverlay);put("notes",v.notes);put("displayOrder",v.displayOrder)
     }.toString()
@@ -785,6 +790,7 @@ private object GenotypingJson {
             runCatching { MachineGelPreset.valueOf(o.str("machinePreset","CUSTOM")) }.getOrDefault(MachineGelPreset.CUSTOM),
             o.int("lanesPerRow",25),o.int("rowCount",1),o.num("zoomScale",1.0).toFloat(),
             o.num("horizontalAdjust").toFloat(),o.num("verticalAdjust").toFloat(),
-            o.num("overlayOffsetX").toFloat(),o.num("overlayOffsetY").toFloat(),o.bool("showOverlay",true),o.str("notes"),o.int("displayOrder"))
+            o.num("overlayOffsetX").toFloat(),o.num("overlayOffsetY").toFloat(),o.bool("showOverlay",true),o.str("notes"),o.int("displayOrder"),
+            o.num("offsetX").toFloat(),o.num("offsetY").toFloat())
     }.getOrElse { PCRGelImage(id=id,taskId=taskId,imagePath=path) }
 }
