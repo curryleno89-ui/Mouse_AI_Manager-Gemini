@@ -195,3 +195,13 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - Added the pending-confirmation observation flow, settings-row initialization (settings only; no sample colony records are fabricated), serialized settings updates, mouse save/update/batch-update/delete operations, and basic cage/litter/zone/rack/primer-locus DAO writes.
 - The repository is intentionally a partial implementation. It does **not** yet implement the full `MainViewModel` contract, confirmation execution, litter-weaning transactions, cage movement semantics, genotype sampling/import, backup/restore, or the dedicated genotyping workflow object. These must not be treated as complete.
 - No Android build or unit tests were run in this step. The file is committed to the recovery branch, but compile correctness remains unverified; the existing broad ViewModel/UI contract gaps remain.
+
+## 2026-12-19 — Expand colony repository operations
+
+- Extended `ColonyRepository` with mouse death/euthanasia status changes and restoration to alive, preserving existing notes and appending the supplied reason; added bulk DAO writes for these state changes.
+- Added litter count adjustment with non-negative validation and consistent recomputation of the birth/death counts.
+- Added facility operations for renaming a rack code (updating cages assigned to that rack), deleting a rack (clearing its rack assignment from cages), renaming a zone (updating cage/rack zone labels), assigning cages to a zone, moving a cage to a rack, and swapping/moving cage placement.
+- Added bulk Room DAO methods for cage/rack updates and rack deletion.
+- These methods are still not covered by automated tests and the repository currently lacks a database transaction boundary for multi-table relocation operations. Those operations need to be moved behind Room transactions before being considered safe for production use; behavior around rack swaps and zone deletion needs dedicated fixtures.
+- Repository implementation remains incomplete: confirmation execution, AI action application, detailed weaning, genotype sampling/import, genotyping workflow persistence, cage-change sheets, backup/restore, and full data clearing are not yet implemented.
+- No local Android build or unit tests were run. CI run `50481045217` was still in progress for the earlier repository slice; the new commits require their own CI run.
