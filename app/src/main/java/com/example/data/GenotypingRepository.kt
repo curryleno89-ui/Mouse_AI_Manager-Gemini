@@ -266,12 +266,13 @@ class GenotypingRepository(
         val sampleIds = samples.map { it.id }.toSet()
         val interpretations = dao.getAllInterpretationsForBatch(batchId).map { it.toDomain() }.filter { it.sampleId in sampleIds }
         val genes = dao.getGenes().map { it.toDomain() }.associateBy { it.id }
+        val miceById = colonyDao.getMice().associate { entity -> entity.id to entity.toDomain() }
         return samples.groupBy { it.mouseId }.map { (mouseId, mouseSamples) ->
             val results = interpretations.filter { it.sampleId in mouseSamples.map { sample -> sample.id } }
             val loci = results.associate { result ->
                 (genes[result.geneId]?.shortName ?: result.geneName).ifBlank { result.geneId } to result.resultValue
             }
-            val valid = loci.values.filter { it.isNotBlank() && it !in GenotypingStatuses.NON_GENOTYPE_OPTIONS }
+            val valid = loci.filterValues { it.isNotBlank() && it !in GenotypingStatuses.NON_GENOTYPE_OPTIONS }
             val expected = mouseSamples.flatMap { it.selectedGeneIds }.distinct().size
             val status = when {
                 results.isEmpty() -> GenotypingStatuses.SUMMARY_PENDING_REVIEW
@@ -279,7 +280,28 @@ class GenotypingRepository(
                 valid.isNotEmpty() -> GenotypingStatuses.SUMMARY_PARTIAL
                 else -> GenotypingStatuses.SUMMARY_PENDING_REVIEW
             }
-            GenotypeConfirmation(mouseId, valid.joinToString("；"), confirmed = false, locusResults = loci, summaryStatus = status)
+            val mouse = miceById[mouseId]
+            val before = mouse?.genotype.orEmpty()
+            val conflicts = valid.any { (gene, result) ->
+                before.contains(gene, true) && !before.contains(result, true)
+            }
+            val retained = before.split(Regex("[;；]")).map(String::trim).filter(String::isNotBlank)
+                .filterNot { old -> valid.keys.any { old.startsWith(it, true) } }
+            val after = (retained + valid.map { (gene, result) -> gene + " " + result }).distinct().joinToString("；")
+            val sample = mouseSamples.minByOrNull { it.sampleNumber }
+            GenotypeConfirmation(
+                mouseId = mouseId,
+                genotype = after.ifBlank { before },
+                confirmed = false,
+                locusResults = loci,
+                summaryStatus = status,
+                hasConflict = conflicts,
+                batchId = batchId,
+                sampleNumber = sample?.sampleNumber ?: 0,
+                toeIdSnapshot = sample?.toeIdSnapshot.orEmpty(),
+                beforeGenotype = before,
+                afterGenotype = after.ifBlank { before }
+            )
         }
     }
 
@@ -300,7 +322,14 @@ class GenotypingRepository(
                 mouse.genotype.contains(gene, true) && !mouse.genotype.contains(result, true)
             }
             if (conflicts.isNotEmpty() && !acceptConflicts) {
-                warnings += GenotypeConflictWarning(mouse.id, "已有基因型与本次结果冲突：${conflicts.keys.joinToString("、")}")
+                warnings += GenotypeConflictWarning(
+                    mouseId = mouse.id,
+                    message = "已有基因型与本次结果冲突：${conflicts.keys.joinToString("、")}",
+                    sampleNumber = preview.sampleNumber,
+                    toeIdSnapshot = preview.toeIdSnapshot,
+                    beforeGenotype = mouse.genotype,
+                    afterGenotype = preview.afterGenotype
+                )
                 return@forEach
             }
             val retained = mouse.genotype.split(Regex("[;；]")).map(String::trim).filter(String::isNotBlank)
