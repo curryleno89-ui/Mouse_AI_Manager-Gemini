@@ -1,5 +1,10 @@
 package com.example.data
 
+import android.content.ContentValues
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.util.Base64
+
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -894,5 +899,123 @@ class ColonyRepository(
             }
         }.distinct()
     }
+
+
+    /**
+     * Database-level snapshot export includes every user table, including newer
+     * genotyping tables and settings, without maintaining a second partial schema.
+     */
+    suspend fun exportFullBackupJson(): String {
+        val sqlDb = database.openHelper.readableDatabase
+        val tables = JSONArray()
+        val tableCursor = sqlDb.query(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        )
+        val tableNames = mutableListOf<String>()
+        tableCursor.use { cursor ->
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(0)
+                if (name !in setOf("room_master_table", "android_metadata")) tableNames += name
+            }
+        }
+        tableNames.forEach { table ->
+            val rows = JSONArray()
+            sqlDb.query("SELECT * FROM `$table`").use { cursor ->
+                while (cursor.moveToNext()) {
+                    val row = JSONObject()
+                    for (index in 0 until cursor.columnCount) {
+                        val key = cursor.getColumnName(index)
+                        when (cursor.getType(index)) {
+                            Cursor.FIELD_TYPE_NULL -> row.put(key, JSONObject.NULL)
+                            Cursor.FIELD_TYPE_INTEGER -> row.put(key, cursor.getLong(index))
+                            Cursor.FIELD_TYPE_FLOAT -> row.put(key, cursor.getDouble(index))
+                            Cursor.FIELD_TYPE_BLOB -> row.put(key, JSONObject().put("__blobBase64",
+                                Base64.encodeToString(cursor.getBlob(index), Base64.NO_WRAP)))
+                            else -> row.put(key, cursor.getString(index))
+                        }
+                    }
+                    rows.put(row)
+                }
+            }
+            tables.put(JSONObject().put("name", table).put("rows", rows))
+        }
+        return JSONObject()
+            .put("format", "MouseLab-Room-Backup")
+            .put("formatVersion", 1)
+            .put("exportedAt", nowIso())
+            .put("tables", tables)
+            .toString(2)
+    }
+
+    suspend fun restoreFullBackupJson(json: String): String {
+        val root = JSONObject(json)
+        require(root.optString("format") == "MouseLab-Room-Backup") { "备份文件格式不受支持" }
+        require(root.optInt("formatVersion") == 1) { "备份文件版本不受支持" }
+        val backupTables = root.optJSONArray("tables") ?: throw IllegalArgumentException("备份文件缺少数据表")
+        val sqlDb = database.openHelper.writableDatabase
+        val available = mutableSetOf<String>()
+        sqlDb.query("SELECT name FROM sqlite_master WHERE type='table'").use { cursor ->
+            while (cursor.moveToNext()) available += cursor.getString(0)
+        }
+        val payload = mutableListOf<Pair<String, JSONArray>>()
+        for (index in 0 until backupTables.length()) {
+            val table = backupTables.optJSONObject(index) ?: continue
+            val name = table.optString("name")
+            require(name in available && name !in setOf("room_master_table", "android_metadata")) {
+                "备份包含未知数据表：$name"
+            }
+            payload += name to (table.optJSONArray("rows") ?: JSONArray())
+        }
+        require(payload.isNotEmpty()) { "备份文件中没有可恢复的数据表" }
+        database.clearAllTables()
+        sqlDb.beginTransaction()
+        try {
+            payload.forEach { (tableName, rows) ->
+                for (rowIndex in 0 until rows.length()) {
+                    val row = rows.optJSONObject(rowIndex) ?: continue
+                    val values = ContentValues()
+                    val keys = row.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val value = row.opt(key)
+                        when {
+                            value == null || value === JSONObject.NULL -> values.putNull(key)
+                            value is JSONObject && value.has("__blobBase64") ->
+                                values.put(key, Base64.decode(value.optString("__blobBase64"), Base64.DEFAULT))
+                            value is Boolean -> values.put(key, if (value) 1 else 0)
+                            value is Int -> values.put(key, value)
+                            value is Long -> values.put(key, value)
+                            value is Number -> values.put(key, value.toDouble())
+                            else -> values.put(key, value.toString())
+                        }
+                    }
+                    val inserted = sqlDb.insert(tableName, SQLiteDatabase.CONFLICT_REPLACE, values)
+                    check(inserted >= 0) { "恢复数据表 $tableName 第 ${rowIndex + 1} 行失败" }
+                }
+            }
+            sqlDb.setTransactionSuccessful()
+        } finally {
+            sqlDb.endTransaction()
+        }
+        ensureSeeded()
+        return "已恢复 ${payload.sumOf { it.second.length() }} 条数据库行记录"
+    }
+
+    suspend fun clearAllColonyData(resetToSeed: Boolean) {
+        database.clearAllTables()
+        ensureSeeded()
+        if (resetToSeed) {
+            val defaultZone = FacilityZone(
+                id = "zone-default", name = "104副楼二楼鼠房",
+                code = "104", description = "默认鼠房分区", isDefault = true
+            )
+            upsertZone(defaultZone)
+            upsertRack(FacilityRack(
+                id = "rack-default-1", code = "1", name = "1号架",
+                zone = defaultZone.name, capacity = 0, sortOrder = 0
+            ))
+        }
+    }
+
 
 }
