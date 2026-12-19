@@ -53,3 +53,35 @@ fun naturalCompare(left: String, right: String): Int {
 }
 
 private val BigIntegerZero = java.math.BigInteger.ZERO
+
+
+/** Small presentation adapters shared by existing Compose screens. */
+fun genderSymbol(gender: MouseGender): String = when (gender) {
+    MouseGender.M -> "♂"
+    MouseGender.F -> "♀"
+    MouseGender.UNKNOWN -> "?"
+}
+
+fun mouseToeDisplay(mouse: Mouse): String =
+    mouse.toeId.trim().ifBlank { "未编号" }
+
+fun mouseCompactLabel(mouse: Mouse): String =
+    listOf(mouseToeDisplay(mouse), genderSymbol(mouse.gender), mouse.genotype)
+        .filter(String::isNotBlank)
+        .joinToString(" · ")
+
+fun shortDate(value: String): String {
+    val normalized = normalizeDateInput(value) ?: return value
+    return runCatching {
+        LocalDate.parse(normalized).format(java.time.format.DateTimeFormatter.ofPattern("M/d"))
+    }.getOrDefault(value)
+}
+
+fun isActiveForBoard(mouse: Mouse): Boolean =
+    mouse.status == MouseStatus.ALIVE
+
+fun resolveCagePlacement(cage: Cage): CagePlacement =
+    DataCenterExporter.resolveCagePlacement(cage)
+
+fun resolvePhysicalRack(cage: Cage): String =
+    resolveCagePlacement(cage).rackNo
