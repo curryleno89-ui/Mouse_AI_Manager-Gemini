@@ -386,7 +386,7 @@ fun OverviewZoneSection(
             cageUsageText = cageUsageText,
             miceCountText = "${zoneSummary.aliveMiceCount} 只",
             usageRatio = zoneSummary.usageRatio,
-            capacityWarning = zoneSummary.capacityWarning,
+            capacityWarning = if (zoneSummary.capacityWarning) "笼位已满" else null,
             onManageZonesClick = { onNavigate(AppRoute.ZONES) },
             modifier = Modifier.testTag("overview_zone_summary_card"),
             manageActionModifier = Modifier.testTag("overview_enter_zone_btn")
