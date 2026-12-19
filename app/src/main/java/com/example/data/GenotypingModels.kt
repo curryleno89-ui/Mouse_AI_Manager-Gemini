@@ -335,7 +335,8 @@ data class GenotypingBatch(
     val notes: String = "",
     val status: String = "进行中",
     val createdAt: String = nowIso(),
-    val nextSampleNumber: Int = 1
+    val nextSampleNumber: Int = 1,
+    val selectedGeneIds: List<String> = emptyList()
 )
 
 data class PcrMixCalculation(
