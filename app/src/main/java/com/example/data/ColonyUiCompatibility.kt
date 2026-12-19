@@ -85,3 +85,11 @@ fun resolveCagePlacement(cage: Cage): CagePlacement =
 
 fun resolvePhysicalRack(cage: Cage): String =
     resolveCagePlacement(cage).rackNo
+
+
+/** Resolve placement through the authoritative cage record, never a duplicated mouse/litter field. */
+fun Mouse.zoneIn(cages: List<Cage>): String =
+    cages.firstOrNull { it.id.equals(cageId, ignoreCase = true) }?.zone.orEmpty()
+
+fun Litter.zoneIn(cages: List<Cage>): String =
+    cages.firstOrNull { it.id.equals(cageId, ignoreCase = true) }?.zone.orEmpty()
