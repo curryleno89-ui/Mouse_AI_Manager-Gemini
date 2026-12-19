@@ -29,7 +29,14 @@ object ImportValidator {
             val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
             return (0 until array.length()).mapNotNull { index ->
                 val item = array.optJSONObject(index) ?: return@mapNotNull null
-                rowFromMap(index + 1) { key -> item.optString(key, "") }
+                val values = buildMap {
+                    val keys = item.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        put(normalizeHeader(key), item.optString(key, ""))
+                    }
+                }
+                rowFromMap(index + 1) { key -> values[key] ?: "" }
             }
         }
         val lines = raw.lines().filter { it.isNotBlank() }
