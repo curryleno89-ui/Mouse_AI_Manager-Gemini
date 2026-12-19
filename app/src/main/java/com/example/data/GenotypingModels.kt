@@ -44,6 +44,7 @@ object GenotypingStatuses {
     const val SUMMARY_PARTIAL = "部分完成"
     const val SUMMARY_COMPLETE = "已完成"
     const val SUMMARY_PENDING_REVIEW = "待复核"
+    const val BATCH_CONFIRMED = "已确认"
     const val CLIP_CLIPPED = "已剪尾"
     const val CLIP_UNCLIPPED = "未剪尾"
     const val CLIP_FAILED = "剪尾失败"
@@ -205,12 +206,15 @@ data class GeneAssayVersion(
 data class InterpretationEntryInput(
     val sampleId: String,
     val sampleNumber: Int,
-    val gelImageId: String,
+    val gelId: String,
     val laneNumber: Int?,
     val resultValue: String,
     val isNonGenotypeStatus: Boolean = false,
-    val note: String = ""
-)
+    val notes: String = ""
+) {
+    val gelImageId: String get() = gelId
+    val note: String get() = notes
+}
 
 data class MixOverrideInput(
     val actualVolumeUl: Double,
