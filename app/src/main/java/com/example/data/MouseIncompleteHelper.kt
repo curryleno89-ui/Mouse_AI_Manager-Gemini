@@ -55,8 +55,9 @@ object MouseIncompleteHelper {
 }
 
 /** Normalized, nonblank toe identifiers that occur on more than one mouse. */
-fun computeDuplicateToeKeys(mice: List<Mouse>): Set<String> =
+fun computeDuplicateToeKeys(mice: List<Mouse>, aliveOnly: Boolean = false): Set<String> =
     mice.asSequence()
+        .filter { !aliveOnly || isMouseAlive(it.status) }
         .map { toeKey(it.toeId) }
         .filter(String::isNotBlank)
         .groupingBy { it }
