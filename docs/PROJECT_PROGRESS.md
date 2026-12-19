@@ -215,3 +215,10 @@ The recovery work is on branch `fix/phase1-data-layer-recovery-2026-12-18` and i
 - Commits: `66d0889` (transactional repository changes), `c48ccf9` (database injection in MainActivity).
 - Verification: GitHub Actions run `50481278971` was still executing the unit-test step at the last status check; no test or APK build success is claimed. Recheck CI before treating this change as verified.
 - Remaining risks: legacy migration fixtures and the complete weaning/genotyping repository workflows are still not implemented/verified. The new move validation must be exercised against existing cage/rack data, especially legacy placements without explicit rack rows.
+
+## 2026-12-19 — CI failure triage and persistence mapping correction
+
+- Rechecked CI run `50481278971`: the unit-test task failed at Kotlin compilation, so unit tests did not execute and the debug APK build was skipped.
+- The first compiler-stopping defect was a persistence mapper referring to `GenotypingSample.geneIds`, while the actual domain property is `selectedGeneIds`. Corrected the mapper to serialize the actual domain field in commit `a187e16`.
+- The same CI log confirms broader unresolved UI/domain contracts remain: derived `zone` fields on Mouse/Litter, enum-vs-string mismatches for gender/status, missing genotyping snapshot collections, and incomplete repository workflow methods including detailed weaning. These are not fixed by the one-line mapper correction.
+- New CI run `50481627803` was queued for commit `a187e16`; its result is pending. No passing build is claimed.
