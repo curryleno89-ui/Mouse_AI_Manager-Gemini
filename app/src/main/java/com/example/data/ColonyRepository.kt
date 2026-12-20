@@ -717,7 +717,7 @@ class ColonyRepository(
 
     suspend fun deleteCageChangeSheet(id: String) = colonyDao.deleteCageChangeSheet(id)
 
-    suspend fun batchImportMice(rows: List<ImportRowLike>, autoPrefix: Boolean, overwrite: Boolean): BatchImportSummary =
+    suspend fun batchImportMice(rows: List<ImportRowLike>, autoPrefix: Boolean = false, overwrite: Boolean = false): BatchImportSummary =
         database.withTransaction {
             val existing = colonyDao.getMice().map { it.toDomain() }
             val existingById = existing.associateBy { normalizeInternalMouseId(it.id) }

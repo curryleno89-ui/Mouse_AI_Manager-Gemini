@@ -45,7 +45,7 @@ class DualIdSystemTest {
         context = ApplicationProvider.getApplicationContext()
         dbFile = File(context.filesDir, "dual_id_test_${UUID.randomUUID()}.db")
         db = openDb(dbFile)
-        repo = ColonyRepository(db, db.colonyDao(), db.genotypingDao())
+        repo = ColonyRepository(db.colonyDao(), db.genotypingDao())
         runBlocking {
             repo.ensureSeeded()
         }
@@ -202,7 +202,7 @@ class DualIdSystemTest {
         // Simulate app restart by closing and reopening Room DB from disk
         db.close()
         db = openDb(dbFile)
-        repo = ColonyRepository(db, db.colonyDao())
+        repo = ColonyRepository(db.colonyDao())
 
         val reloaded = repo.searchMiceByToeId("653")
         assertEquals(2, reloaded.size)

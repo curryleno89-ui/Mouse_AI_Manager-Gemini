@@ -45,6 +45,8 @@ object GenotypingStatuses {
     const val SUMMARY_COMPLETE = "已完成"
     const val SUMMARY_PENDING_REVIEW = "待复核"
     const val BATCH_CONFIRMED = "已确认"
+    const val BATCH_CLIPPING = "剪尾中"
+    const val BATCH_PCR_RUNNING = "PCR进行中"
     const val CLIP_CLIPPED = "已剪尾"
     const val CLIP_UNCLIPPED = "未剪尾"
     const val CLIP_FAILED = "剪尾失败"

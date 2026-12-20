@@ -52,7 +52,7 @@ class AiAssistantRegressionTest {
             .addMigrations(*MouseLabDatabase.ALL_MIGRATIONS)
             .allowMainThreadQueries()
             .build()
-        repo = ColonyRepository(db, db.colonyDao(), db.genotypingDao())
+        repo = ColonyRepository(db.colonyDao(), db.genotypingDao())
     }
 
     @After
