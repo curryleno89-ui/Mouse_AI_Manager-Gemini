@@ -12,17 +12,19 @@ data class OverviewKpiSummary(
 )
 
 data class ZoneOverviewSummary(
-    val totalCapacity: Int = 0,
+    val totalCapacity: Int? = 0,
     val usedCages: Int = 0,
     val selectedZoneLabel: String = "全部分区",
     val badgeLabel: String = "全部分区",
     val rackCount: Int = 0,
     val aliveMiceCount: Int = 0,
-    val usageRatio: Float = 0f,
-    val capacityWarning: Boolean = false
+    val usageRatio: Float? = 0f,
+    val capacityWarning: String? = null,
+    val isCapacityComplete: Boolean = true,
+    val isAllZones: Boolean = true
 )
 
-enum class LabAnomalyType { DUPLICATE_TOE_ID, MISSING_CAGE, MISSING_LITTER }
+enum class LabAnomalyType { DUPLICATE_TOE_ID, MISSING_CAGE, MISSING_LITTER, GENOTYPE_CONFLICT, CAGE_CHANGE_ANOMALY }
 
 data class LabAnomalyItem(
     val type: LabAnomalyType,
@@ -43,12 +45,13 @@ data class HomeTodoSummary(
 )
 
 object OverviewSummaryHelper {
+    const val INCOMPLETE_CAPACITY_WARNING = "笼架容量配置不完整，无法准确计算使用率"
     private val pendingGenotypeLabels = setOf("", "待鉴定", "未鉴定", "未知", "待检测")
 
     fun computeOverviewKpiSummary(colony: ColonySnapshot, selectedZone: String): OverviewKpiSummary {
         val mice = miceInZone(colony, selectedZone)
         val cageIds = cagesInZone(colony, selectedZone).map { it.id }.toSet()
-        val alive = mice.filter { it.status == MouseStatus.ALIVE }
+        val alive = mice.filter { it.status == MouseStatus.ALIVE || it.status == MouseStatus.BREEDING }
         return OverviewKpiSummary(
             aliveMice = alive.size,
             breedingCages = colony.cages.count { it.id in cageIds && it.type.contains("繁殖") },
@@ -65,7 +68,7 @@ object OverviewSummaryHelper {
         val zone = colony.zones.firstOrNull {
             it.id == selectedZone || it.name == selectedZone || it.code == selectedZone
         }
-        val racks = if (all) colony.racks else colony.racks.filter {
+        val racks = if (all) colony.racks.filter { rack -> colony.zones.isEmpty() || colony.zones.any { it.name == rack.zone || it.id == rack.zone || it.code == rack.zone } } else colony.racks.filter {
             it.zone == selectedZone || it.zone == zone?.name || it.zone == zone?.code || it.zone == zone?.id
         }
         val rackCodes = racks.map { it.code }.toSet()
@@ -74,16 +77,20 @@ object OverviewSummaryHelper {
         }
         val capacity = racks.sumOf { it.capacity.coerceAtLeast(0) }
         val used = cages.size
+        val complete = racks.isNotEmpty() && racks.all { it.capacity > 0 } && cages.all { cage -> cage.rackCode.isNotBlank() && rackCodes.contains(cage.rackCode) }
         val label = zone?.name ?: selectedZone.takeIf { !all } ?: ALL_ZONES
         return ZoneOverviewSummary(
             totalCapacity = capacity,
             usedCages = used,
             selectedZoneLabel = label,
-            badgeLabel = if (all) "全区域" else zone?.code?.ifBlank { zone.name } ?: label,
+            badgeLabel = if (all) ALL_ZONES else "当前分区",
             rackCount = racks.size,
-            aliveMiceCount = colony.mice.count { it.status == MouseStatus.ALIVE && it.cageId in cages.map(Cage::id).toSet() },
-            usageRatio = if (capacity > 0) (used.toFloat() / capacity).coerceIn(0f, 1f) else 0f,
-            capacityWarning = capacity > 0 && used >= capacity
+            aliveMiceCount = colony.mice.count { (it.status == MouseStatus.ALIVE || it.status == MouseStatus.BREEDING) && it.cageId in cages.map(Cage::id).toSet() },
+            usageRatio = if (complete && capacity > 0) (used.toFloat() / capacity).coerceIn(0f, 1f) else null,
+            totalCapacity = if (complete) capacity else null,
+            capacityWarning = if (complete) null else INCOMPLETE_CAPACITY_WARNING,
+            isCapacityComplete = complete,
+            isAllZones = all
         )
     }
 
@@ -96,9 +103,11 @@ object OverviewSummaryHelper {
                 birth != null && ChronoUnit.DAYS.between(birth, today) >= 18
             }
         }
-        val pendingClip = colony.genotypingSamples
-            .filter { it.clipStatus.contains("待") || it.clipStatus.contains("未采样") }
-            .map { it.mouseId }.distinct().size
+        val miceById = colony.mice.associateBy { it.id }
+        val activeBatchIds = colony.genotypingBatches.filter { it.status !in setOf(GenotypingStatuses.BATCH_CONFIRMED, "已取消", "已归档", "已完成") }.map { it.id }.toSet()
+        val newPending = colony.genotypingSamples.filter { it.batchId in activeBatchIds && it.clipStatus == GenotypingStatuses.CLIP_UNCLIPPED && miceById[it.mouseId]?.status in setOf(MouseStatus.ALIVE, MouseStatus.BREEDING) }.map { it.mouseId }.toSet()
+        val legacyPending = colony.genotypeTests.filter { it.phase == "sampling_registered" && it.comparisonStatus !in setOf("已取消", "已完成", "match") && miceById[it.mouseId]?.status in setOf(MouseStatus.ALIVE, MouseStatus.BREEDING) }.map { it.mouseId }.toSet() - newPending
+        val pendingClip = (newPending + legacyPending).size
         val incomplete = MouseIncompleteHelper.getStats(colony.mice).totalIncomplete
         val anomalies = buildList {
             val duplicateIds = colony.mice.filter { it.status == MouseStatus.ALIVE }
@@ -111,7 +120,7 @@ object OverviewSummaryHelper {
                     title = "重复耳标编号",
                     source = "小鼠档案",
                     count = duplicateIds.size,
-                    detailSummary = "发现 ${duplicateIds.size} 个重复耳标编号，需要核对档案",
+                    detailSummary = "发现重复耳标编号：" + duplicateIds.joinToString("；") { toe -> toe + "：" + colony.mice.filter { it.status in setOf(MouseStatus.ALIVE, MouseStatus.BREEDING) && toeKey(it.toeId) == toe }.joinToString("、") { it.id } },
                     duplicateToeIds = duplicateIds,
                     targetRoute = AppRoute.INCOMPLETE
                 )
@@ -144,6 +153,20 @@ object OverviewSummaryHelper {
                     detailSummary = "${orphanLitterMice.size} 只存活小鼠关联的窝号不存在",
                     targetRoute = AppRoute.LITTERS
                 )
+            )
+
+            val conflictIds = (colony.genotypeTests.filter { it.comparisonStatus.equals("conflict", true) }.map { it.mouseId } +
+                colony.genotypeConfirmations.filter { it.hasConflict && !it.conflictAccepted }.map { it.mouseId }).distinct()
+            if (conflictIds.isNotEmpty()) add(
+                LabAnomalyItem(LabAnomalyType.GENOTYPE_CONFLICT, "基因型冲突", "基因鉴定", conflictIds.size,
+                    "存在未接受的基因型冲突：" + conflictIds.joinToString("、"), targetRoute = AppRoute.GENOTYPING)
+            )
+            val cageAnomalies = colony.cageChangeSheets.filter { it.status !in setOf("已取消", "cancelled", "canceled") }
+                .flatMap { it.records }.filter { it.confirmStatus == "异常待跟进" || it.confirm == "异常待跟进" }
+                .map { it.cageId }.distinct()
+            if (cageAnomalies.isNotEmpty()) add(
+                LabAnomalyItem(LabAnomalyType.CAGE_CHANGE_ANOMALY, "换笼周单异常", "换笼周单", cageAnomalies.size,
+                    "有 " + cageAnomalies.size + " 个笼位需要跟进", targetRoute = AppRoute.CAGE_CHANGE)
             )
         }
         return HomeTodoSummary(

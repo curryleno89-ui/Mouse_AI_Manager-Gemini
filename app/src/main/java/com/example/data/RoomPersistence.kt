@@ -533,6 +533,13 @@ abstract class MouseLabDatabase : RoomDatabase() {
                 INSTANCE ?: create(context.applicationContext).also { INSTANCE = it }
             }
 
+        fun closeAndResetInstance() {
+            synchronized(this) {
+                INSTANCE?.close()
+                INSTANCE = null
+            }
+        }
+
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 if (!hasColumn(db, "mice", "toeId")) {

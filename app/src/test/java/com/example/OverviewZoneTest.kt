@@ -44,9 +44,9 @@ class OverviewZoneTest {
                 Mouse(id = "M-6", status = MouseStatus.ALIVE, genotype = "待鉴定", cageId = "OLD1")
             ),
             litters = listOf(
-                Litter(id = "L1", cageId = "E1", birthCount = 5, weanedCount = 0, deadCount = 0, zone = "104副楼二楼鼠房"),
+                Litter(id = "L1", cageId = "E1", birthCount = 5, weanedCount = 0, deadCount = 0),
                 Litter(id = "L2", cageId = "E2", birthCount = 4, weanedCount = 4, deadCount = 0, zone = "104副楼二楼鼠房"),
-                Litter(id = "L3", cageId = "1A1", birthCount = 6, weanedCount = 1, deadCount = 0, zone = "动物中心")
+                Litter(id = "L3", cageId = "1A1", birthCount = 6, weanedCount = 1, deadCount = 0)
             )
         )
     }

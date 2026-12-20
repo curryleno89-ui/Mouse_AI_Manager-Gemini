@@ -45,6 +45,8 @@ object GenotypingStatuses {
     const val SUMMARY_COMPLETE = "已完成"
     const val SUMMARY_PENDING_REVIEW = "待复核"
     const val BATCH_CONFIRMED = "已确认"
+    const val BATCH_CLIPPING = "剪尾中"
+    const val BATCH_PCR_RUNNING = "PCR进行中"
     const val CLIP_CLIPPED = "已剪尾"
     const val CLIP_UNCLIPPED = "未剪尾"
     const val CLIP_FAILED = "剪尾失败"
@@ -721,5 +723,32 @@ object GelInterpretationValidator {
             warnings += GelValidationIssue("判读尚未完成", "还有 " + missingInterpretations.size + " 个样本未录入判读结果。")
         }
         return GelValidationReport(errors, warnings)
+    }
+}
+
+
+object SeedData {
+    fun defaultGenesAndVersions(): Pair<List<Gene>, List<GeneAssayVersion>> {
+        val erbb4 = GeneAssayVersion(
+            id = "assay_erbb4_flox_v1", geneId = "gene_erbb4_flox", versionLabel = "v1.0",
+            primers = listOf(PrimerSpec(name = "ErbB4-F", direction = "F", volumeUl = 1.0), PrimerSpec(name = "ErbB4-R", direction = "R", volumeUl = 1.0)),
+            expectedBands = listOf(GeneBandSpec("Flox", 500), GeneBandSpec("WT", 363)),
+            interpretationOptions = listOf("F/F", "F/+", "+/+"),
+            recipeItems = listOf(PcrRecipeIngredient("2× Taq Master Mix", 10.0, "μL", true), PcrRecipeIngredient("DNA 模板", 2.0)),
+            totalVolumeUl = 20.0, autoCalcWater = true
+        )
+        val villin = GeneAssayVersion(
+            id = "assay_villin_cre_v1", geneId = "gene_villin_cre", versionLabel = "v1.0",
+            primers = listOf(PrimerSpec(name = "Villin-Cre-F", direction = "F", volumeUl = 1.0), PrimerSpec(name = "Villin-Cre-R", direction = "R", volumeUl = 1.0)),
+            expectedBands = listOf(GeneBandSpec("WT", 180), GeneBandSpec("Cre", 150)),
+            interpretationOptions = listOf("Cre+/-", "Cre-/-"),
+            recipeItems = listOf(PcrRecipeIngredient("2× Taq Master Mix", 10.0, "μL", true), PcrRecipeIngredient("DNA 模板", 2.0)),
+            totalVolumeUl = 20.0, autoCalcWater = true
+        )
+        val genes = listOf(
+            Gene(id = "gene_erbb4_flox", name = "ErbB4-flox", shortName = "ErbB4-flox", assayType = AssayTypeOption.SINGLE_PCR.label, currentVersionId = erbb4.id),
+            Gene(id = "gene_villin_cre", name = "Villin-Cre", shortName = "Villin-Cre", assayType = AssayTypeOption.SINGLE_PCR.label, currentVersionId = villin.id)
+        )
+        return genes to listOf(erbb4, villin)
     }
 }

@@ -364,8 +364,8 @@ fun OverviewZoneSection(
     onNavigate: (AppRoute) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cageUsageText = if (zoneSummary.totalCapacity > 0) {
-        "${zoneSummary.usedCages} / ${zoneSummary.totalCapacity}"
+    val cageUsageText = if ((zoneSummary.totalCapacity ?: 0) > 0) {
+        "${zoneSummary.usedCages} / ${zoneSummary.totalCapacity ?: 0}"
     } else {
         "${zoneSummary.usedCages} 笼"
     }
@@ -386,7 +386,7 @@ fun OverviewZoneSection(
             cageUsageText = cageUsageText,
             miceCountText = "${zoneSummary.aliveMiceCount} 只",
             usageRatio = zoneSummary.usageRatio,
-            capacityWarning = if (zoneSummary.capacityWarning) "笼位已满" else null,
+            capacityWarning = zoneSummary.capacityWarning,
             onManageZonesClick = { onNavigate(AppRoute.ZONES) },
             modifier = Modifier.testTag("overview_zone_summary_card"),
             manageActionModifier = Modifier.testTag("overview_enter_zone_btn")

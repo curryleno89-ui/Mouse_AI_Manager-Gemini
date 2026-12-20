@@ -62,7 +62,7 @@ class GenotypingModuleTest {
         context = ApplicationProvider.getApplicationContext()
         dbFile = File(context.filesDir, "genotyping_test_${UUID.randomUUID()}.db")
         db = openDb(dbFile)
-        repo = ColonyRepository(db.colonyDao(), db.genotypingDao())
+        repo = ColonyRepository(db, db.colonyDao(), db.genotypingDao())
         runBlocking {
             repo.ensureSeeded()
         }
@@ -441,7 +441,7 @@ class GenotypingModuleTest {
 
             val migDb = openDb(migFile)
             try {
-                val migRepo = ColonyRepository(migDb.colonyDao(), migDb.genotypingDao())
+                val migRepo = ColonyRepository(migDb, migDb.colonyDao(), migDb.genotypingDao())
                 migRepo.ensureSeeded()
                 val preserved = migRepo.getMiceSnapshot().single()
                 assertEquals("M-2026-000101", preserved.id)

@@ -309,7 +309,9 @@ data class GenotypeConfirmation(
     val sampleNumber: Int = 0,
     val toeIdSnapshot: String = "",
     val beforeGenotype: String = "",
-    val afterGenotype: String = genotype
+    val afterGenotype: String = genotype,
+    val id: String = UUID.randomUUID().toString(),
+    val conflictAccepted: Boolean = false
 )
 
 data class GenotypeSheetImportResult(
@@ -386,7 +388,8 @@ data class CageChangeRecord(
     val birthDate: String = "",
     val deathMouseIds: String = "",
     val operation: String = "",
-    val confirm: String = CAGE_CHANGE_CONFIRM_PENDING
+    val confirm: String = CAGE_CHANGE_CONFIRM_PENDING,
+    val confirmStatus: String = ""
 )
 
 data class CageChangeSheet(
@@ -465,6 +468,7 @@ fun encodeCageChangeRecords(records: List<CageChangeRecord>): String =
                 put("operation", record.operation)
                 put("confirm", record.confirm)
                 put("confirmStatus", record.confirmStatus)
+                put("confirmStatus", record.confirmStatus)
             })
         }
     }.toString()
@@ -475,7 +479,7 @@ fun isMouseAlive(status: MouseStatus): Boolean = status == MouseStatus.ALIVE || 
 fun normalizeToeId(value: String): String = value.trim()
 fun normalizeInternalMouseId(value: String): String = value.trim().uppercase()
 fun isInternalMouseId(value: String): Boolean = Regex("^M-\\d{4}-\\d{6}$").matches(value.trim().uppercase())
-fun toeKey(value: String): String = normalizeToeId(value).uppercase()
+fun toeKey(value: String): String = normalizeToeId(value).uppercase().let { key -> if (key.all { it.isDigit() }) key.trimStart('0').ifEmpty { "0" } else key }
 fun toeMatches(left: String, right: String): Boolean = toeKey(left) == toeKey(right)
 fun buildNumberedIds(start: Int, end: Int): List<String> =
     if (end < start) emptyList() else (start..end).map(Int::toString)
@@ -506,6 +510,18 @@ fun normalizeDateInput(value: String): String? {
 fun formatMouseDisambiguationHint(mouse: Mouse): String =
     listOf(mouse.toeId.ifBlank { "未编号" }, mouse.cageId, mouse.gender.displayName, mouse.genotype)
         .filter(String::isNotBlank).joinToString(" · ")
+
+
+data class LegacyJsonMigrationAnomaly(val recordId: String, val candidateMouseIds: List<String>)
+data class LegacyJsonMigrationReport(
+    val validationPassed: Boolean = false,
+    val sourceMouseCount: Int = 0,
+    val migratedMouseCount: Int = 0,
+    val preservedInternalIds: Int = 0,
+    val newlyAssignedInternalIds: Int = 0,
+    val duplicateToeIdGroups: Map<String, List<String>> = emptyMap(),
+    val anomalies: List<LegacyJsonMigrationAnomaly> = emptyList()
+)
 
 
 data class LegacyJsonMigrationAnomaly(val recordId: String, val candidateMouseIds: List<String>)
