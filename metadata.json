@@ -1,8 +1,0 @@
-{
-  "name": "MouseLab AI",
-  "description": "Research mouse colony intelligent management system with natural language AI command parsing, cage and rack mapping, litter and weaning assistant, genotyping matrix, weekly cage change sheets, and audit trails.",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
-}

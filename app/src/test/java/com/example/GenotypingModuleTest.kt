@@ -62,7 +62,7 @@ class GenotypingModuleTest {
         context = ApplicationProvider.getApplicationContext()
         dbFile = File(context.filesDir, "genotyping_test_${UUID.randomUUID()}.db")
         db = openDb(dbFile)
-        repo = ColonyRepository(db.colonyDao(), db.genotypingDao())
+        repo = ColonyRepository(db, db.colonyDao(), db.genotypingDao())
         runBlocking {
             repo.ensureSeeded()
         }

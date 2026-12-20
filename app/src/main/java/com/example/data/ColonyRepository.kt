@@ -183,14 +183,67 @@ class ColonyRepository(
 
     suspend fun getMiceSnapshot(): List<Mouse> = colonyDao.getMice().map(MouseEntity::toDomain)
 
+    /**
+     * Allocate immutable, human-auditable internal IDs in one Room transaction.
+     * The persisted sequence is monotonic and also reconciles IDs already present
+     * in the current year, so concurrent callers cannot receive the same ID.
+     */
+    suspend fun allocateNextMouseIds(count: Int): List<String> {
+        require(count >= 0) { "分配数量不能为负数" }
+        if (count == 0) return emptyList()
+        val year = java.time.LocalDate.now().year
+        return database.withTransaction {
+            settingsMutex.withLock {
+                val settings = colonyDao.getSettings()?.toDomain() ?: ColonySettings()
+                val prefix = "M-$year-"
+                val maxExisting = colonyDao.getMice().mapNotNull { entity ->
+                    entity.id.takeIf { it.startsWith(prefix) }
+                        ?.removePrefix(prefix)?.toLongOrNull()
+                }.maxOrNull() ?: 0L
+                val start = maxOf(settings.nextMouseSeq, maxExisting + 1L)
+                val endExclusive = Math.addExact(start, count.toLong())
+                colonyDao.saveSettings(SystemSettingsEntity.fromDomain(settings.copy(nextMouseSeq = endExclusive)))
+                (start until endExclusive).map { seq ->
+                    "$prefix${seq.toString().padStart(6, '0')}"
+                }
+            }
+        }
+    }
+
+    suspend fun searchMiceByToeId(toeId: String): List<Mouse> {
+        val key = toeKey(toeId)
+        if (key.isBlank()) return emptyList()
+        return colonyDao.getMice().map(MouseEntity::toDomain).filter { toeKey(it.toeId) == key }
+    }
+
+    suspend fun searchMice(query: String): List<Mouse> {
+        val normalized = query.trim()
+        if (normalized.isBlank()) return emptyList()
+        val key = toeKey(normalized)
+        return colonyDao.getMice().map(MouseEntity::toDomain).filter { mouse ->
+            mouse.id.equals(normalized, ignoreCase = true) ||
+                (key.isNotBlank() && toeKey(mouse.toeId) == key) ||
+                mouse.toeId.contains(normalized, ignoreCase = true)
+        }
+    }
+
     suspend fun saveMouse(mouse: Mouse, isNew: Boolean = false): Mouse {
         val now = nowIso()
+        val assignedId = if (isNew && mouse.id.isBlank()) {
+            allocateNextMouseIds(1).single()
+        } else {
+            mouse.id
+        }
         val saved = mouse.copy(
-            id = mouse.id.ifBlank { if (isNew) UUID.randomUUID().toString() else mouse.id },
+            id = assignedId,
             createdAt = if (isNew || mouse.createdAt.isBlank()) now else mouse.createdAt,
             updatedAt = now
         )
         require(saved.id.isNotBlank()) { "小鼠记录缺少内部 ID" }
+        if (!isNew) {
+            val existing = colonyDao.getMouse(saved.id)
+            require(existing != null || isInternalMouseId(saved.id)) { "更新小鼠时必须使用原有内部 ID" }
+        }
         colonyDao.upsertMouse(MouseEntity.fromDomain(saved))
         return saved
     }
