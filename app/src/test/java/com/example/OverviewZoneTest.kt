@@ -30,7 +30,7 @@ class OverviewZoneTest {
                 FacilityRack(id = "r_old", code = "9", zone = "已停用分区", capacity = 20)
             ),
             cages = listOf(
-                Cage(id = "E1", type = CageType.BREEDING, zone = "104副楼二楼鼠房", rackCode = "1"),
+                Cage(id = "E1", type = CageType.BREEDING, , rackCode = "1"),
                 Cage(id = "E2", type = CageType.NORMAL, zone = "104副楼二楼鼠房", rackCode = "1"),
                 Cage(id = "1A1", type = CageType.BREEDING, zone = "动物中心", rackCode = "1"),
                 Cage(id = "OLD1", type = CageType.BREEDING, zone = "已停用分区", rackCode = "9")
