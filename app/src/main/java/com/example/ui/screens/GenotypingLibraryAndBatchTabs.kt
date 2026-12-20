@@ -75,7 +75,9 @@ import com.example.data.isDuplicateToeMouse
 import com.example.data.isMouseAlive
 import com.example.data.mousePrimaryLabel
 import com.example.data.normalizeLitterId
+import com.example.data.resolveCagePlacement
 import com.example.data.todayIso
+import com.example.data.zoneIn
 import com.example.ui.MainViewModel
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.StatusPill
@@ -245,7 +247,7 @@ fun GeneLibraryTab(
                                 if (effectivePrimers.isNotEmpty()) {
                                     effectivePrimers.forEach { p ->
                                         Text(
-                                            "引物 ${p.displaySummary()}",
+                                            "引物 ${p.displaySummary}",
                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont)
                                         )
                                     }
@@ -337,7 +339,7 @@ fun GeneLibraryTab(
                                         }
                                     }
                                 }
-                                Text("条带：${v.bandsSummary()}", style = MaterialTheme.typography.labelSmall)
+                                Text("条带：${v.bandsSummary}", style = MaterialTheme.typography.labelSmall)
                                 Text("判读选项：${v.allInterpretationOptions().joinToString(" / ")}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                                 Text("创建时间：${v.createdAt.take(16)}", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                             }
@@ -390,9 +392,9 @@ fun NewGenotypingBatchTab(
     val littersById = remember(colony.litters) { colony.litters.associateBy { normalizeLitterId(it.id).uppercase() } }
     val miceById = remember(colony.mice) { colony.mice.associateBy { it.id.uppercase() } }
 
-    val aliveZoneMice = remember(colony.mice, selectedZone) {
+    val aliveZoneMice = remember(colony.mice, colony.cages, selectedZone) {
         colony.mice.filter { m ->
-            isMouseAlive(m.status) && (selectedZone == "全部分区" || m.zone == selectedZone)
+            isMouseAlive(m.status) && (selectedZone == "全部分区" || m.zoneIn(colony.cages) == selectedZone)
         }
     }
     val rackOptions = remember(aliveZoneMice, cagesById) {

@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.ColonySnapshot
 import com.example.data.Mouse
 import com.example.data.MouseGender
+import com.example.data.MouseStatus
 import com.example.data.MouseIncompleteHelper
 import com.example.data.ageInDays
 import com.example.data.computeDuplicateToeKeys
@@ -65,6 +66,7 @@ import com.example.data.isMouseAlive
 import com.example.data.mousePrimaryLabel
 import com.example.data.naturalCompare
 import com.example.data.toeMatches
+import com.example.data.zoneIn
 import com.example.ui.MainViewModel
 import com.example.ui.components.CageTreePickerDialog
 import com.example.ui.components.EmptyStateCard
@@ -109,14 +111,14 @@ fun MouseDashboardScreen(
         listOf("全部分区") + colony.zones.map { it.name }.distinct()
     }
 
-    val filtered = remember(colony.mice, selectedZone, search, genderFilter, statusFilter, incompleteOnly, sortBy, pinnedSet) {
+    val filtered = remember(colony.mice, colony.cages, selectedZone, search, genderFilter, statusFilter, incompleteOnly, sortBy, pinnedSet) {
         val q = search.trim().lowercase()
         colony.mice.filter { m ->
-            (selectedZone == "全部分区" || m.zone == selectedZone) &&
-                (genderFilter == "ALL" || m.gender == genderFilter) &&
+            (selectedZone == "全部分区" || m.zoneIn(colony.cages) == selectedZone) &&
+                (genderFilter == "ALL" || (genderFilter == "M" && m.gender == MouseGender.M) || (genderFilter == "F" && m.gender == MouseGender.F)) &&
                 when (statusFilter) {
                     "ALIVE" -> isMouseAlive(m.status)
-                    "BREEDING" -> m.status == "配繁"
+                    "BREEDING" -> m.status == MouseStatus.BREEDING
                     "ARCHIVE" -> !isMouseAlive(m.status)
                     else -> true
                 } &&
@@ -275,7 +277,7 @@ fun MouseDashboardScreen(
                                 items(statusItems) { (k, lbl) ->
                                     FilterChip(selected = statusFilter == k, onClick = { statusFilter = k }, label = { Text(lbl) })
                                 }
-                                val genderItems = listOf("ALL" to "全性别", MouseGender.M to "♂ 公", MouseGender.F to "♀ 母")
+                                val genderItems = listOf("ALL" to "全性别", "M" to "♂ 公", "F" to "♀ 母")
                                 items(genderItems) { (g, lbl) ->
                                     FilterChip(selected = genderFilter == g, onClick = { genderFilter = g }, label = { Text(lbl) })
                                 }
@@ -345,7 +347,7 @@ fun MouseDashboardScreen(
                                 Text(
                                     buildString {
                                         append("ID:${m.id}")
-                                        append(" · ${m.zone}")
+                                        append(" · ${m.zoneIn(colony.cages)}")
                                         if (m.litterId.isNotBlank()) append(" · 窝:${m.litterId}")
                                         if (age != null) append(" · ${age}日龄")
                                     },

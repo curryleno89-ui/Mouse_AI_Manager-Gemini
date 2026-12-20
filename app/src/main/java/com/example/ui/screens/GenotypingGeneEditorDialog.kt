@@ -264,7 +264,7 @@ fun GeneEditorDialog(
 
     // Dual-system view switch state & Copy Program Dialog
     var editingSystemTab by remember { mutableStateOf(PcrSystemTag.PRIMARY) }
-    var copyTargetSystem by remember { mutableStateOf<String?>(null) }
+    var copyTargetSystem by remember { mutableStateOf<PcrSystemTag?>(null) }
 
     val isDualSystem = selectedAssayType == AssayTypeOption.TARGET_PLUS_CONTROL
     if (!isDualSystem && editingSystemTab != PcrSystemTag.PRIMARY) {
@@ -708,7 +708,7 @@ private fun AssayBasicInfoSection(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PrimersConfigSection(
-    systemTag: String,
+    systemTag: PcrSystemTag,
     primers: SnapshotStateList<PrimerSpec>
 ) {
     Row(

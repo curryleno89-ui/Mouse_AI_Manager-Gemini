@@ -26,7 +26,7 @@ class OverviewCapacityTest {
             cages = List(25) { idx ->
                 Cage(id = "C$idx", zone = "SPF 一区", rackCode = if (idx < 15) "1" else "2")
             },
-            mice = listOf(Mouse(id = "M-1", status = MouseStatus.ALIVE, zone = "SPF 一区"))
+            mice = listOf(Mouse(id = "M-1", status = MouseStatus.ALIVE))
         )
 
         val summary = OverviewSummaryHelper.computeZoneOverviewSummary(colony, "SPF 一区")

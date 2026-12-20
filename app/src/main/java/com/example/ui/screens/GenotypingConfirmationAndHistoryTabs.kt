@@ -61,6 +61,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.ColonySnapshot
 import com.example.data.GenotypeConfirmation
+import com.example.data.GenotypeConflictWarning
 import com.example.data.GenotypingBatch
 import com.example.data.GenotypingStatuses
 import com.example.data.Mouse
@@ -97,7 +98,7 @@ fun GenotypingHistoryAndConfirmTab(
     val scope = rememberCoroutineScope()
     var search by remember { mutableStateOf("") }
     var previews by remember { mutableStateOf<List<GenotypeConfirmation>>(emptyList()) }
-    var conflictDialogItems by remember { mutableStateOf<List<GenotypeConfirmation>>(emptyList()) }
+    var conflictDialogItems by remember { mutableStateOf<List<GenotypeConflictWarning>>(emptyList()) }
     var showLegacyImportDialog by remember { mutableStateOf(false) }
     val selectedConfirmMouseIds = remember(activeBatch?.id) { mutableStateListOf<String>() }
     val expandedBatchIds = remember { mutableStateMapOf<String, Boolean>() }

@@ -144,25 +144,25 @@ fun StatusPill(text: String, color: Color, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun GenderBadge(gender: String, modifier: Modifier = Modifier) {
-    val (label, color) = when (gender.uppercase()) {
+fun GenderBadge(gender: MouseGender, modifier: Modifier = Modifier) {
+    val (label, color) = when (gender) {
         MouseGender.F -> "♀ 母" to FemalePink
         MouseGender.M -> "♂ 公" to MaleBlue
-        else -> "? 未知" to TextSecondary
+        MouseGender.UNKNOWN -> "? 未知" to TextSecondary
     }
     StatusPill(label, color, modifier)
 }
 
 @Composable
-fun MouseStatusBadge(status: String, modifier: Modifier = Modifier) {
-    val color = when {
-        status == "配繁" -> VioletAccent
-        status == "待离乳" -> AmberAccent
-        status == "已离乳" -> IndigoLight
-        !isMouseAlive(status) -> RoseError
-        else -> EmeraldAccent
+fun MouseStatusBadge(status: com.example.data.MouseStatus, modifier: Modifier = Modifier) {
+    val color = when (status) {
+        com.example.data.MouseStatus.ALIVE -> EmeraldAccent
+        com.example.data.MouseStatus.BREEDING -> VioletAccent
+        com.example.data.MouseStatus.DEAD,
+        com.example.data.MouseStatus.EUTHANIZED -> RoseError
+        com.example.data.MouseStatus.ARCHIVED -> TextSecondary
     }
-    StatusPill(status.ifBlank { "存活" }, color, modifier)
+    StatusPill(status.displayName, color, modifier)
 }
 
 @Composable
@@ -971,7 +971,7 @@ fun ExecutionSuccessCard(result: ExecutionResult, onDismiss: () -> Unit) {
                     Icon(Icons.Rounded.Close, contentDescription = "关闭执行反馈", tint = TextSecondary)
                 }
             }
-            result.logs.take(5).forEach { log ->
+            result.details.take(5).forEach { log ->
                 Text("• $log", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
             }
         }

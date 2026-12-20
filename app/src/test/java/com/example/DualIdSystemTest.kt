@@ -45,7 +45,7 @@ class DualIdSystemTest {
         context = ApplicationProvider.getApplicationContext()
         dbFile = File(context.filesDir, "dual_id_test_${UUID.randomUUID()}.db")
         db = openDb(dbFile)
-        repo = ColonyRepository(db.colonyDao(), db.genotypingDao())
+        repo = ColonyRepository(db, db.colonyDao(), db.genotypingDao())
         runBlocking {
             repo.ensureSeeded()
         }
@@ -202,7 +202,7 @@ class DualIdSystemTest {
         // Simulate app restart by closing and reopening Room DB from disk
         db.close()
         db = openDb(dbFile)
-        repo = ColonyRepository(db.colonyDao())
+        repo = ColonyRepository(db, db.colonyDao())
 
         val reloaded = repo.searchMiceByToeId("653")
         assertEquals(2, reloaded.size)
@@ -243,7 +243,7 @@ class DualIdSystemTest {
         assertEquals(listOf("653"), validation.duplicateToeIds)
         assertTrue(validation.rows.all { it.errors.isEmpty() })
 
-        val summary = repo.batchImportMice(rows, autoPrefixWithCage = false, overwrite = false)
+        val summary = repo.batchImportMice(rows, autoPrefix = false, overwrite = false)
         assertEquals(3, summary.importedCount)
         assertEquals(0, summary.updatedCount)
 
@@ -390,7 +390,7 @@ class DualIdSystemTest {
                 assertTrue(settings.pinnedMouseIdsJson.contains(promoted.id))
 
                 // Confirm duplicate toeId can now be saved alongside migrated mice (no UNIQUE index)
-                val migRepo = ColonyRepository(migDao, migDb.genotypingDao())
+                val migRepo = ColonyRepository(migDb, migDao, migDb.genotypingDao())
                 val dup653 = migRepo.saveMouse(Mouse(id = "", toeId = "653", cageId = "A1"), isNew = true)
                 assertNotEquals(promoted.id, dup653.id)
                 assertEquals(2, migRepo.searchMiceByToeId("653").size)

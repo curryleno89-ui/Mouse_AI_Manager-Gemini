@@ -124,6 +124,7 @@ import com.example.data.mouseCompactLabel
 import com.example.data.mousePrimaryLabel
 import com.example.data.mouseToeDisplay
 import com.example.data.naturalCompare
+import com.example.data.resolveCagePlacement
 import com.example.data.nextMouseSerial
 import com.example.ui.MainViewModel
 import com.example.ui.components.CageTreePickerDialog

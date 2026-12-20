@@ -79,6 +79,7 @@ import com.example.data.isMouseAlive
 import com.example.data.mousePrimaryLabel
 import com.example.data.nextMouseSerial
 import com.example.data.todayIso
+import com.example.data.zoneIn
 import com.example.data.toeMatches
 import com.example.ui.MainViewModel
 import com.example.ui.theme.AmberAccent
@@ -240,7 +241,7 @@ fun NewMouseDialog(
                                             strain = strain,
                                             genotype = genotype,
                                             cageId = cageId,
-                                            origin = origin,
+                                            origin = origin.name,
                                             birthDate = birthDate,
                                             litterId = litterId,
                                             notes = notes
@@ -307,7 +308,7 @@ fun NewMouseDialog(
                                             toeId = t,
                                             cageId = batchCage,
                                             strain = batchStrain,
-                                            status = MouseStatus.ALIVE
+                                            status = MouseStatus.ALIVE.displayName
                                         )
                                     }
                                     scope.launch {
@@ -396,7 +397,7 @@ fun MouseDetailDialog(
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
                             color = TextMuted
                         )
-                        Text("分区：${mouse.zone} · 建档：${mouse.createdAt}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        Text("分区：${mouse.zoneIn(colony.cages)} · 建档：${mouse.createdAt}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                     }
                     IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "关闭小鼠详情") }
                 }
@@ -454,7 +455,7 @@ fun MouseDetailDialog(
                     Text("生存与实验状态", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         MouseStatus.ALL.forEach { st ->
-                            FilterChip(selected = status == st, onClick = { status = st }, label = { Text(st) })
+                            FilterChip(selected = status == st, onClick = { status = st }, label = { Text(st.displayName) })
                         }
                     }
 
@@ -496,13 +497,13 @@ fun MouseDetailDialog(
                             viewModel.updateMouseFields(
                                 mouseId = mouse.id,
                                 toeId = toeId,
-                                gender = gender,
+                                gender = gender.name,
                                 strain = strain,
                                 genotype = genotype,
                                 cageId = cageId,
                                 birthDate = birthDate,
                                 litterId = litterId,
-                                status = status,
+                                status = status.displayName,
                                 notes = notes
                             )
                             onDismiss()

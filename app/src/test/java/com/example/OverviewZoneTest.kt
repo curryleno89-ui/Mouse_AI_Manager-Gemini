@@ -23,8 +23,8 @@ class OverviewZoneTest {
                 FacilityZone(id = "z2", name = "动物中心", code = "AC")
             ),
             racks = listOf(
-                FacilityRack(id = "r1", code = "1", zone = "104副楼二楼鼠房", capacity = 28),
-                FacilityRack(id = "r2", code = "2", zone = "104副楼二楼鼠房", capacity = 28),
+                FacilityRack(id = "r1", code = "1", capacity = 28),
+                FacilityRack(id = "r2", code = "2", capacity = 28),
                 FacilityRack(id = "r3", code = "1", zone = "动物中心", capacity = 40),
                 // Invalid/archived zone rack should not be included in active all-zone totals
                 FacilityRack(id = "r_old", code = "9", zone = "已停用分区", capacity = 20)
@@ -36,17 +36,17 @@ class OverviewZoneTest {
                 Cage(id = "OLD1", type = CageType.BREEDING, zone = "已停用分区", rackCode = "9")
             ),
             mice = listOf(
-                Mouse(id = "M-1", status = MouseStatus.ALIVE, genotype = "待鉴定", zone = "104副楼二楼鼠房"),
-                Mouse(id = "M-2", status = MouseStatus.BREEDING, genotype = "F/F", zone = "104副楼二楼鼠房"),
-                Mouse(id = "M-3", status = MouseStatus.DEAD, genotype = "待鉴定", zone = "104副楼二楼鼠房"),
-                Mouse(id = "M-4", status = MouseStatus.SACRIFICED, genotype = "待鉴定", zone = "104副楼二楼鼠房"),
-                Mouse(id = "M-5", status = MouseStatus.ALIVE, genotype = "F/+", zone = "动物中心"),
-                Mouse(id = "M-6", status = MouseStatus.ALIVE, genotype = "待鉴定", zone = "已停用分区")
+                Mouse(id = "M-1", status = MouseStatus.ALIVE, genotype = "待鉴定", cageId = "E1"),
+                Mouse(id = "M-2", status = MouseStatus.BREEDING, genotype = "F/F", cageId = "E2"),
+                Mouse(id = "M-3", status = MouseStatus.DEAD, genotype = "待鉴定", cageId = "E1"),
+                Mouse(id = "M-4", status = MouseStatus.EUTHANIZED, genotype = "待鉴定", cageId = "E1"),
+                Mouse(id = "M-5", status = MouseStatus.ALIVE, genotype = "F/+", cageId = "1A1"),
+                Mouse(id = "M-6", status = MouseStatus.ALIVE, genotype = "待鉴定", cageId = "OLD1")
             ),
             litters = listOf(
-                Litter(id = "L1", birthCount = 5, weanedCount = 0, deadCount = 0, zone = "104副楼二楼鼠房"),
-                Litter(id = "L2", birthCount = 4, weanedCount = 4, deadCount = 0, zone = "104副楼二楼鼠房"),
-                Litter(id = "L3", birthCount = 6, weanedCount = 1, deadCount = 0, zone = "动物中心")
+                Litter(id = "L1", cageId = "E1", birthCount = 5, weanedCount = 0, deadCount = 0),
+                Litter(id = "L2", cageId = "E2", birthCount = 4, weanedCount = 4, deadCount = 0),
+                Litter(id = "L3", cageId = "1A1", birthCount = 6, weanedCount = 1, deadCount = 0)
             )
         )
     }
