@@ -236,7 +236,7 @@ class DualIdSystemTest {
             rows = rows,
             existingMouseIds = existingInternalIds,
             existingToeIds = existingToeIds,
-            autoPrefix = false,
+            autoPrefixWithCage = false,
             overwriteByInternalId = false
         )
         assertEquals(0, validation.errorCount)
@@ -390,7 +390,7 @@ class DualIdSystemTest {
                 assertTrue(settings.pinnedMouseIdsJson.contains(promoted.id))
 
                 // Confirm duplicate toeId can now be saved alongside migrated mice (no UNIQUE index)
-                val migRepo = ColonyRepository(migDb, migDao, migDb.genotypingDao())
+                val migRepo = ColonyRepository(migDao, migDb.genotypingDao())
                 val dup653 = migRepo.saveMouse(Mouse(id = "", toeId = "653", cageId = "A1"), isNew = true)
                 assertNotEquals(promoted.id, dup653.id)
                 assertEquals(2, migRepo.searchMiceByToeId("653").size)

@@ -1073,5 +1073,86 @@ class ColonyRepository(
         }
     }
 
+    /**
+     * Preview or apply a legacy db.json migration. Ambiguous references are
+     * reported and deliberately not guessed; duplicate toe IDs are preserved.
+     */
+    suspend fun migrateLegacyJsonBackup(json: String, applyToDatabase: Boolean): LegacyJsonMigrationReport {
+        val root = JSONObject(json)
+        val cageRows = root.optJSONArray("cages") ?: JSONArray()
+        val mouseRows = root.optJSONArray("mice") ?: JSONArray()
+        val testRows = root.optJSONArray("genotypeTests") ?: JSONArray()
+        val existing = colonyDao.getMice().map { it.toDomain() }
+        val existingIds = existing.map { it.id }.toSet()
+        val year = java.time.LocalDate.now().year
+        val prefix = "M-$year-"
+        val settings = colonyDao.getSettings()?.toDomain() ?: ColonySettings()
+        val maxExisting = existing.mapNotNull { it.id.takeIf { id -> id.startsWith(prefix) }
+            ?.removePrefix(prefix)?.toLongOrNull() }.maxOrNull() ?: 0L
+        var next = maxOf(settings.nextMouseSeq, maxExisting + 1L)
+        val idMap = linkedMapOf<String, MutableList<String>>()
+        val migrated = mutableListOf<Mouse>()
+        val preservedIds = mutableSetOf<String>()
+        val toeGroups = linkedMapOf<String, MutableList<String>>()
+        for (i in 0 until mouseRows.length()) {
+            val row = mouseRows.optJSONObject(i) ?: throw IllegalArgumentException("mice[$i] 不是对象")
+            val oldId = row.optString("id").trim()
+            val rawToe = row.optString("toeId", oldId).ifBlank { oldId }
+            val id = if (isInternalMouseId(oldId)) {
+                oldId.also { preservedIds += it }
+            } else {
+                (prefix + next.toString().padStart(6, '0')).also { next++ }
+            }
+            idMap.getOrPut(oldId) { mutableListOf() }.add(id)
+            val toe = toeKey(rawToe)
+            if (toe.isNotBlank()) toeGroups.getOrPut(toe) { mutableListOf() }.add(id)
+            migrated += Mouse(
+                id = id, toeId = rawToe, gender = MouseGender.from(row.optString("gender")),
+                strain = row.optString("strain"), genotype = row.optString("genotype", "待鉴定"),
+                cageId = row.optString("cageId", "待分笼"),
+                birthDate = row.optString("birthDate"), litterId = row.optString("litterId"),
+                status = MouseStatus.from(row.optString("status")), notes = row.optString("notes")
+            )
+        }
+        val duplicates = toeGroups.filterValues { it.size > 1 }.mapValues { it.value.toList() }
+        val anomalies = testRows.let { rows ->
+            (0 until rows.length()).mapNotNull { i ->
+                val row = rows.optJSONObject(i) ?: return@mapNotNull null
+                val oldRef = row.optString("mouseId")
+                val candidates = idMap[oldRef].orEmpty()
+                if (candidates.size > 1) LegacyJsonMigrationAnomaly(row.optString("id"), candidates.toList()) else null
+            }
+        }
+        if (applyToDatabase) {
+            database.withTransaction {
+                for (i in 0 until cageRows.length()) {
+                    val row = cageRows.optJSONObject(i) ?: continue
+                    val cageId = row.optString("id").trim()
+                    if (cageId.isNotBlank()) colonyDao.upsertCage(CageEntity.fromDomain(Cage(
+                        id = cageId, type = row.optString("type", "普通笼"),
+                        zone = row.optString("zone", settings.defaultZone),
+                        capacity = row.optInt("capacity", 5), rackCode = row.optString("rackCode")
+                    )))
+                }
+                if (migrated.isNotEmpty()) colonyDao.upsertMice(migrated.map(MouseEntity::fromDomain))
+                for (i in 0 until testRows.length()) {
+                    val row = testRows.optJSONObject(i) ?: continue
+                    val candidates = idMap[row.optString("mouseId")].orEmpty()
+                    if (candidates.size == 1) colonyDao.upsertGenotypeTest(GenotypeTestEntity.fromDomain(
+                        GenotypeTest(id = row.optString("id"), mouseId = candidates.single(),
+                            combinedGenotype = row.optString("combinedGenotype"))
+                    ))
+                }
+                colonyDao.saveSettings(SystemSettingsEntity.fromDomain(settings.copy(nextMouseSeq = maxOf(settings.nextMouseSeq, next))))
+            }
+        }
+        return LegacyJsonMigrationReport(
+            validationPassed = true, sourceMouseCount = mouseRows.length(),
+            migratedMouseCount = migrated.size, preservedInternalIds = preservedIds.size,
+            newlyAssignedInternalIds = migrated.size - preservedIds.size,
+            duplicateToeIdGroups = duplicates, anomalies = anomalies
+        )
+    }
+
 
 }

@@ -501,3 +501,15 @@ fun normalizeDateInput(value: String): String? {
 fun formatMouseDisambiguationHint(mouse: Mouse): String =
     listOf(mouse.toeId.ifBlank { "未编号" }, mouse.cageId, mouse.gender.displayName, mouse.genotype)
         .filter(String::isNotBlank).joinToString(" · ")
+
+
+data class LegacyJsonMigrationAnomaly(val recordId: String, val candidateMouseIds: List<String>)
+data class LegacyJsonMigrationReport(
+    val validationPassed: Boolean = false,
+    val sourceMouseCount: Int = 0,
+    val migratedMouseCount: Int = 0,
+    val preservedInternalIds: Int = 0,
+    val newlyAssignedInternalIds: Int = 0,
+    val duplicateToeIdGroups: Map<String, List<String>> = emptyMap(),
+    val anomalies: List<LegacyJsonMigrationAnomaly> = emptyList()
+)
