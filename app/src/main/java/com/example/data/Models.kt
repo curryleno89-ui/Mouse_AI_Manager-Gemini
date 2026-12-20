@@ -296,13 +296,15 @@ data class GenotypeConflictWarning(
 )
 
 data class GenotypeConfirmation(
+    val id: String = UUID.randomUUID().toString(),
     val mouseId: String,
-    val genotype: String,
+    val genotype: String = "",
     val recommendation: String = "",
     val confirmed: Boolean = false,
     val locusResults: Map<String, String> = emptyMap(),
     val summaryStatus: String = GenotypingStatuses.SUMMARY_PENDING_REVIEW,
     val hasConflict: Boolean = false,
+    val conflictAccepted: Boolean = false,
     val batchId: String = "",
     val sampleNumber: Int = 0,
     val toeIdSnapshot: String = "",
@@ -373,6 +375,7 @@ val CAGE_CHANGE_OPERATIONS = listOf("常规换笼", "无需换笼", "新产窝",
 
 data class CageChangeRecord(
     val cageId: String,
+    val confirmStatus: String = "",
     val refNumberedCount: Int = 0,
     val refUnnumberedCount: Int = 0,
     val countedNumbered: String = "",
@@ -439,7 +442,8 @@ fun decodeCageChangeRecords(json: String): List<CageChangeRecord> = runCatching 
             birthDate = item.optString("birthDate", ""),
             deathMouseIds = item.optString("deathMouseIds", ""),
             operation = item.optString("operation", ""),
-            confirm = item.optString("confirm", CAGE_CHANGE_CONFIRM_PENDING)
+            confirm = item.optString("confirm", CAGE_CHANGE_CONFIRM_PENDING),
+            confirmStatus = item.optString("confirmStatus", "")
         )
     }
 }.getOrDefault(emptyList())
@@ -460,6 +464,7 @@ fun encodeCageChangeRecords(records: List<CageChangeRecord>): String =
                 put("deathMouseIds", record.deathMouseIds)
                 put("operation", record.operation)
                 put("confirm", record.confirm)
+                put("confirmStatus", record.confirmStatus)
             })
         }
     }.toString()

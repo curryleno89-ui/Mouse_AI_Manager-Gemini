@@ -12,17 +12,19 @@ data class OverviewKpiSummary(
 )
 
 data class ZoneOverviewSummary(
-    val totalCapacity: Int = 0,
+    val totalCapacity: Int? = 0,
     val usedCages: Int = 0,
     val selectedZoneLabel: String = "全部分区",
     val badgeLabel: String = "全部分区",
     val rackCount: Int = 0,
     val aliveMiceCount: Int = 0,
-    val usageRatio: Float = 0f,
-    val capacityWarning: Boolean = false
+    val usageRatio: Float? = 0f,
+    val capacityWarning: String? = null,
+    val isCapacityComplete: Boolean = true,
+    val isAllZones: Boolean = true
 )
 
-enum class LabAnomalyType { DUPLICATE_TOE_ID, MISSING_CAGE, MISSING_LITTER }
+enum class LabAnomalyType { DUPLICATE_TOE_ID, MISSING_CAGE, MISSING_LITTER, GENOTYPE_CONFLICT, CAGE_CHANGE_ANOMALY }
 
 data class LabAnomalyItem(
     val type: LabAnomalyType,
@@ -43,12 +45,13 @@ data class HomeTodoSummary(
 )
 
 object OverviewSummaryHelper {
+    const val INCOMPLETE_CAPACITY_WARNING = "笼架容量配置不完整，无法准确计算使用率"
     private val pendingGenotypeLabels = setOf("", "待鉴定", "未鉴定", "未知", "待检测")
 
     fun computeOverviewKpiSummary(colony: ColonySnapshot, selectedZone: String): OverviewKpiSummary {
         val mice = miceInZone(colony, selectedZone)
         val cageIds = cagesInZone(colony, selectedZone).map { it.id }.toSet()
-        val alive = mice.filter { it.status == MouseStatus.ALIVE }
+        val alive = mice.filter { it.status == MouseStatus.ALIVE || it.status == MouseStatus.BREEDING }
         return OverviewKpiSummary(
             aliveMice = alive.size,
             breedingCages = colony.cages.count { it.id in cageIds && it.type.contains("繁殖") },
@@ -65,7 +68,7 @@ object OverviewSummaryHelper {
         val zone = colony.zones.firstOrNull {
             it.id == selectedZone || it.name == selectedZone || it.code == selectedZone
         }
-        val racks = if (all) colony.racks else colony.racks.filter {
+        val racks = if (all) colony.racks.filter { rack -> colony.zones.isEmpty() || colony.zones.any { it.name == rack.zone || it.id == rack.zone || it.code == rack.zone } } else colony.racks.filter {
             it.zone == selectedZone || it.zone == zone?.name || it.zone == zone?.code || it.zone == zone?.id
         }
         val rackCodes = racks.map { it.code }.toSet()
@@ -74,16 +77,20 @@ object OverviewSummaryHelper {
         }
         val capacity = racks.sumOf { it.capacity.coerceAtLeast(0) }
         val used = cages.size
+        val complete = racks.isNotEmpty() && racks.all { it.capacity > 0 } && cages.all { cage -> cage.rackCode.isNotBlank() && rackCodes.contains(cage.rackCode) }
         val label = zone?.name ?: selectedZone.takeIf { !all } ?: ALL_ZONES
         return ZoneOverviewSummary(
             totalCapacity = capacity,
             usedCages = used,
             selectedZoneLabel = label,
-            badgeLabel = if (all) "全区域" else zone?.code?.ifBlank { zone.name } ?: label,
+            badgeLabel = if (all) ALL_ZONES else "当前分区",
             rackCount = racks.size,
-            aliveMiceCount = colony.mice.count { it.status == MouseStatus.ALIVE && it.cageId in cages.map(Cage::id).toSet() },
-            usageRatio = if (capacity > 0) (used.toFloat() / capacity).coerceIn(0f, 1f) else 0f,
-            capacityWarning = capacity > 0 && used >= capacity
+            aliveMiceCount = colony.mice.count { (it.status == MouseStatus.ALIVE || it.status == MouseStatus.BREEDING) && it.cageId in cages.map(Cage::id).toSet() },
+            usageRatio = if (complete && capacity > 0) (used.toFloat() / capacity).coerceIn(0f, 1f) else null,
+            totalCapacity = if (complete) capacity else null,
+            capacityWarning = if (complete) null else INCOMPLETE_CAPACITY_WARNING,
+            isCapacityComplete = complete,
+            isAllZones = all
         )
     }
 
