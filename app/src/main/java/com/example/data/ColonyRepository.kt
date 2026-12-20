@@ -1,0 +1,1431 @@
+package com.example.data
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+import java.util.Locale
+import java.util.UUID
+
+class ColonyRepository(
+    private val dao: ColonyDao,
+    private val genotypingDao: GenotypingDao? = null
+) {
+    private val idMutex = Mutex()
+
+    val genotyping: GenotypingRepositorySupport? = genotypingDao?.let {
+        GenotypingRepositorySupport(dao, it)
+    }
+
+    private data class CorePartA(
+        val zones: List<FacilityZone>,
+        val racks: List<FacilityRack>,
+        val cages: List<Cage>,
+        val mice: List<Mouse>,
+        val litters: List<Litter>
+    )
+
+    private data class CorePartB(
+        val tests: List<GenotypeTest>,
+        val samplings: List<TissueSampling>,
+        val logs: List<AuditLog>,
+        val primers: List<PrimerLocus>,
+        val sheets: List<CageChangeSheet>,
+        val settings: SystemSettings
+    )
+
+    private data class GenoPartA(
+        val genes: List<Gene>,
+        val versions: List<GeneAssayVersion>,
+        val batches: List<GenotypingBatch>,
+        val samples: List<GenotypingSample>
+    )
+
+    private data class GenoPartB(
+        val tasks: List<PCRTask>,
+        val gels: List<PCRGelImage>,
+        val mappings: List<PCRLaneMapping>,
+        val interpretations: List<PCRInterpretation>,
+        val confirmations: List<GenotypeConfirmation>
+    )
+
+    private val corePartAFlow: Flow<CorePartA> = combine(
+        dao.observeZones(),
+        dao.observeRacks(),
+        dao.observeCages(),
+        dao.observeMice(),
+        dao.observeLitters()
+    ) { zonesEnt, racksEnt, cagesEnt, miceEnt, littersEnt ->
+        val zones = zonesEnt.map { it.toDomain() }
+        val racks = racksEnt.map { it.toDomain() }
+        val cages = cagesEnt.map { it.toDomain() }
+        val zoneByCage = cages.associate { it.id.uppercase(Locale.ROOT) to it.zone }
+        val resolveZone: (String) -> String = { cageId ->
+            zoneByCage[cageId.uppercase(Locale.ROOT)].orEmpty()
+        }
+        val mice = miceEnt.map { it.toDomain(resolveZone) }
+        val weanedByLitter = mice
+            .filter { it.litterId.isNotBlank() }
+            .groupingBy { normalizeLitterId(it.litterId) }
+            .eachCount()
+        val litters = littersEnt.map { l ->
+            val weaned = weanedByLitter[normalizeLitterId(l.id)] ?: 0
+            l.toDomain(resolveZone, weaned)
+        }
+        CorePartA(zones, racks, cages, mice, litters)
+    }
+
+    private val corePartBFlow: Flow<CorePartB> = combine(
+        dao.observeGenotypeTests(),
+        dao.observeTissueSamplings(),
+        dao.observeAuditLogs(),
+        dao.observePrimerLoci(),
+        combine(dao.observeCageChangeSheets(), dao.observeSettings()) { sheets, settings -> sheets to settings }
+    ) { tests, samplings, logs, primers, (sheets, settings) ->
+        CorePartB(
+            tests = tests.map { it.toDomain() },
+            samplings = samplings.map { it.toDomain() },
+            logs = logs.map { it.toDomain() },
+            primers = primers.map { it.toDomain() },
+            sheets = sheets.map { it.toDomain() },
+            settings = settings?.toDomain() ?: SystemSettings()
+        )
+    }
+
+    private val genotypingPartAFlow: Flow<GenoPartA> = genotypingDao?.let { gd ->
+        combine(
+            gd.observeGenes(),
+            gd.observeGeneVersions(),
+            gd.observeBatches(),
+            gd.observeSamples()
+        ) { genes, versions, batches, samples ->
+            GenoPartA(
+                genes = genes.map { it.toDomain() },
+                versions = versions.map { it.toDomain() },
+                batches = batches.map { it.toDomain() },
+                samples = samples.map { it.toDomain() }
+            )
+        }
+    } ?: flowOf(GenoPartA(emptyList(), emptyList(), emptyList(), emptyList()))
+
+    private val genotypingPartBFlow: Flow<GenoPartB> = genotypingDao?.let { gd ->
+        combine(
+            gd.observePcrTasks(),
+            gd.observeGelImages(),
+            gd.observeLaneMappings(),
+            gd.observeInterpretations(),
+            gd.observeConfirmations()
+        ) { tasks, gels, mappings, interps, confs ->
+            GenoPartB(
+                tasks = tasks.map { it.toDomain() },
+                gels = gels.map { it.toDomain() },
+                mappings = mappings.map { it.toDomain() },
+                interpretations = interps.map { it.toDomain() },
+                confirmations = confs.map { it.toDomain() }
+            )
+        }
+    } ?: flowOf(GenoPartB(emptyList(), emptyList(), emptyList(), emptyList(), emptyList()))
+
+    val colonyFlow: Flow<ColonySnapshot> = combine(
+        corePartAFlow,
+        corePartBFlow,
+        genotypingPartAFlow,
+        genotypingPartBFlow
+    ) { a, b, ga, gb ->
+        ColonySnapshot(
+            zones = a.zones,
+            racks = a.racks,
+            cages = a.cages,
+            mice = a.mice,
+            litters = a.litters,
+            genotypeTests = b.tests,
+            tissueSamplings = b.samplings,
+            auditLogs = b.logs,
+            primerLoci = b.primers,
+            cageChangeSheets = b.sheets,
+            settings = b.settings,
+            genes = ga.genes,
+            geneAssayVersions = ga.versions,
+            genotypingBatches = ga.batches,
+            genotypingSamples = ga.samples,
+            pcrTasks = gb.tasks,
+            pcrGelImages = gb.gels,
+            pcrLaneMappings = gb.mappings,
+            pcrInterpretations = gb.interpretations,
+            genotypeConfirmations = gb.confirmations
+        )
+    }
+
+    val pendingConfirmationFlow: Flow<PendingConfirmation?> =
+        dao.observePendingConfirmation().map { it?.toDomain() }
+
+    data class PupWeanSpec(
+        val toeId: String,
+        val gender: String,
+        val targetCage: String,
+        val genotype: String = "待鉴定",
+        val strain: String = ""
+    )
+
+    // ==================== Seeding & ID Allocation ====================
+
+    suspend fun ensureSeeded() {
+        val hasAny = dao.getZones().isNotEmpty() || dao.getCages().isNotEmpty() || dao.getMice().isNotEmpty()
+        if (!hasAny) {
+            dao.upsertZones(SeedData.defaultZones().map { FacilityZoneEntity.fromDomain(it) })
+            dao.upsertRacks(SeedData.defaultRacks().map { FacilityRackEntity.fromDomain(it) })
+            dao.upsertCages(SeedData.defaultCages().map { CageEntity.fromDomain(it) })
+            dao.upsertMice(SeedData.defaultMice().map { MouseEntity.fromDomain(it) })
+            dao.upsertLitters(SeedData.defaultLitters().map { LitterEntity.fromDomain(it) })
+            dao.upsertPrimerLoci(SeedData.defaultPrimerLoci().map { PrimerLocusEntity.fromDomain(it) })
+            dao.upsertAuditLogs(SeedData.defaultAuditLogs().map { AuditLogEntity.fromDomain(it) })
+            val maxSeedSeq = SeedData.defaultMice().maxOfOrNull { extractInternalMouseSeq(it.id) } ?: 0L
+            dao.upsertSettings(
+                SystemSettingsEntity.fromDomain(SystemSettings(nextMouseSeq = maxSeedSeq + 1L))
+            )
+        } else if (dao.getSettings() == null) {
+            val maxSeq = dao.getMice().maxOfOrNull { extractInternalMouseSeq(it.id) } ?: 0L
+            dao.upsertSettings(SystemSettingsEntity.fromDomain(SystemSettings(nextMouseSeq = maxSeq + 1L)))
+        }
+        genotyping?.seedIfEmpty()
+    }
+
+    suspend fun allocateNextMouseIds(count: Int): List<String> {
+        if (count <= 0) return emptyList()
+        return idMutex.withLock {
+            val currentSettings = dao.getSettings()?.toDomain() ?: SystemSettings()
+            val maxExistingSeq = dao.getMice().maxOfOrNull { extractInternalMouseSeq(it.id) } ?: 0L
+            val startSeq = maxOf(currentSettings.nextMouseSeq, maxExistingSeq + 1L)
+            val year = LocalDate.now().year
+            val ids = (0 until count).map { offset -> formatInternalMouseId(year, startSeq + offset) }
+            dao.upsertSettings(
+                SystemSettingsEntity.fromDomain(
+                    currentSettings.copy(nextMouseSeq = startSeq + count)
+                )
+            )
+            ids
+        }
+    }
+
+    // ==================== Queries ====================
+
+    suspend fun getMiceSnapshot(): List<Mouse> {
+        val zoneByCage = dao.getCages().associate { it.id.uppercase(Locale.ROOT) to it.zone }
+        return dao.getMice().map { m -> m.toDomain { zoneByCage[it.uppercase(Locale.ROOT)].orEmpty() } }
+    }
+
+    suspend fun searchMice(query: String): List<Mouse> {
+        val q = query.trim()
+        val all = getMiceSnapshot()
+        if (q.isEmpty()) return all
+        val normKey = toeKey(q)
+        return all.filter { m ->
+            m.id.equals(q, ignoreCase = true) ||
+                (normKey.isNotEmpty() && toeKey(m.toeId) == normKey) ||
+                m.toeId.contains(q, ignoreCase = true) ||
+                m.cageId.contains(q, ignoreCase = true) ||
+                m.strain.contains(q, ignoreCase = true) ||
+                m.genotype.contains(q, ignoreCase = true) ||
+                m.litterId.contains(q, ignoreCase = true)
+        }
+    }
+
+    suspend fun searchMiceByToeId(toeId: String): List<Mouse> {
+        val key = toeKey(toeId)
+        if (key.isEmpty()) return emptyList()
+        return getMiceSnapshot().filter { toeKey(it.toeId) == key }
+    }
+
+    suspend fun getLitterStartInfo(): LitterStartInfo {
+        val litters = dao.getLitters()
+        val maxNum = litters.mapNotNull { normalizeLitterId(it.id).toIntOrNull() }.maxOrNull() ?: 0
+        val suggestion = if (maxNum > 0) (maxNum + 1).toString() else "1"
+        return LitterStartInfo(
+            nextSuggestion = suggestion,
+            maxExisting = maxNum,
+            activeLittersCount = litters.size
+        )
+    }
+
+    // ==================== Helpers ====================
+
+    private suspend fun resolveZoneForCage(cageId: String): String {
+        val cage = dao.getCageById(cageId)
+        if (cage != null && cage.zone.isNotBlank()) return cage.zone
+        return dao.getSettings()?.defaultZone ?: "104副楼二楼鼠房"
+    }
+
+    private suspend fun ensureCageExists(cageId: String, zoneHint: String = ""): Cage? {
+        val trimmed = cageId.trim()
+        if (trimmed.isEmpty() || trimmed == "待分笼" || trimmed.equals("UNASSIGNED", ignoreCase = true)) return null
+        val existing = dao.getCageById(trimmed)?.toDomain()
+        if (existing != null) return existing
+        val zone = zoneHint.ifBlank { dao.getSettings()?.defaultZone ?: "104副楼二楼鼠房" }
+        val newCage = Cage(
+            id = trimmed,
+            type = CageType.NORMAL,
+            zone = zone,
+            capacity = 5,
+            rackCode = CageLayoutHelper.resolvePhysicalRack(trimmed, zone)
+        )
+        dao.upsertCage(CageEntity.fromDomain(newCage))
+        return newCage
+    }
+
+    private suspend fun recordAudit(
+        eventType: String,
+        targetMice: List<String>,
+        targetCage: String = "",
+        targetLitter: String = "",
+        details: String,
+        operatorPrompt: String = ""
+    ): AuditLog {
+        val log = AuditLog(
+            id = "LOG-${UUID.randomUUID().toString().take(8)}",
+            timestamp = nowIso(),
+            eventType = eventType,
+            targetMice = targetMice,
+            targetCage = targetCage,
+            targetLitter = targetLitter,
+            details = details,
+            operatorPrompt = operatorPrompt,
+            status = "SUCCESS"
+        )
+        dao.upsertAuditLog(AuditLogEntity.fromDomain(log))
+        return log
+    }
+
+    private suspend fun resolveSingleTargetMouse(
+        mouseIdHint: String,
+        toeIdHint: String,
+        preferAlive: Boolean = true
+    ): Mouse? {
+        val all = getMiceSnapshot()
+        if (mouseIdHint.isNotBlank()) {
+            all.firstOrNull { it.id.equals(mouseIdHint.trim(), ignoreCase = true) }?.let { return it }
+        }
+        if (toeIdHint.isNotBlank()) {
+            val matches = all.filter { toeMatches(it.toeId, toeIdHint) }
+            if (matches.size == 1) return matches.first()
+            if (preferAlive) {
+                val alive = matches.filter { isMouseAlive(it.status) }
+                if (alive.size == 1) return alive.first()
+            }
+        }
+        return null
+    }
+
+    // ==================== Mouse CRUD ====================
+
+    suspend fun saveMouse(mouse: Mouse, isNew: Boolean): Mouse {
+        val now = nowIso()
+        val id = if (isNew || !isInternalMouseId(mouse.id)) {
+            if (isInternalMouseId(mouse.id) && dao.getMouseById(mouse.id) == null) {
+                normalizeInternalMouseId(mouse.id)
+            } else {
+                allocateNextMouseIds(1).first()
+            }
+        } else {
+            normalizeInternalMouseId(mouse.id)
+        }
+        val cage = mouse.cageId.trim().ifBlank { "待分笼" }
+        ensureCageExists(cage, mouse.zone)
+        val zone = mouse.zone.ifBlank { resolveZoneForCage(cage) }
+        val saved = mouse.copy(
+            id = id,
+            toeId = normalizeToeId(mouse.toeId),
+            cageId = cage,
+            status = MouseStatus.normalize(mouse.status),
+            litterId = normalizeLitterId(mouse.litterId),
+            birthDate = normalizeDateInput(mouse.birthDate),
+            createdAt = mouse.createdAt.ifBlank { now },
+            updatedAt = now,
+            zone = zone
+        )
+        dao.upsertMouse(MouseEntity.fromDomain(saved))
+        recordAudit(
+            eventType = if (isNew) ActionType.CREATE_MOUSE else ActionType.UPDATE_MOUSE,
+            targetMice = listOf(saved.id),
+            targetCage = saved.cageId,
+            targetLitter = saved.litterId,
+            details = "${if (isNew) "新增" else "更新"}小鼠 ${mouseToeDisplay(saved)} (ID: ${saved.id}, 笼号: ${saved.cageId})"
+        )
+        return saved
+    }
+
+    suspend fun updateMouseFields(
+        mouseId: String,
+        toeId: String? = null,
+        gender: String? = null,
+        strain: String? = null,
+        genotype: String? = null,
+        cageId: String? = null,
+        birthDate: String? = null,
+        litterId: String? = null,
+        status: String? = null,
+        notes: String? = null
+    ) {
+        val existing = dao.getMouseById(mouseId)?.toDomain() ?: return
+        val newCage = cageId?.trim()?.ifBlank { "待分笼" } ?: existing.cageId
+        if (cageId != null) ensureCageExists(newCage)
+        val updated = existing.copy(
+            toeId = toeId?.let { normalizeToeId(it) } ?: existing.toeId,
+            gender = gender ?: existing.gender,
+            strain = strain ?: existing.strain,
+            genotype = genotype ?: existing.genotype,
+            cageId = newCage,
+            birthDate = birthDate?.let { normalizeDateInput(it) } ?: existing.birthDate,
+            litterId = litterId?.let { normalizeLitterId(it) } ?: existing.litterId,
+            status = status?.let { MouseStatus.normalize(it) } ?: existing.status,
+            notes = notes ?: existing.notes,
+            updatedAt = nowIso()
+        )
+        dao.upsertMouse(MouseEntity.fromDomain(updated))
+        recordAudit(
+            eventType = ActionType.UPDATE_MOUSE,
+            targetMice = listOf(updated.id),
+            targetCage = updated.cageId,
+            targetLitter = updated.litterId,
+            details = "更新小鼠档案 ${mouseToeDisplay(updated)} (ID: ${updated.id})"
+        )
+    }
+
+    suspend fun batchUpdateMice(
+        mouseIds: List<String>,
+        targetCage: String? = null,
+        gender: String? = null,
+        genotype: String? = null,
+        litterId: String? = null,
+        status: String? = null
+    ) {
+        if (mouseIds.isEmpty()) return
+        val now = nowIso()
+        val normCage = targetCage?.trim()?.ifBlank { "待分笼" }
+        if (normCage != null) ensureCageExists(normCage)
+        val updated = mouseIds.mapNotNull { id ->
+            val m = dao.getMouseById(id)?.toDomain() ?: return@mapNotNull null
+            MouseEntity.fromDomain(
+                m.copy(
+                    cageId = normCage ?: m.cageId,
+                    gender = gender ?: m.gender,
+                    genotype = genotype ?: m.genotype,
+                    litterId = litterId?.let { normalizeLitterId(it) } ?: m.litterId,
+                    status = status?.let { MouseStatus.normalize(it) } ?: m.status,
+                    updatedAt = now
+                )
+            )
+        }
+        if (updated.isNotEmpty()) {
+            dao.upsertMice(updated)
+            recordAudit(
+                eventType = if (normCage != null) ActionType.TRANSFER_CAGE else ActionType.UPDATE_MOUSE,
+                targetMice = updated.map { it.id },
+                targetCage = normCage.orEmpty(),
+                details = "批量更新 ${updated.size} 只小鼠"
+            )
+        }
+    }
+
+    suspend fun markMiceDead(mouseIds: List<String>, status: String, reason: String) {
+        if (mouseIds.isEmpty()) return
+        val now = nowIso()
+        val normStatus = MouseStatus.normalize(status).ifBlank { MouseStatus.DEAD }
+        val updated = mouseIds.mapNotNull { id ->
+            val m = dao.getMouseById(id)?.toDomain() ?: return@mapNotNull null
+            val newNotes = if (reason.isNotBlank()) listOf(m.notes, reason).filter { it.isNotBlank() }.joinToString(" | ") else m.notes
+            MouseEntity.fromDomain(m.copy(status = normStatus, notes = newNotes, updatedAt = now))
+        }
+        if (updated.isNotEmpty()) {
+            dao.upsertMice(updated)
+            recordAudit(
+                eventType = ActionType.MARK_DEATH,
+                targetMice = updated.map { it.id },
+                details = "标记 ${updated.size} 只小鼠为「$normStatus」${if (reason.isNotBlank()) "（原因：$reason）" else ""}"
+            )
+        }
+    }
+
+    suspend fun restoreMiceAlive(mouseIds: List<String>, targetCage: String? = null) {
+        if (mouseIds.isEmpty()) return
+        val now = nowIso()
+        val normCage = targetCage?.trim().orEmpty()
+        if (normCage.isNotEmpty()) ensureCageExists(normCage)
+        val updated = mouseIds.mapNotNull { id ->
+            val m = dao.getMouseById(id)?.toDomain() ?: return@mapNotNull null
+            MouseEntity.fromDomain(
+                m.copy(
+                    status = MouseStatus.ALIVE,
+                    cageId = if (normCage.isNotEmpty()) normCage else m.cageId,
+                    updatedAt = now
+                )
+            )
+        }
+        if (updated.isNotEmpty()) {
+            dao.upsertMice(updated)
+            recordAudit(
+                eventType = ActionType.UNMARK_DEATH,
+                targetMice = updated.map { it.id },
+                targetCage = normCage,
+                details = "恢复 ${updated.size} 只小鼠为存活状态"
+            )
+        }
+    }
+
+    suspend fun deleteMicePermanently(mouseIds: List<String>) {
+        if (mouseIds.isEmpty()) return
+        dao.deleteMice(mouseIds)
+        recordAudit(
+            eventType = ActionType.DELETE_MOUSE,
+            targetMice = mouseIds,
+            details = "永久删除 ${mouseIds.size} 只小鼠档案"
+        )
+    }
+
+    // ==================== Settings, Zones, Racks, Cages ====================
+
+    suspend fun updateSettings(transform: (SystemSettings) -> SystemSettings) {
+        val current = dao.getSettings()?.toDomain() ?: SystemSettings()
+        dao.upsertSettings(SystemSettingsEntity.fromDomain(transform(current)))
+    }
+
+    suspend fun upsertZone(zone: FacilityZone, previousName: String? = null) {
+        val id = zone.id.ifBlank { "zone_${UUID.randomUUID().toString().take(6)}" }
+        val saved = zone.copy(id = id)
+        dao.upsertZone(FacilityZoneEntity.fromDomain(saved))
+        if (!previousName.isNullOrBlank() && previousName != saved.name) {
+            val renamedRacks = dao.getRacks().filter { it.zone == previousName }.map { it.copy(zone = saved.name) }
+            if (renamedRacks.isNotEmpty()) dao.upsertRacks(renamedRacks)
+            val renamedCages = dao.getCages().filter { it.zone == previousName }.map { it.copy(zone = saved.name) }
+            if (renamedCages.isNotEmpty()) dao.upsertCages(renamedCages)
+        }
+    }
+
+    suspend fun deleteZone(zoneId: String) {
+        dao.deleteZone(zoneId)
+    }
+
+    suspend fun upsertRack(rack: FacilityRack, previousCode: String? = null) {
+        val id = rack.id.ifBlank { "rack_${UUID.randomUUID().toString().take(6)}" }
+        val saved = rack.copy(id = id)
+        dao.upsertRack(FacilityRackEntity.fromDomain(saved))
+        if (!previousCode.isNullOrBlank() && previousCode != saved.code) {
+            val renamedCages = dao.getCages()
+                .filter { it.zone == saved.zone && it.rackCode == previousCode }
+                .map { it.copy(rackCode = saved.code) }
+            if (renamedCages.isNotEmpty()) dao.upsertCages(renamedCages)
+        }
+    }
+
+    suspend fun deleteRack(rackId: String) {
+        dao.deleteRack(rackId)
+    }
+
+    suspend fun upsertCage(cage: Cage) {
+        val zone = cage.zone.ifBlank { dao.getSettings()?.defaultZone ?: "104副楼二楼鼠房" }
+        val rackCode = cage.rackCode.ifBlank { CageLayoutHelper.resolvePhysicalRack(cage.id, zone) }
+        dao.upsertCage(CageEntity.fromDomain(cage.copy(zone = zone, rackCode = rackCode)))
+    }
+
+    suspend fun deleteCage(cageId: String) {
+        dao.deleteCage(cageId)
+        recordAudit(ActionType.DELETE_CAGE, emptyList(), targetCage = cageId, details = "删除笼位 $cageId")
+    }
+
+    suspend fun assignCagesToZone(cageIds: List<String>, targetZone: String) {
+        if (cageIds.isEmpty()) return
+        val updated = cageIds.mapNotNull { id ->
+            val c = dao.getCageById(id) ?: return@mapNotNull null
+            c.copy(zone = targetZone, rackCode = CageLayoutHelper.resolvePhysicalRack(c.id, targetZone))
+        }
+        if (updated.isNotEmpty()) {
+            dao.upsertCages(updated)
+            recordAudit(
+                ActionType.BATCH_TRANSFER_ZONE,
+                emptyList(),
+                details = "批量将 ${updated.size} 个笼位移入分区「$targetZone」"
+            )
+        }
+    }
+
+    suspend fun moveCageToRack(cageId: String, zone: String, newRackCode: String) {
+        val cage = dao.getCageById(cageId) ?: return
+        dao.upsertCage(cage.copy(zone = zone, rackCode = newRackCode))
+    }
+
+    suspend fun swapOrMoveCage(sourceCageId: String, targetCageId: String, zone: String, targetRackCode: String) {
+        val src = dao.getCageById(sourceCageId)?.toDomain() ?: return
+        val dst = dao.getCageById(targetCageId)?.toDomain()
+        val now = nowIso()
+        val allMice = dao.getMice()
+        val srcMice = allMice.filter { it.cageId.equals(sourceCageId, ignoreCase = true) }
+        val dstMice = if (dst != null) allMice.filter { it.cageId.equals(targetCageId, ignoreCase = true) } else emptyList()
+
+        if (dst == null) {
+            dao.upsertCage(CageEntity.fromDomain(src.copy(id = targetCageId, zone = zone, rackCode = targetRackCode)))
+            dao.deleteCage(sourceCageId)
+            dao.upsertMice(srcMice.map { it.copy(cageId = targetCageId, updatedAt = now) })
+        } else {
+            dao.upsertCage(CageEntity.fromDomain(src.copy(id = targetCageId, zone = dst.zone, rackCode = dst.rackCode)))
+            dao.upsertCage(CageEntity.fromDomain(dst.copy(id = sourceCageId, zone = src.zone, rackCode = src.rackCode)))
+            dao.upsertMice(
+                srcMice.map { it.copy(cageId = targetCageId, updatedAt = now) } +
+                    dstMice.map { it.copy(cageId = sourceCageId, updatedAt = now) }
+            )
+        }
+        recordAudit(
+            ActionType.TRANSFER_CAGE,
+            (srcMice + dstMice).map { it.id },
+            targetCage = targetCageId,
+            details = "笼位${if (dst != null) "互换" else "移动"}：$sourceCageId → $targetCageId"
+        )
+    }
+
+    // ==================== Litters & Weaning ====================
+
+    suspend fun upsertLitter(litter: Litter) {
+        val normId = normalizeLitterId(litter.id).ifBlank { getLitterStartInfo().nextSuggestion }
+        ensureCageExists(litter.cageId, litter.zone)
+        val saved = litter.copy(
+            id = normId,
+            birthDate = normalizeDateInput(litter.birthDate)
+        )
+        dao.upsertLitter(LitterEntity.fromDomain(saved))
+        recordAudit(ActionType.ADD_LITTER, emptyList(), targetCage = saved.cageId, targetLitter = saved.id, details = "保存窝记录 L${saved.id} (${saved.birthCount}只)")
+    }
+
+    suspend fun adjustLitterCounts(litterId: String, newRemaining: Int?, deadDelta: Int) {
+        val existing = dao.getLitterById(litterId) ?: return
+        val weanedCount = dao.getMice().count { normalizeLitterId(it.litterId) == normalizeLitterId(litterId) }
+        val newDead = (existing.deadCount + deadDelta).coerceAtLeast(0)
+        val newBirth = if (newRemaining != null) {
+            (newRemaining + weanedCount + newDead).coerceAtLeast(weanedCount + newDead)
+        } else {
+            existing.birthCount
+        }
+        dao.upsertLitter(existing.copy(birthCount = newBirth, deadCount = newDead))
+        recordAudit(ActionType.UPDATE_LITTER, emptyList(), targetCage = existing.cageId, targetLitter = litterId, details = "调整窝 L$litterId 数量（出生 $newBirth，死亡 $newDead）")
+    }
+
+    suspend fun deleteLitter(litterId: String) {
+        dao.deleteLitter(litterId)
+    }
+
+    suspend fun weanLitterDetailed(litter: Litter, pups: List<PupWeanSpec>) {
+        if (pups.isEmpty()) return
+        val ids = allocateNextMouseIds(pups.size)
+        val now = nowIso()
+        val normLitterId = normalizeLitterId(litter.id)
+        val created = pups.mapIndexed { idx, spec ->
+            ensureCageExists(spec.targetCage, litter.zone)
+            MouseEntity(
+                id = ids[idx],
+                toeId = normalizeToeId(spec.toeId),
+                gender = spec.gender,
+                strain = spec.strain,
+                genotype = spec.genotype.ifBlank { "待鉴定" },
+                cageId = spec.targetCage.ifBlank { "待分笼" },
+                origin = MouseOrigin.BORN_HERE,
+                birthDate = litter.birthDate,
+                litterId = normLitterId,
+                status = MouseStatus.ALIVE,
+                notes = "",
+                createdAt = now,
+                updatedAt = now
+            )
+        }
+        dao.upsertMice(created)
+        val currentLitter = dao.getLitterById(litter.id) ?: LitterEntity.fromDomain(litter)
+        val totalWeaned = dao.getMice().count { normalizeLitterId(it.litterId) == normLitterId }
+        val adjustedBirth = maxOf(currentLitter.birthCount, totalWeaned + currentLitter.deadCount)
+        dao.upsertLitter(currentLitter.copy(birthCount = adjustedBirth))
+        recordAudit(
+            ActionType.WEAN_LITTER,
+            created.map { it.id },
+            targetCage = litter.cageId,
+            targetLitter = normLitterId,
+            details = "窝 L$normLitterId 离乳编号 ${created.size} 只幼鼠"
+        )
+    }
+
+    // ==================== Legacy Genotype Tests & Primers ====================
+
+    suspend fun registerGenotypeSampling(
+        mouseIds: List<String>,
+        samplingDate: String,
+        operator: String,
+        notes: String
+    ): Int {
+        val normDate = normalizeDateInput(samplingDate).ifBlank { todayIso() }
+        val tests = mouseIds.mapNotNull { mid ->
+            val m = dao.getMouseById(mid)?.toDomain() ?: return@mapNotNull null
+            GenotypeTestEntity.fromDomain(
+                GenotypeTest(
+                    id = "GT-${UUID.randomUUID().toString().take(8)}",
+                    mouseId = m.id,
+                    phase = "sampling_registered",
+                    samplingDate = normDate,
+                    originalGenotype = m.genotype,
+                    comparisonStatus = "pending",
+                    operator = operator.ifBlank { "实验员" },
+                    notes = notes
+                )
+            )
+        }
+        if (tests.isNotEmpty()) {
+            dao.upsertGenotypeTests(tests)
+            recordAudit(ActionType.TISSUE_SAMPLING, tests.map { it.mouseId }, details = "登记 ${tests.size} 只小鼠基因鉴定取样")
+        }
+        return tests.size
+    }
+
+    suspend fun updateGenotypeTestResult(testId: String, genotype: String, recommendation: String) {
+        val existing = dao.getGenotypeTests().firstOrNull { it.id == testId }?.toDomain() ?: return
+        val mouse = dao.getMouseById(existing.mouseId)?.toDomain()
+        val orig = existing.originalGenotype.ifBlank { mouse?.genotype.orEmpty() }
+        val hasOrigFormal = orig.isNotBlank() && orig != "待鉴定" && orig != "待测" && orig != "未知"
+        val status = when {
+            !hasOrigFormal -> "matched"
+            orig.equals(genotype, ignoreCase = true) -> "matched"
+            else -> "conflict"
+        }
+        dao.upsertGenotypeTest(
+            GenotypeTestEntity.fromDomain(
+                existing.copy(
+                    combinedGenotype = genotype,
+                    phase = "result_entered",
+                    testDate = todayIso(),
+                    recommendation = recommendation,
+                    comparisonStatus = status
+                )
+            )
+        )
+        if (mouse != null && status == "matched") {
+            dao.upsertMouse(MouseEntity.fromDomain(mouse.copy(genotype = genotype, updatedAt = nowIso())))
+        }
+    }
+
+    suspend fun resolveGenotypeConflictAcceptNew(test: GenotypeTest) {
+        val mouse = dao.getMouseById(test.mouseId)?.toDomain() ?: return
+        dao.upsertMouse(MouseEntity.fromDomain(mouse.copy(genotype = test.combinedGenotype, updatedAt = nowIso())))
+        dao.upsertGenotypeTest(GenotypeTestEntity.fromDomain(test.copy(comparisonStatus = "resolved")))
+        recordAudit(ActionType.GENOTYPE_ENTRY, listOf(mouse.id), details = "接受新基因型结果：${test.combinedGenotype}")
+    }
+
+    suspend fun applyGenotypeSheetImport(
+        parsed: GenotypeSheetParseResult,
+        geneMapping: Map<String, String>,
+        markCullAsDead: Boolean
+    ): GenotypeSheetApplyResult {
+        val allMice = getMiceSnapshot()
+        val byToeKey = allMice.filter { it.toeId.isNotBlank() }.groupBy { toeKey(it.toeId) }
+        val unmatched = mutableListOf<String>()
+        val ambiguous = mutableListOf<String>()
+        val toUpdate = mutableListOf<MouseEntity>()
+        var updatedCount = 0
+        var cullCount = 0
+        val now = nowIso()
+
+        for (entry in parsed.mice) {
+            val matches = byToeKey[toeKey(entry.toeId)].orEmpty()
+            when {
+                matches.isEmpty() -> unmatched += entry.toeId
+                matches.size > 1 -> ambiguous += entry.toeId
+                else -> {
+                    val m = matches.first()
+                    val mappedUpdates = linkedMapOf<String, String>()
+                    parsed.genes.forEach { block ->
+                        val call = block.entries[entry.toeId] ?: return@forEach
+                        val targetName = geneMapping[block.rawGene]?.ifBlank { block.rawGene } ?: block.rawGene
+                        mappedUpdates[targetName] = call
+                    }
+                    val merged = GenotypeStringMerger.mergeGenotype(m.genotype, mappedUpdates)
+                    val newStatus = if (markCullAsDead && entry.isCull) {
+                        cullCount++
+                        MouseStatus.TO_SACRIFICE
+                    } else m.status
+                    toUpdate += MouseEntity.fromDomain(m.copy(genotype = merged, status = newStatus, updatedAt = now))
+                    updatedCount++
+                }
+            }
+        }
+        if (toUpdate.isNotEmpty()) {
+            dao.upsertMice(toUpdate)
+            recordAudit(ActionType.BATCH_GENOTYPE, toUpdate.map { it.id }, details = "导入鉴定结果表：更新 $updatedCount 只，标记淘汰 $cullCount 只")
+        }
+        return GenotypeSheetApplyResult(updatedCount, cullCount, unmatched, ambiguous)
+    }
+
+    suspend fun upsertPrimerLocus(locus: PrimerLocus) {
+        val id = locus.id.ifBlank { "locus_${UUID.randomUUID().toString().take(6)}" }
+        dao.upsertPrimerLocus(PrimerLocusEntity.fromDomain(locus.copy(id = id)))
+    }
+
+    suspend fun deletePrimerLocus(id: String) {
+        dao.deletePrimerLocus(id)
+    }
+
+    // ==================== Cage Change Sheets ====================
+
+    suspend fun createCageChangeSheet(
+        room: String,
+        rackCode: String,
+        dateStart: String,
+        dateEnd: String,
+        operator: String,
+        reviewer: String,
+        litterStart: String,
+        prefillOperations: Boolean
+    ): CageChangeSheet {
+        val cages = dao.getCages().map { it.toDomain() }
+            .filter { (room == "ALL" || it.zone == room) && (rackCode == "ALL" || it.rackCode == rackCode || CageLayoutHelper.resolvePhysicalRack(it.id, it.zone) == rackCode) }
+            .sortedWith { a, b -> naturalCompare(a.id, b.id) }
+        val mice = getMiceSnapshot().filter { isMouseAlive(it.status) }
+        val litters = dao.getLitters().map { it.toDomain() }
+        val records = cages.map { cage ->
+            val cageMice = mice.filter { it.cageId.equals(cage.id, ignoreCase = true) }
+            val cageLitters = litters.filter { it.cageId.equals(cage.id, ignoreCase = true) && it.count > 0 }
+            val weaningDue = cageLitters.any { (ageInDays(it.birthDate) ?: 0) >= 21 }
+            CageChangeRecord(
+                cageId = cage.id,
+                rackCode = cage.rackCode.ifBlank { CageLayoutHelper.resolvePhysicalRack(cage.id, cage.zone) },
+                existingSummary = "${cageMice.size}只成鼠" + if (cageLitters.isNotEmpty()) " · ${cageLitters.sumOf { it.count }}只幼鼠" else "",
+                operation = if (prefillOperations) "常规换笼" else "无需换笼",
+                hasWeaningDue = weaningDue,
+                weaningHint = if (weaningDue) "有满21天待离乳幼鼠" else "",
+                refNumberedCount = cageMice.size,
+                refUnnumberedCount = cageLitters.sumOf { it.count }
+            )
+        }
+        val now = nowIso()
+        val sheet = CageChangeSheet(
+            id = "CCS-${UUID.randomUUID().toString().take(8)}",
+            rackCode = rackCode,
+            room = room,
+            dateStart = dateStart.ifBlank { todayIso() },
+            dateEnd = dateEnd.ifBlank { todayIso() },
+            litterStart = litterStart,
+            operator = operator.ifBlank { "实验员" },
+            reviewer = reviewer,
+            records = records,
+            status = "draft",
+            createdAt = now,
+            updatedAt = now
+        )
+        dao.upsertCageChangeSheet(CageChangeSheetEntity.fromDomain(sheet))
+        return sheet
+    }
+
+    suspend fun saveCageChangeSheetDraft(sheet: CageChangeSheet): CageChangeSheet {
+        val updated = sheet.copy(updatedAt = nowIso())
+        dao.upsertCageChangeSheet(CageChangeSheetEntity.fromDomain(updated))
+        return updated
+    }
+
+    suspend fun confirmCageChangeSheet(sheet: CageChangeSheet): Pair<CageChangeSheet, String> {
+        val confirmed = sheet.copy(status = "confirmed", updatedAt = nowIso())
+        dao.upsertCageChangeSheet(CageChangeSheetEntity.fromDomain(confirmed))
+        val msg = "已归档换笼周单（${confirmed.records.size} 笼）"
+        recordAudit(ActionType.UPDATE_LITTER, emptyList(), details = msg)
+        return confirmed to msg
+    }
+
+    suspend fun deleteCageChangeSheet(id: String) {
+        dao.deleteCageChangeSheet(id)
+    }
+
+    // ==================== AI Pending Confirmations ====================
+
+    suspend fun savePendingConfirmation(pending: PendingConfirmation) {
+        dao.upsertPendingConfirmation(PendingConfirmationEntity.fromDomain(pending))
+    }
+
+    suspend fun updatePendingConfirmation(pending: PendingConfirmation) {
+        dao.upsertPendingConfirmation(PendingConfirmationEntity.fromDomain(pending))
+    }
+
+    suspend fun rejectPendingConfirmation(id: String) {
+        dao.updatePendingStatus(id, "rejected")
+    }
+
+    suspend fun executeConfirmation(conf: PendingConfirmation): ExecutionResult {
+        if (conf.hasClarificationNeeded || conf.actions.any { it.needsClarification }) {
+            return ExecutionResult(
+                summary = "存在待澄清的重号或歧义指令，未执行写入操作",
+                logs = emptyList()
+            )
+        }
+        val logs = mutableListOf<AuditLog>()
+        var applied = 0
+        for (action in conf.actions) {
+            val p = action.payloadObj()
+            when (action.type) {
+                ActionType.CREATE_MOUSE -> {
+                    val cage = p.optString("cageId", "待分笼").ifBlank { "待分笼" }
+                    val toe = p.optString("toeId", p.optString("id"))
+                    val saved = saveMouse(
+                        Mouse(
+                            id = "",
+                            toeId = toe,
+                            gender = p.optString("gender", MouseGender.UNKNOWN),
+                            strain = p.optString("strain"),
+                            genotype = p.optString("genotype", "待鉴定"),
+                            cageId = cage,
+                            birthDate = normalizeDateInput(p.optString("birthDate")),
+                            litterId = normalizeLitterId(p.optString("litterId")),
+                            status = MouseStatus.normalize(p.optString("status", MouseStatus.ALIVE)),
+                            notes = p.optString("notes")
+                        ),
+                        isNew = true
+                    )
+                    logs += recordAudit(action.type, listOf(saved.id), saved.cageId, saved.litterId, action.summary.ifBlank { "AI 新增小鼠 ${mouseToeDisplay(saved)}" }, conf.originalPrompt)
+                    applied++
+                }
+                ActionType.BATCH_CAGE_ENTRY -> {
+                    val cage = p.optString("cageId", "待分笼").ifBlank { "待分笼" }
+                    val ids = mutableListOf<String>()
+                    val miceArr = p.optJSONArray("mice")
+                    val toeIdsArr = p.optJSONArray("toeIds") ?: p.optJSONArray("mouseIds")
+                    val defaultGender = p.optString("gender", MouseGender.UNKNOWN).ifBlank { MouseGender.UNKNOWN }
+                    val defaultStrain = p.optString("strain")
+                    val defaultGeno = p.optString("genotype", "待鉴定").ifBlank { "待鉴定" }
+                    val defaultBirth = normalizeDateInput(p.optString("birthDate"))
+                    val defaultLitter = normalizeLitterId(p.optString("litterId"))
+                    val defaultNotes = p.optString("notes")
+                    when {
+                        miceArr != null && miceArr.length() > 0 -> {
+                            for (i in 0 until miceArr.length()) {
+                                val obj = miceArr.optJSONObject(i) ?: continue
+                                val m = saveMouse(
+                                    Mouse(
+                                        id = "",
+                                        toeId = obj.optString("toeId", obj.optString("id")),
+                                        gender = obj.optString("gender", defaultGender),
+                                        strain = obj.optString("strain", defaultStrain),
+                                        genotype = obj.optString("genotype", defaultGeno),
+                                        cageId = cage,
+                                        birthDate = normalizeDateInput(obj.optString("birthDate", defaultBirth)),
+                                        litterId = normalizeLitterId(obj.optString("litterId", defaultLitter)),
+                                        notes = obj.optString("notes", defaultNotes)
+                                    ),
+                                    isNew = true
+                                )
+                                ids += m.id
+                            }
+                        }
+                        toeIdsArr != null && toeIdsArr.length() > 0 -> {
+                            for (i in 0 until toeIdsArr.length()) {
+                                val toe = toeIdsArr.optString(i).trim()
+                                val m = saveMouse(
+                                    Mouse(
+                                        id = "",
+                                        toeId = toe,
+                                        gender = defaultGender,
+                                        strain = defaultStrain,
+                                        genotype = defaultGeno,
+                                        cageId = cage,
+                                        birthDate = defaultBirth,
+                                        litterId = defaultLitter,
+                                        notes = defaultNotes
+                                    ),
+                                    isNew = true
+                                )
+                                ids += m.id
+                            }
+                        }
+                        else -> {
+                            val count = p.optInt("count", 1).coerceAtLeast(1)
+                            repeat(count) {
+                                val m = saveMouse(
+                                    Mouse(
+                                        id = "",
+                                        toeId = "",
+                                        gender = defaultGender,
+                                        strain = defaultStrain,
+                                        genotype = defaultGeno,
+                                        cageId = cage,
+                                        birthDate = defaultBirth,
+                                        litterId = defaultLitter,
+                                        notes = defaultNotes
+                                    ),
+                                    isNew = true
+                                )
+                                ids += m.id
+                            }
+                        }
+                    }
+                    if (ids.isNotEmpty()) {
+                        logs += recordAudit(action.type, ids, cage, details = action.summary.ifBlank { "批量录入 ${ids.size} 只小鼠至 $cage" }, operatorPrompt = conf.originalPrompt)
+                        applied++
+                    }
+                }
+                ActionType.UPDATE_MOUSE, ActionType.UPDATE_MOUSE_NOTES -> {
+                    val target = resolveSingleTargetMouse(p.optString("mouseId"), p.optString("toeId", p.optString("id")))
+                    if (target != null) {
+                        updateMouseFields(
+                            mouseId = target.id,
+                            toeId = if (p.has("newToeId")) p.optString("newToeId") else null,
+                            gender = if (p.has("gender")) p.optString("gender") else null,
+                            strain = if (p.has("strain")) p.optString("strain") else null,
+                            genotype = if (p.has("genotype")) p.optString("genotype") else null,
+                            cageId = if (p.has("cageId")) p.optString("cageId") else null,
+                            birthDate = if (p.has("birthDate")) p.optString("birthDate") else null,
+                            litterId = if (p.has("litterId")) p.optString("litterId") else null,
+                            status = if (p.has("status")) p.optString("status") else null,
+                            notes = if (p.has("notes")) p.optString("notes") else null
+                        )
+                        logs += recordAudit(action.type, listOf(target.id), target.cageId, details = action.summary.ifBlank { "更新小鼠 ${mouseToeDisplay(target)}" }, operatorPrompt = conf.originalPrompt)
+                        applied++
+                    }
+                }
+                ActionType.DELETE_MOUSE -> {
+                    val target = resolveSingleTargetMouse(p.optString("mouseId"), p.optString("toeId", p.optString("id")), preferAlive = false)
+                    if (target != null) {
+                        deleteMicePermanently(listOf(target.id))
+                        logs += recordAudit(action.type, listOf(target.id), target.cageId, details = action.summary.ifBlank { "删除小鼠 ${mouseToeDisplay(target)}" }, operatorPrompt = conf.originalPrompt)
+                        applied++
+                    }
+                }
+                ActionType.TRANSFER_CAGE -> {
+                    val targetCage = p.optString("targetCage", p.optString("cageId"))
+                    val ids = mutableListOf<String>()
+                    val explicitIds = p.optJSONArray("mouseIds")
+                    if (explicitIds != null && explicitIds.length() > 0) {
+                        for (i in 0 until explicitIds.length()) {
+                            val tok = explicitIds.optString(i)
+                            resolveSingleTargetMouse(tok, tok)?.let { ids += it.id }
+                        }
+                    } else {
+                        resolveSingleTargetMouse(p.optString("mouseId"), p.optString("toeId"))?.let { ids += it.id }
+                    }
+                    if (ids.isNotEmpty() && targetCage.isNotBlank()) {
+                        batchUpdateMice(ids, targetCage = targetCage)
+                        logs += recordAudit(action.type, ids, targetCage, details = action.summary.ifBlank { "转移 ${ids.size} 只小鼠至 $targetCage" }, operatorPrompt = conf.originalPrompt)
+                        applied++
+                    }
+                }
+                ActionType.MARK_DEATH -> {
+                    val status = p.optString("status", MouseStatus.DEAD)
+                    val reason = p.optString("reason")
+                    val ids = mutableListOf<String>()
+                    val explicit = p.optJSONArray("mouseIds")
+                    if (explicit != null && explicit.length() > 0) {
+                        for (i in 0 until explicit.length()) {
+                            val tok = explicit.optString(i)
+                            resolveSingleTargetMouse(tok, tok)?.let { ids += it.id }
+                        }
+                    } else {
+                        resolveSingleTargetMouse(p.optString("mouseId"), p.optString("toeId"))?.let { ids += it.id }
+                    }
+                    if (ids.isNotEmpty()) {
+                        markMiceDead(ids, status, reason)
+                        logs += recordAudit(action.type, ids, details = action.summary.ifBlank { "标记 ${ids.size} 只小鼠为 $status" }, operatorPrompt = conf.originalPrompt)
+                        applied++
+                    }
+                }
+                ActionType.UNMARK_DEATH -> {
+                    val target = resolveSingleTargetMouse(p.optString("mouseId"), p.optString("toeId"), preferAlive = false)
+                    if (target != null) {
+                        restoreMiceAlive(listOf(target.id), p.optString("targetCage"))
+                        applied++
+                    }
+                }
+                ActionType.ADD_LITTER -> {
+                    val lit = Litter(
+                        id = normalizeLitterId(p.optString("litterId", p.optString("id"))),
+                        cageId = p.optString("cageId"),
+                        birthCount = p.optInt("birthCount", p.optInt("count", 1)),
+                        birthDate = normalizeDateInput(p.optString("birthDate", todayIso())),
+                        sireId = p.optString("sireId"),
+                        damId = p.optString("damId"),
+                        notes = p.optString("notes")
+                    )
+                    upsertLitter(lit)
+                    applied++
+                }
+                ActionType.UPDATE_LITTER -> {
+                    val lid = normalizeLitterId(p.optString("litterId", p.optString("id")))
+                    val newRem = if (p.has("remaining")) p.optInt("remaining") else null
+                    adjustLitterCounts(lid, newRem, p.optInt("deadDelta", 0))
+                    applied++
+                }
+                ActionType.GENOTYPE_ENTRY -> {
+                    val target = resolveSingleTargetMouse(p.optString("mouseId"), p.optString("toeId"))
+                    if (target != null) {
+                        updateMouseFields(mouseId = target.id, genotype = p.optString("genotype"))
+                        applied++
+                    }
+                }
+                ActionType.TISSUE_SAMPLING -> {
+                    val arr = p.optJSONArray("mouseIds") ?: JSONArray()
+                    val ids = (0 until arr.length()).mapNotNull { i ->
+                        val tok = arr.optString(i)
+                        resolveSingleTargetMouse(tok, tok)?.id
+                    }
+                    if (ids.isNotEmpty()) {
+                        registerGenotypeSampling(ids, p.optString("samplingDate", todayIso()), p.optString("operator", "实验员"), p.optString("notes"))
+                        applied++
+                    }
+                }
+                ActionType.DELETE_CAGE -> {
+                    val cageId = p.optString("cageId")
+                    if (cageId.isNotBlank()) {
+                        deleteCage(cageId)
+                        applied++
+                    }
+                }
+                ActionType.BATCH_TRANSFER_ZONE -> {
+                    val zone = p.optString("targetZone", p.optString("zone"))
+                    val arr = p.optJSONArray("cageIds") ?: JSONArray()
+                    val cIds = (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+                    if (zone.isNotBlank() && cIds.isNotEmpty()) {
+                        assignCagesToZone(cIds, zone)
+                        applied++
+                    }
+                }
+                else -> {
+                    logs += recordAudit(action.type, emptyList(), details = action.summary.ifBlank { "执行操作 ${action.type}" }, operatorPrompt = conf.originalPrompt)
+                    applied++
+                }
+            }
+        }
+        dao.updatePendingStatus(conf.id, "executed")
+        return ExecutionResult(summary = "已执行 $applied 项操作并写入数据库", logs = logs)
+    }
+
+    // ==================== Import / Export / Legacy Migration ====================
+
+    suspend fun batchImportMice(
+        rows: List<ImportRowLike>,
+        autoPrefixWithCage: Boolean = false,
+        overwrite: Boolean = false
+    ): BatchImportSummary {
+        var imported = 0
+        var updated = 0
+        var skipped = 0
+        val now = nowIso()
+
+        for (row in rows) {
+            val normId = normalizeInternalMouseId(row.mouseId)
+            val existing = if (normId.isNotEmpty() && isInternalMouseId(normId)) {
+                dao.getMouseById(normId)?.toDomain()
+            } else null
+
+            if (existing != null) {
+                if (overwrite) {
+                    saveMouse(
+                        existing.copy(
+                            toeId = row.toeId.ifBlank { existing.toeId },
+                            gender = row.gender.ifBlank { existing.gender },
+                            strain = row.strain.ifBlank { existing.strain },
+                            genotype = row.genotype.ifBlank { existing.genotype },
+                            cageId = row.cageId.ifBlank { existing.cageId },
+                            origin = row.origin.ifBlank { existing.origin },
+                            birthDate = row.birthDate.ifBlank { existing.birthDate },
+                            litterId = row.litterId.ifBlank { existing.litterId },
+                            status = row.status.ifBlank { existing.status },
+                            notes = row.notes.ifBlank { existing.notes },
+                            updatedAt = now
+                        ),
+                        isNew = false
+                    )
+                    updated++
+                } else {
+                    skipped++
+                }
+                continue
+            }
+
+            val effToe = if (autoPrefixWithCage && row.toeId.isNotBlank() && row.cageId.isNotBlank() && row.cageId != "待分笼") {
+                "${row.cageId}-${row.toeId}"
+            } else row.toeId
+
+            val newId = if (normId.isNotEmpty() && isInternalMouseId(normId)) normId else allocateNextMouseIds(1).first()
+            ensureCageExists(row.cageId)
+            dao.upsertMouse(
+                MouseEntity(
+                    id = newId,
+                    toeId = normalizeToeId(effToe),
+                    gender = row.gender.ifBlank { MouseGender.UNKNOWN },
+                    strain = row.strain,
+                    genotype = row.genotype.ifBlank { "待鉴定" },
+                    cageId = row.cageId.ifBlank { "待分笼" },
+                    origin = row.origin.ifBlank { MouseOrigin.BORN_HERE },
+                    birthDate = normalizeDateInput(row.birthDate),
+                    litterId = normalizeLitterId(row.litterId),
+                    status = MouseStatus.normalize(row.status),
+                    notes = row.notes,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+            imported++
+        }
+        return BatchImportSummary(imported, updated, skipped)
+    }
+
+    suspend fun exportFullBackupJson(): String {
+        val root = JSONObject()
+        root.put("schemaVersion", 5)
+        root.put("exportedAt", nowIso())
+
+        val zonesArr = JSONArray()
+        dao.getZones().forEach { z ->
+            zonesArr.put(JSONObject().put("id", z.id).put("name", z.name).put("code", z.code).put("description", z.description).put("color", z.color).put("isDefault", z.isDefault))
+        }
+        root.put("zones", zonesArr)
+
+        val racksArr = JSONArray()
+        dao.getRacks().forEach { r ->
+            racksArr.put(JSONObject().put("id", r.id).put("code", r.code).put("name", r.name).put("zone", r.zone).put("type", r.type).put("capacity", r.capacity).put("description", r.description).put("sortOrder", r.sortOrder))
+        }
+        root.put("racks", racksArr)
+
+        val cagesArr = JSONArray()
+        dao.getCages().forEach { c ->
+            cagesArr.put(JSONObject().put("id", c.id).put("type", c.type).put("zone", c.zone).put("capacity", c.capacity).put("notes", c.notes).put("rackCode", c.rackCode))
+        }
+        root.put("cages", cagesArr)
+
+        val miceArr = JSONArray()
+        dao.getMice().forEach { m ->
+            miceArr.put(
+                JSONObject()
+                    .put("id", m.id).put("toeId", m.toeId).put("gender", m.gender).put("strain", m.strain)
+                    .put("genotype", m.genotype).put("cageId", m.cageId).put("origin", m.origin)
+                    .put("birthDate", m.birthDate).put("litterId", m.litterId).put("status", m.status)
+                    .put("notes", m.notes).put("createdAt", m.createdAt).put("updatedAt", m.updatedAt)
+            )
+        }
+        root.put("mice", miceArr)
+
+        val littersArr = JSONArray()
+        dao.getLitters().forEach { l ->
+            littersArr.put(
+                JSONObject()
+                    .put("id", l.id).put("cageId", l.cageId).put("birthCount", l.birthCount)
+                    .put("birthDate", l.birthDate).put("sireId", l.sireId).put("damId", l.damId)
+                    .put("deadCount", l.deadCount).put("notes", l.notes)
+            )
+        }
+        root.put("litters", littersArr)
+
+        val testsArr = JSONArray()
+        dao.getGenotypeTests().forEach { t ->
+            testsArr.put(
+                JSONObject()
+                    .put("id", t.id).put("mouseId", t.mouseId).put("locus1", t.locus1).put("locus2", t.locus2)
+                    .put("combinedGenotype", t.combinedGenotype).put("phase", t.phase).put("samplingDate", t.samplingDate)
+                    .put("testDate", t.testDate).put("recommendation", t.recommendation).put("originalGenotype", t.originalGenotype)
+                    .put("comparisonStatus", t.comparisonStatus).put("operator", t.operator).put("notes", t.notes)
+            )
+        }
+        root.put("genotypeTests", testsArr)
+
+        return root.toString(2)
+    }
+
+    suspend fun restoreFullBackupJson(json: String): String {
+        val root = JSONObject(json)
+        val miceArr = root.optJSONArray("mice") ?: JSONArray()
+        val cagesArr = root.optJSONArray("cages") ?: JSONArray()
+        val zonesArr = root.optJSONArray("zones") ?: JSONArray()
+        val racksArr = root.optJSONArray("racks") ?: JSONArray()
+        val littersArr = root.optJSONArray("litters") ?: JSONArray()
+
+        if (zonesArr.length() > 0) {
+            dao.upsertZones((0 until zonesArr.length()).mapNotNull { i ->
+                val o = zonesArr.optJSONObject(i) ?: return@mapNotNull null
+                FacilityZoneEntity(o.optString("id"), o.optString("name"), o.optString("code"), o.optString("description"), o.optString("color", "#4F46E5"), o.optBoolean("isDefault", false))
+            })
+        }
+        if (racksArr.length() > 0) {
+            dao.upsertRacks((0 until racksArr.length()).mapNotNull { i ->
+                val o = racksArr.optJSONObject(i) ?: return@mapNotNull null
+                FacilityRackEntity(o.optString("id"), o.optString("code"), o.optString("name"), o.optString("zone"), o.optString("type", "标准笼架"), o.optInt("capacity", 40), o.optString("description"), o.optInt("sortOrder", i))
+            })
+        }
+        if (cagesArr.length() > 0) {
+            dao.upsertCages((0 until cagesArr.length()).mapNotNull { i ->
+                val o = cagesArr.optJSONObject(i) ?: return@mapNotNull null
+                CageEntity(o.optString("id"), o.optString("type", CageType.NORMAL), o.optString("zone", "104副楼二楼鼠房"), o.optInt("capacity", 5), o.optString("notes"), o.optString("rackCode"))
+            })
+        }
+        val miceEnts = (0 until miceArr.length()).mapNotNull { i ->
+            val o = miceArr.optJSONObject(i) ?: return@mapNotNull null
+            val rawId = o.optString("id")
+            if (rawId.isBlank()) return@mapNotNull null
+            MouseEntity(
+                id = rawId, toeId = o.optString("toeId"), gender = o.optString("gender", MouseGender.UNKNOWN),
+                strain = o.optString("strain"), genotype = o.optString("genotype", "待鉴定"),
+                cageId = o.optString("cageId", "待分笼"), origin = o.optString("origin", MouseOrigin.BORN_HERE),
+                birthDate = o.optString("birthDate"), litterId = o.optString("litterId"),
+                status = MouseStatus.normalize(o.optString("status", MouseStatus.ALIVE)),
+                notes = o.optString("notes"), createdAt = o.optString("createdAt"), updatedAt = o.optString("updatedAt")
+            )
+        }
+        if (miceEnts.isNotEmpty()) dao.upsertMice(miceEnts)
+        if (littersArr.length() > 0) {
+            dao.upsertLitters((0 until littersArr.length()).mapNotNull { i ->
+                val o = littersArr.optJSONObject(i) ?: return@mapNotNull null
+                LitterEntity(o.optString("id"), o.optString("cageId"), o.optInt("birthCount", 0), o.optString("birthDate"), o.optString("sireId"), o.optString("damId"), o.optInt("deadCount", 0), o.optString("notes"))
+            })
+        }
+        val maxSeq = miceEnts.maxOfOrNull { extractInternalMouseSeq(it.id) } ?: 0L
+        updateSettings { it.copy(nextMouseSeq = maxOf(it.nextMouseSeq, maxSeq + 1L)) }
+        return "已恢复备份：${miceEnts.size} 只小鼠，${cagesArr.length()} 个笼位"
+    }
+
+    suspend fun migrateLegacyJsonBackup(legacyJson: String, applyToDatabase: Boolean): LegacyMigrationReport {
+        val root = JSONObject(legacyJson)
+        val miceArr = root.optJSONArray("mice") ?: JSONArray()
+        val testsArr = root.optJSONArray("genotypeTests") ?: JSONArray()
+        val year = LocalDate.now().year
+        var nextSeq = maxOf(
+            dao.getSettings()?.nextMouseSeq ?: 1L,
+            (dao.getMice().maxOfOrNull { extractInternalMouseSeq(it.id) } ?: 0L) + 1L
+        )
+        var preserved = 0
+        var assigned = 0
+        val now = nowIso()
+
+        val migratedMice = mutableListOf<MouseEntity>()
+        val candidatesByOldId = mutableMapOf<String, MutableList<String>>()
+        val dupToeGroups = linkedMapOf<String, MutableList<String>>()
+
+        for (i in 0 until miceArr.length()) {
+            val o = miceArr.optJSONObject(i) ?: continue
+            val rawId = o.optString("id").trim()
+            val rawToe = o.optString("toeId").trim()
+            val isInternal = isInternalMouseId(rawId)
+            val newId = if (isInternal) {
+                preserved++
+                val seq = extractInternalMouseSeq(rawId)
+                if (seq >= nextSeq) nextSeq = seq + 1L
+                normalizeInternalMouseId(rawId)
+            } else {
+                assigned++
+                formatInternalMouseId(year, nextSeq++)
+            }
+            val effectiveToe = rawToe.ifBlank { if (!isInternal) rawId else "" }
+            if (rawId.isNotEmpty()) {
+                candidatesByOldId.getOrPut(rawId) { mutableListOf() }.add(newId)
+            }
+            val tKey = toeKey(effectiveToe)
+            if (tKey.isNotEmpty()) {
+                dupToeGroups.getOrPut(tKey) { mutableListOf() }.add(newId)
+            }
+            migratedMice += MouseEntity(
+                id = newId,
+                toeId = effectiveToe,
+                gender = o.optString("gender", MouseGender.UNKNOWN),
+                strain = o.optString("strain"),
+                genotype = o.optString("genotype", "待鉴定"),
+                cageId = o.optString("cageId", "待分笼"),
+                origin = o.optString("origin", MouseOrigin.INHERITED),
+                birthDate = normalizeDateInput(o.optString("birthDate")),
+                litterId = normalizeLitterId(o.optString("litterId")),
+                status = MouseStatus.normalize(o.optString("status", MouseStatus.ALIVE)),
+                notes = o.optString("notes"),
+                createdAt = o.optString("createdAt", now),
+                updatedAt = now
+            )
+        }
+
+        val onlyDupGroups = dupToeGroups.filterValues { it.size > 1 }
+        val anomalies = mutableListOf<LegacyMigrationAnomaly>()
+        val migratedTests = mutableListOf<GenotypeTestEntity>()
+
+        for (i in 0 until testsArr.length()) {
+            val o = testsArr.optJSONObject(i) ?: continue
+            val testId = o.optString("id", "GT-MIG-$i")
+            val refMouse = o.optString("mouseId").trim()
+            val cands = candidatesByOldId[refMouse].orEmpty()
+            val resolvedMouseId = when {
+                cands.size == 1 -> cands.first()
+                cands.size > 1 -> {
+                    anomalies += LegacyMigrationAnomaly(
+                        category = "ambiguous_reference",
+                        recordId = testId,
+                        reference = refMouse,
+                        candidateMouseIds = cands,
+                        message = "历史基因鉴定记录「$testId」引用的编号「$refMouse」对应多只小鼠，需人工确认关联"
+                    )
+                    refMouse
+                }
+                else -> refMouse
+            }
+            migratedTests += GenotypeTestEntity(
+                id = testId,
+                mouseId = resolvedMouseId,
+                locus1 = o.optString("locus1"),
+                locus2 = o.optString("locus2"),
+                combinedGenotype = o.optString("combinedGenotype"),
+                phase = o.optString("phase", "result_entered"),
+                samplingDate = o.optString("samplingDate"),
+                testDate = o.optString("testDate"),
+                recommendation = o.optString("recommendation", "keep"),
+                originalGenotype = o.optString("originalGenotype"),
+                comparisonStatus = o.optString("comparisonStatus", "pending"),
+                operator = o.optString("operator", "实验员"),
+                notes = o.optString("notes")
+            )
+        }
+
+        if (applyToDatabase) {
+            dao.clearMice()
+            dao.clearGenotypeTests()
+            if (migratedMice.isNotEmpty()) {
+                migratedMice.map { it.cageId }.distinct().forEach { ensureCageExists(it) }
+                dao.upsertMice(migratedMice)
+            }
+            if (migratedTests.isNotEmpty()) {
+                dao.upsertGenotypeTests(migratedTests)
+            }
+            updateSettings { it.copy(nextMouseSeq = maxOf(it.nextMouseSeq, nextSeq)) }
+        }
+
+        val summary = "共解析 ${miceArr.length()} 只小鼠（保留内部 ID $preserved 只，新分配 $assigned 只，重号组 ${onlyDupGroups.size}，异常引用 ${anomalies.size}）"
+        return LegacyMigrationReport(
+            validationPassed = migratedMice.size == miceArr.length(),
+            sourceMouseCount = miceArr.length(),
+            migratedMouseCount = migratedMice.size,
+            preservedInternalIds = preserved,
+            newlyAssignedInternalIds = assigned,
+            duplicateToeIdGroups = onlyDupGroups,
+            anomalies = anomalies,
+            summary = summary
+        )
+    }
+
+    suspend fun clearAllColonyData(resetToSeed: Boolean) {
+        dao.clearMice()
+        dao.clearLitters()
+        dao.clearCages()
+        dao.clearRacks()
+        dao.clearZones()
+        dao.clearGenotypeTests()
+        dao.clearTissueSamplings()
+        dao.clearCageChangeSheets()
+        dao.clearPendingConfirmations()
+        dao.clearAuditLogs()
+        dao.clearPrimerLoci()
+        genotypingDao?.let { gd ->
+            gd.clearConfirmations()
+            gd.clearInterpretations()
+            gd.clearMappings()
+            gd.clearGels()
+            gd.clearTasks()
+            gd.clearSamples()
+            gd.clearBatches()
+            gd.clearVersions()
+            gd.clearGenes()
+        }
+        dao.upsertSettings(SystemSettingsEntity.fromDomain(SystemSettings(nextMouseSeq = 1L)))
+        if (resetToSeed) ensureSeeded()
+    }
+}

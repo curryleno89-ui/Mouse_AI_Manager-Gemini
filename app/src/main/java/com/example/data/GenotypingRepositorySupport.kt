@@ -1,0 +1,671 @@
+package com.example.data
+
+import java.time.LocalDate
+import java.util.UUID
+
+class GenotypingRepositorySupport(
+    private val colonyDao: ColonyDao,
+    private val genotypingDao: GenotypingDao
+) {
+    suspend fun seedIfEmpty() {
+        if (genotypingDao.getGenes().isEmpty()) {
+            val (genes, versions) = SeedData.defaultGenesAndVersions()
+            genotypingDao.upsertGenes(genes.map { GeneEntity.fromDomain(it) })
+            genotypingDao.upsertVersions(versions.map { GeneAssayVersionEntity.fromDomain(it) })
+        }
+    }
+
+    suspend fun saveGeneAndVersion(
+        gene: Gene,
+        versionDraft: GeneAssayVersion,
+        createNewVersion: Boolean = true
+    ): Pair<Gene, GeneAssayVersion> {
+        val now = nowIso()
+        val (normType, normCustom) = AssayTypeOption.normalizeLegacy(gene.assayType, gene.customAssayTypeName)
+        val geneId = gene.id.ifBlank { "gene_${UUID.randomUUID().toString().take(8)}" }
+        val existingVersions = genotypingDao.getVersionsForGene(geneId).map { it.toDomain() }
+        val nextNum = (existingVersions.maxOfOrNull { it.versionNumber } ?: 0) + 1
+        val verId = if (createNewVersion || versionDraft.id.isBlank()) {
+            "ver_${geneId}_v${nextNum}_${UUID.randomUUID().toString().take(4)}"
+        } else {
+            versionDraft.id
+        }
+        val verNumber = if (createNewVersion || versionDraft.versionNumber <= 0) {
+            nextNum
+        } else {
+            versionDraft.versionNumber
+        }
+        val verLabel = versionDraft.versionLabel.ifBlank { "v$verNumber.0" }
+
+        val savedVer = versionDraft.copy(
+            id = verId,
+            geneId = geneId,
+            versionNumber = verNumber,
+            versionLabel = verLabel,
+            isActive = true,
+            createdAt = now
+        )
+        val savedGene = gene.copy(
+            id = geneId,
+            shortName = gene.shortName.ifBlank { gene.name },
+            assayType = normType,
+            customAssayTypeName = normCustom,
+            currentVersionId = verId,
+            createdAt = gene.createdAt.ifBlank { now },
+            updatedAt = now
+        )
+        genotypingDao.upsertGene(GeneEntity.fromDomain(savedGene))
+        genotypingDao.upsertVersion(GeneAssayVersionEntity.fromDomain(savedVer))
+        genotypingDao.setActiveVersion(geneId, verId)
+        return savedGene to savedVer
+    }
+
+    suspend fun activateGeneVersion(geneId: String, versionId: String) {
+        val gene = genotypingDao.getGenes().firstOrNull { it.id == geneId }?.toDomain() ?: return
+        genotypingDao.setActiveVersion(geneId, versionId)
+        genotypingDao.upsertGene(GeneEntity.fromDomain(gene.copy(currentVersionId = versionId, updatedAt = nowIso())))
+    }
+
+    suspend fun deleteGene(geneId: String) {
+        genotypingDao.deleteGene(geneId)
+    }
+
+    suspend fun allocateNextBatchCode(): String {
+        val year = LocalDate.now().year
+        val prefix = "PCR-$year-"
+        val maxSeq = genotypingDao.getBatches()
+            .mapNotNull { it.batchCode.removePrefix(prefix).toIntOrNull() }
+            .maxOrNull() ?: 0
+        return "$prefix${(maxSeq + 1).toString().padStart(3, '0')}"
+    }
+
+    suspend fun createBatchWithSamples(
+        batchCodeInput: String = "",
+        name: String,
+        date: String = todayIso(),
+        operator: String = "实验员",
+        notes: String = "",
+        selectedMouseIds: List<String>,
+        selectedGeneIds: List<String>,
+        inferences: List<BreedingGenotypeInference> = emptyList()
+    ): Pair<GenotypingBatch, List<GenotypingSample>> {
+        val now = nowIso()
+        val batchId = "batch_${UUID.randomUUID().toString().take(8)}"
+        val batchCode = batchCodeInput.trim().ifBlank { allocateNextBatchCode() }
+        val allMice = colonyDao.getMice().associateBy { it.id }
+        val inferenceByMouse = inferences.groupBy { it.mouseId }
+
+        val samples = mutableListOf<GenotypingSample>()
+        var nextNum = 1
+        selectedMouseIds.distinct().forEach { mid ->
+            val m = allMice[mid]?.toDomain() ?: return@forEach
+            val infs = inferenceByMouse[mid].orEmpty()
+            val recGenes = infs.filter { it.selectedForTest && it.geneId != "__none__" }.map { it.geneId }
+                .ifEmpty { selectedGeneIds }
+            val hints = infs.filter { it.geneId != "__none__" }.associate { it.geneId to it.reason }
+            samples += GenotypingSample(
+                id = "smp_${batchId}_${nextNum}_${UUID.randomUUID().toString().take(4)}",
+                batchId = batchId,
+                sampleNumber = nextNum++,
+                mouseId = m.id,
+                toeIdSnapshot = m.toeId,
+                cageIdSnapshot = m.cageId,
+                litterIdSnapshot = m.litterId,
+                genderSnapshot = m.gender,
+                strainSnapshot = m.strain,
+                existingGenotypeSnapshot = m.genotype,
+                recommendedGeneIds = recGenes.distinct(),
+                theoreticalHints = hints,
+                clipStatus = GenotypingStatuses.CLIP_UNCLIPPED
+            )
+        }
+
+        val batch = GenotypingBatch(
+            id = batchId,
+            batchCode = batchCode,
+            name = name.ifBlank { batchCode },
+            date = date.ifBlank { todayIso() },
+            operator = operator.ifBlank { "实验员" },
+            status = GenotypingStatuses.BATCH_DRAFT,
+            notes = notes,
+            selectedGeneIds = selectedGeneIds.distinct(),
+            nextSampleNumber = nextNum,
+            createdAt = now,
+            updatedAt = now
+        )
+        genotypingDao.upsertBatch(GenotypingBatchEntity.fromDomain(batch))
+        if (samples.isNotEmpty()) {
+            genotypingDao.upsertSamples(samples.map { GenotypingSampleEntity.fromDomain(it) })
+        }
+        return batch to samples
+    }
+
+    suspend fun addSamplesToBatch(
+        batchId: String,
+        mouseIds: List<String>,
+        geneIds: List<String> = emptyList()
+    ): List<GenotypingSample> {
+        val batch = genotypingDao.getBatchById(batchId)?.toDomain() ?: return emptyList()
+        val existingSamples = genotypingDao.getSamplesForBatch(batchId).map { it.toDomain() }
+        val existingMouseIds = existingSamples.map { it.mouseId }.toSet()
+        val maxExistingNum = existingSamples.maxOfOrNull { it.sampleNumber } ?: 0
+        var nextNum = maxOf(batch.nextSampleNumber, maxExistingNum + 1)
+        val miceById = colonyDao.getMice().associateBy { it.id }
+        val effectiveGenes = geneIds.ifEmpty { batch.selectedGeneIds }.distinct()
+
+        val added = mutableListOf<GenotypingSample>()
+        mouseIds.distinct().filter { !existingMouseIds.contains(it) }.forEach { mid ->
+            val m = miceById[mid]?.toDomain() ?: return@forEach
+            added += GenotypingSample(
+                id = "smp_${batchId}_${nextNum}_${UUID.randomUUID().toString().take(4)}",
+                batchId = batchId,
+                sampleNumber = nextNum++,
+                mouseId = m.id,
+                toeIdSnapshot = m.toeId,
+                cageIdSnapshot = m.cageId,
+                litterIdSnapshot = m.litterId,
+                genderSnapshot = m.gender,
+                strainSnapshot = m.strain,
+                existingGenotypeSnapshot = m.genotype,
+                recommendedGeneIds = effectiveGenes,
+                clipStatus = GenotypingStatuses.CLIP_UNCLIPPED
+            )
+        }
+        if (added.isNotEmpty()) {
+            genotypingDao.upsertSamples(added.map { GenotypingSampleEntity.fromDomain(it) })
+            genotypingDao.upsertBatch(
+                GenotypingBatchEntity.fromDomain(
+                    batch.copy(nextSampleNumber = nextNum, updatedAt = nowIso())
+                )
+            )
+        }
+        return added
+    }
+
+    suspend fun removeSampleFromBatch(batchId: String, sampleId: String) {
+        genotypingDao.deleteSample(sampleId)
+        val batch = genotypingDao.getBatchById(batchId)?.toDomain() ?: return
+        genotypingDao.upsertBatch(GenotypingBatchEntity.fromDomain(batch.copy(updatedAt = nowIso())))
+    }
+
+    suspend fun updateBatchSelectedGenes(
+        batchId: String,
+        selectedGeneIds: List<String>,
+        inferences: List<BreedingGenotypeInference> = emptyList()
+    ) {
+        val batch = genotypingDao.getBatchById(batchId)?.toDomain() ?: return
+        val updatedBatch = batch.copy(
+            selectedGeneIds = selectedGeneIds.distinct(),
+            updatedAt = nowIso()
+        )
+        genotypingDao.upsertBatch(GenotypingBatchEntity.fromDomain(updatedBatch))
+        if (inferences.isNotEmpty()) {
+            val infByMouse = inferences.groupBy { it.mouseId }
+            val updatedSamples = genotypingDao.getSamplesForBatch(batchId).map { ent ->
+                val s = ent.toDomain()
+                val infs = infByMouse[s.mouseId].orEmpty()
+                if (infs.isEmpty()) ent else {
+                    val rec = infs.filter { it.selectedForTest && it.geneId != "__none__" }.map { it.geneId }
+                        .ifEmpty { selectedGeneIds }
+                    val hints = infs.filter { it.geneId != "__none__" }.associate { it.geneId to it.reason }
+                    GenotypingSampleEntity.fromDomain(s.copy(recommendedGeneIds = rec.distinct(), theoreticalHints = hints))
+                }
+            }
+            genotypingDao.upsertSamples(updatedSamples)
+        }
+    }
+
+    suspend fun updateSampleClipStatus(sampleId: String, status: String, notes: String? = null) {
+        val sample = genotypingDao.getSampleById(sampleId)?.toDomain() ?: return
+        val clippedAt = if (status == GenotypingStatuses.CLIP_CLIPPED) nowIso() else sample.clippedAt
+        genotypingDao.upsertSample(
+            GenotypingSampleEntity.fromDomain(
+                sample.copy(
+                    clipStatus = status,
+                    clippedAt = clippedAt,
+                    notes = notes ?: sample.notes
+                )
+            )
+        )
+    }
+
+    suspend fun batchMarkSamplesClipped(sampleIds: List<String>, status: String) {
+        val now = nowIso()
+        val updated = sampleIds.mapNotNull { id ->
+            val s = genotypingDao.getSampleById(id)?.toDomain() ?: return@mapNotNull null
+            GenotypingSampleEntity.fromDomain(
+                s.copy(
+                    clipStatus = status,
+                    clippedAt = if (status == GenotypingStatuses.CLIP_CLIPPED) now else s.clippedAt
+                )
+            )
+        }
+        if (updated.isNotEmpty()) genotypingDao.upsertSamples(updated)
+    }
+
+    private fun buildSnapshot(
+        gene: Gene,
+        version: GeneAssayVersion,
+        summary: PcrCalculationSummary,
+        overrides: Map<String, MixOverrideInput>,
+        isControl: Boolean
+    ): PcrRecipeSnapshot {
+        val primers = if (isControl) version.controlPrimers else version.primers
+        val primerSummary = if (primers.isNotEmpty()) {
+            primers.joinToString(" / ") { "${it.name}(${it.direction}): ${it.sequence}" }
+        } else {
+            listOf(version.primerF, version.primerR1, version.primerR2).filter { it.isNotBlank() }.joinToString(" / ")
+        }
+        val stages = if (isControl) version.controlProgramStages else version.programStages
+        val programText = if (isControl) {
+            version.controlPcrProgram.ifBlank { PcrProgramFormatter.toReadableText(stages) }
+        } else {
+            version.pcrProgram.ifBlank { PcrProgramFormatter.toReadableText(stages) }
+        }
+        val targetTag = if (isControl) PcrSystemTag.CONTROL else PcrSystemTag.PRIMARY
+        val bands = version.expectedBands.filter {
+            if (gene.isDualSystem()) it.targetSystem == targetTag else true
+        }
+        val bandsSummary = bands.joinToString(" / ") { it.formattedLabel() }
+        val recipeItems = if (isControl) version.controlRecipeItems else version.recipeItems
+        val scopedOverrides = if (isControl) {
+            overrides.filterKeys { it.startsWith("CONTROL::") }.mapKeys { it.key.removePrefix("CONTROL::") }
+        } else {
+            overrides.filterKeys { !it.startsWith("CONTROL::") }
+        }
+        val lines = PcrMixCalculator.buildMixLines(summary, recipeItems, scopedOverrides)
+        val totalVol = if (isControl) version.controlTotalVolumeUl else version.totalVolumeUl
+        return PcrRecipeSnapshot(
+            geneName = gene.shortName.ifBlank { gene.name },
+            versionLabel = version.versionLabel,
+            primerSummary = primerSummary,
+            pcrProgram = programText,
+            expectedBandsSummary = bandsSummary,
+            positiveControlInfo = version.positiveControlInfo,
+            negativeControlInfo = version.negativeControlInfo,
+            interpretationOptions = version.interpretationOptions,
+            items = lines,
+            programStages = stages,
+            totalVolumeUl = totalVol,
+            systemTitle = if (isControl) "WT 内参体系" else if (gene.isDualSystem()) "目标基因体系" else ""
+        )
+    }
+
+    suspend fun createPcrTask(
+        batchId: String,
+        name: String,
+        geneId: String,
+        sampleIds: List<String>,
+        gelFormatWells: Int,
+        operator: String = "实验员",
+        experimentDate: String = todayIso(),
+        notes: String = ""
+    ): PCRTask {
+        val gene = genotypingDao.getGenes().firstOrNull { it.id == geneId }?.toDomain()
+            ?: throw IllegalArgumentException("未找到指定基因：$geneId")
+        val version = genotypingDao.getVersionById(gene.currentVersionId)?.toDomain()
+            ?: genotypingDao.getVersionsForGene(geneId).firstOrNull()?.toDomain()
+            ?: GeneAssayVersion(id = "default_$geneId", geneId = geneId, versionLabel = "v1.0")
+        val batchSamples = genotypingDao.getSamplesForBatch(batchId).map { it.toDomain() }
+        val selected = batchSamples.filter { sampleIds.contains(it.id) }.sortedBy { it.sampleNumber }
+        val summary = PcrMixCalculator.calculateSummary(selected.size, gelFormatWells)
+        require(summary.isValid) { summary.blockReason }
+
+        val now = nowIso()
+        val task = PCRTask(
+            id = "task_${UUID.randomUUID().toString().take(8)}",
+            batchId = batchId,
+            name = name.ifBlank { "${gene.shortName} PCR" },
+            geneId = gene.id,
+            geneName = gene.shortName.ifBlank { gene.name },
+            assayType = gene.assayType,
+            assayVersionId = version.id,
+            assayVersionLabel = version.versionLabel,
+            sampleIds = selected.map { it.id },
+            sampleNumbers = selected.map { it.sampleNumber },
+            gelFormatWells = gelFormatWells,
+            calculation = summary,
+            recipeSnapshot = buildSnapshot(gene, version, summary, emptyMap(), isControl = false),
+            controlRecipeSnapshot = if (gene.isDualSystem()) {
+                buildSnapshot(gene, version, summary, emptyMap(), isControl = true)
+            } else null,
+            status = GenotypingStatuses.TASK_PLANNED,
+            operator = operator.ifBlank { "实验员" },
+            experimentDate = experimentDate.ifBlank { todayIso() },
+            notes = notes,
+            createdAt = now,
+            updatedAt = now
+        )
+        genotypingDao.upsertTask(PCRTaskEntity.fromDomain(task))
+        return task
+    }
+
+    suspend fun recalculateOrOverridePcrTask(
+        taskId: String,
+        sampleIds: List<String>? = null,
+        gelFormatWells: Int? = null,
+        overrides: Map<String, MixOverrideInput> = emptyMap(),
+        newStatus: String? = null,
+        notes: String? = null
+    ): PCRTask? {
+        val task = genotypingDao.getTaskById(taskId)?.toDomain() ?: return null
+        val targetWells = gelFormatWells ?: task.gelFormatWells
+        val targetSampleIds = sampleIds ?: task.sampleIds
+        val batchSamples = genotypingDao.getSamplesForBatch(task.batchId).map { it.toDomain() }
+        val selected = batchSamples.filter { targetSampleIds.contains(it.id) }.sortedBy { it.sampleNumber }
+        val newCalc = PcrMixCalculator.calculateSummary(selected.size, targetWells)
+
+        val updatedPrimary = applySnapshotLines(
+            overrides = overrides,
+            newCalc = newCalc,
+            snapshot = task.recipeSnapshot,
+            prefix = ""
+        )
+        val updatedControl = task.controlRecipeSnapshot?.let { ctrl ->
+            applySnapshotLines(
+                overrides = overrides,
+                newCalc = newCalc,
+                snapshot = ctrl,
+                prefix = "CONTROL::"
+            )
+        }
+
+        val updated = task.copy(
+            sampleIds = selected.map { it.id },
+            sampleNumbers = selected.map { it.sampleNumber },
+            gelFormatWells = targetWells,
+            calculation = newCalc,
+            recipeSnapshot = updatedPrimary,
+            controlRecipeSnapshot = updatedControl,
+            status = newStatus ?: task.status,
+            notes = notes ?: task.notes,
+            updatedAt = nowIso()
+        )
+        genotypingDao.upsertTask(PCRTaskEntity.fromDomain(updated))
+        return updated
+    }
+
+    private fun applySnapshotLines(
+        overrides: Map<String, MixOverrideInput>,
+        newCalc: PcrCalculationSummary,
+        snapshot: PcrRecipeSnapshot,
+        prefix: String
+    ): PcrRecipeSnapshot {
+        val tubeCount = newCalc.sampleCount + newCalc.positiveControls + newCalc.negativeControls
+        val newLines = snapshot.items.map { line ->
+            val mult = if (line.isCommonMasterMix) newCalc.totalReactions else tubeCount
+            val calc = round2(line.singleRxnVolumeUl * mult)
+            val ov = overrides["$prefix${line.name}"]
+            if (ov != null) {
+                line.copy(
+                    reactionMultiplier = mult,
+                    calculatedVolumeUl = calc,
+                    actualVolumeUl = round2(ov.actualVolumeUl),
+                    isOverridden = true,
+                    overrideReason = ov.reason,
+                    overriddenBy = ov.overriddenBy,
+                    overriddenAt = nowIso()
+                )
+            } else {
+                line.copy(
+                    reactionMultiplier = mult,
+                    calculatedVolumeUl = calc,
+                    actualVolumeUl = if (line.isOverridden) line.actualVolumeUl else calc
+                )
+            }
+        }
+        return snapshot.copy(items = newLines)
+    }
+
+    suspend fun addGelImage(
+        taskId: String,
+        imagePath: String,
+        imageWidth: Int,
+        imageHeight: Int,
+        machinePreset: MachineGelPreset,
+        lanesPerRow: Int = machinePreset.defaultLanesPerRow,
+        rowCount: Int = 1,
+        notes: String = ""
+    ): PCRGelImage {
+        val task = genotypingDao.getTaskById(taskId)?.toDomain()
+            ?: error("PCR task not found: $taskId")
+        val existing = genotypingDao.getGelImagesForTask(taskId)
+        val gel = PCRGelImage(
+            id = "gel_${UUID.randomUUID().toString().take(8)}",
+            taskId = taskId,
+            batchId = task.batchId,
+            imagePath = imagePath,
+            imageWidth = imageWidth,
+            imageHeight = imageHeight,
+            machinePreset = machinePreset,
+            lanesPerRow = lanesPerRow,
+            rowCount = rowCount,
+            zoomScale = machinePreset.defaultZoom,
+            horizontalAdjust = machinePreset.defaultHorizontalAdjust,
+            verticalAdjust = machinePreset.defaultVerticalAdjust,
+            overlayOffsetX = 0f,
+            overlayOffsetY = 0f,
+            showOverlay = true,
+            displayOrder = existing.size,
+            notes = notes,
+            uploadedAt = nowIso()
+        )
+        genotypingDao.upsertGelImage(PCRGelImageEntity.fromDomain(gel))
+        return gel
+    }
+
+    suspend fun updateGelViewerState(gel: PCRGelImage) {
+        genotypingDao.upsertGelImage(PCRGelImageEntity.fromDomain(gel))
+    }
+
+    suspend fun deleteGelImage(gelId: String) {
+        genotypingDao.deleteMappingsForGel(gelId)
+        genotypingDao.deleteGelImage(gelId)
+    }
+
+    suspend fun saveLaneMappings(gelId: String, mappings: List<PCRLaneMapping>) {
+        genotypingDao.deleteMappingsForGel(gelId)
+        if (mappings.isNotEmpty()) {
+            genotypingDao.upsertLaneMappings(mappings.map { PCRLaneMappingEntity.fromDomain(it) })
+        }
+    }
+
+    suspend fun saveInterpretations(
+        taskId: String,
+        entries: List<InterpretationEntryInput>,
+        operator: String = "实验员"
+    ): List<PCRInterpretation> {
+        val task = genotypingDao.getTaskById(taskId)?.toDomain() ?: return emptyList()
+        val samplesById = genotypingDao.getSamplesForBatch(task.batchId).associate { it.id to it.toDomain() }
+        val existingBySample = genotypingDao.getInterpretationsForTask(taskId)
+            .map { it.toDomain() }
+            .associateBy { it.sampleId }
+        val now = nowIso()
+
+        val saved = entries.mapNotNull { entry ->
+            val sample = samplesById[entry.sampleId] ?: return@mapNotNull null
+            val prev = existingBySample[entry.sampleId]
+            val nextVer = (prev?.version ?: 0) + 1
+            val revision = InterpretationRevision(
+                version = nextVer,
+                resultValue = entry.resultValue,
+                isNonGenotypeStatus = entry.isNonGenotypeStatus,
+                operator = operator,
+                timestamp = now,
+                notes = entry.notes
+            )
+            PCRInterpretation(
+                id = prev?.id ?: "interp_${taskId}_${sample.sampleNumber}",
+                taskId = taskId,
+                batchId = task.batchId,
+                sampleId = sample.id,
+                sampleNumber = entry.sampleNumber,
+                mouseId = sample.mouseId,
+                geneId = task.geneId,
+                geneName = task.geneName,
+                gelId = entry.gelId,
+                laneNumber = entry.laneNumber,
+                resultValue = entry.resultValue,
+                isNonGenotypeStatus = entry.isNonGenotypeStatus,
+                notes = entry.notes,
+                version = nextVer,
+                revisions = (prev?.revisions.orEmpty()) + revision,
+                interpretedBy = operator,
+                interpretedAt = now
+            )
+        }
+        if (saved.isNotEmpty()) {
+            genotypingDao.upsertInterpretations(saved.map { PCRInterpretationEntity.fromDomain(it) })
+            genotypingDao.upsertTask(PCRTaskEntity.fromDomain(task.copy(status = GenotypingStatuses.TASK_COMPLETED, updatedAt = now)))
+        }
+        return saved
+    }
+
+    suspend fun buildConfirmationPreviews(batchId: String): List<GenotypeConfirmation> {
+        val batch = genotypingDao.getBatchById(batchId)?.toDomain() ?: return emptyList()
+        val samples = genotypingDao.getSamplesForBatch(batchId).map { it.toDomain() }.sortedBy { it.sampleNumber }
+        val interps = genotypingDao.getInterpretationsForBatch(batchId).map { it.toDomain() }
+        val existingConfs = genotypingDao.getConfirmationsForBatch(batchId).map { it.toDomain() }.associateBy { it.mouseId }
+        val miceById = colonyDao.getMice().associateBy { it.id }
+
+        val previews = samples.map { s ->
+            val mouse = miceById[s.mouseId]?.toDomain()
+            val sampleInterps = interps.filter { it.sampleId == s.id }
+            val locusMap = linkedMapOf<String, String>()
+            val validUpdates = linkedMapOf<String, String>()
+            var hasNonGeno = false
+
+            sampleInterps.forEach { it ->
+                locusMap[it.geneName] = it.resultValue
+                if (it.isNonGenotypeStatus) {
+                    hasNonGeno = true
+                } else if (it.resultValue.isNotBlank()) {
+                    validUpdates[it.geneName] = it.resultValue
+                }
+            }
+
+            val before = mouse?.genotype ?: s.existingGenotypeSnapshot
+            val after = if (validUpdates.isNotEmpty()) GenotypeStringMerger.mergeGenotype(before, validUpdates) else before
+            val beforeTrim = before.trim()
+            val hasBeforeFormal = beforeTrim.isNotEmpty() && beforeTrim != "待鉴定" && beforeTrim != "待测" && beforeTrim != "未知"
+            val hasConflict = hasBeforeFormal && validUpdates.isNotEmpty() && beforeTrim != after.trim()
+            val summaryStatus = when {
+                hasNonGeno && validUpdates.isEmpty() -> GenotypingStatuses.SUMMARY_PENDING_REVIEW
+                hasNonGeno -> GenotypingStatuses.SUMMARY_PARTIAL
+                batch.selectedGeneIds.isNotEmpty() && sampleInterps.size >= batch.selectedGeneIds.size -> GenotypingStatuses.SUMMARY_COMPLETE
+                validUpdates.isNotEmpty() -> GenotypingStatuses.SUMMARY_COMPLETE
+                else -> GenotypingStatuses.SUMMARY_PENDING_REVIEW
+            }
+            val prev = existingConfs[s.mouseId]
+            GenotypeConfirmation(
+                id = prev?.id ?: "conf_${batchId}_${s.mouseId}",
+                batchId = batchId,
+                mouseId = s.mouseId,
+                toeIdSnapshot = s.toeIdSnapshot,
+                sampleNumber = s.sampleNumber,
+                locusResults = locusMap,
+                summaryStatus = summaryStatus,
+                beforeGenotype = before,
+                afterGenotype = after,
+                hasConflict = hasConflict,
+                conflictAccepted = prev?.conflictAccepted ?: false,
+                confirmed = prev?.confirmed ?: false,
+                confirmedBy = prev?.confirmedBy.orEmpty(),
+                confirmedAt = prev?.confirmedAt.orEmpty(),
+                notes = prev?.notes.orEmpty()
+            )
+        }
+        if (previews.isNotEmpty()) {
+            genotypingDao.upsertConfirmations(previews.map { GenotypeConfirmationEntity.fromDomain(it) })
+        }
+        return previews
+    }
+
+    suspend fun confirmBatchResults(
+        batchId: String,
+        targetMouseIds: Set<String>? = null,
+        acceptConflicts: Boolean = false,
+        operator: String = "实验员"
+    ): BatchConfirmationResult {
+        val previews = buildConfirmationPreviews(batchId)
+        val filtered = if (targetMouseIds != null) previews.filter { targetMouseIds.contains(it.mouseId) } else previews
+        val now = nowIso()
+        var confirmedCount = 0
+        var partialCount = 0
+        var skippedCount = 0
+        val warnings = mutableListOf<GenotypeConfirmation>()
+        if (!acceptConflicts) {
+            val conflicts = filtered.filter {
+                it.afterGenotype.isNotBlank() && it.afterGenotype != "待鉴定" && it.hasConflict
+            }
+            if (conflicts.isNotEmpty()) {
+                return BatchConfirmationResult(
+                    confirmedCount = 0,
+                    partialCount = 0,
+                    skippedCount = filtered.size,
+                    conflictWarnings = conflicts
+                )
+            }
+        }
+        val updatedConfs = mutableListOf<GenotypeConfirmationEntity>()
+        val miceToUpdate = mutableListOf<MouseEntity>()
+        val affectedIds = mutableListOf<String>()
+
+        for (conf in filtered) {
+            if (conf.afterGenotype.isBlank() || conf.afterGenotype == "待鉴定") {
+                skippedCount++
+                continue
+            }
+            if (conf.hasConflict && !acceptConflicts) {
+                warnings += conf
+                skippedCount++
+                continue
+            }
+            val mouseEnt = colonyDao.getMouseById(conf.mouseId)
+            if (mouseEnt != null) {
+                miceToUpdate += mouseEnt.copy(genotype = conf.afterGenotype, updatedAt = now)
+                affectedIds += mouseEnt.id
+            }
+            val done = conf.copy(
+                confirmed = true,
+                conflictAccepted = conf.hasConflict && acceptConflicts,
+                confirmedBy = operator,
+                confirmedAt = now
+            )
+            updatedConfs += GenotypeConfirmationEntity.fromDomain(done)
+            confirmedCount++
+            if (conf.summaryStatus == GenotypingStatuses.SUMMARY_PARTIAL) partialCount++
+        }
+
+        if (miceToUpdate.isNotEmpty()) colonyDao.upsertMice(miceToUpdate)
+        if (updatedConfs.isNotEmpty()) genotypingDao.upsertConfirmations(updatedConfs)
+        if (affectedIds.isNotEmpty()) {
+            colonyDao.upsertAuditLog(
+                AuditLogEntity(
+                    id = "LOG-${UUID.randomUUID().toString().take(8)}",
+                    timestamp = now,
+                    eventType = ActionType.BATCH_GENOTYPE,
+                    targetMiceJson = stringListToJson(affectedIds),
+                    targetCage = "",
+                    targetLitter = "",
+                    details = "基因鉴定批次 $batchId 人工确认回写 $confirmedCount 只小鼠（部分完成 $partialCount，跳过 $skippedCount）",
+                    operatorPrompt = operator,
+                    status = "SUCCESS"
+                )
+            )
+        }
+        if (warnings.isEmpty() && confirmedCount > 0) {
+            genotypingDao.getBatchById(batchId)?.toDomain()?.let { b ->
+                genotypingDao.upsertBatch(
+                    GenotypingBatchEntity.fromDomain(b.copy(status = GenotypingStatuses.BATCH_CONFIRMED, updatedAt = now))
+                )
+            }
+        }
+        return BatchConfirmationResult(
+            confirmedCount = confirmedCount,
+            partialCount = partialCount,
+            skippedCount = skippedCount,
+            conflictWarnings = warnings
+        )
+    }
+}
