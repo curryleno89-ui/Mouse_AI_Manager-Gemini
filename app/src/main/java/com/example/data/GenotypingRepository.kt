@@ -45,10 +45,9 @@ class GenotypingRepository(
     }
 
     suspend fun createBatchWithSamples(
-        batchCodeInput: String = "", name: String, date: String = java.time.LocalDate.now().toString(),
-        operator: String = "", notes: String = "",
-        selectedMouseIds: List<String>, selectedGeneIds: List<String> = emptyList(),
-        inferences: List<BreedingGenotypeInference> = emptyList()
+        batchCodeInput: String, name: String, date: String, operator: String, notes: String,
+        selectedMouseIds: List<String>, selectedGeneIds: List<String>,
+        inferences: List<BreedingGenotypeInference>
     ): Pair<GenotypingBatch, List<GenotypingSample>> = database.withTransaction {
         require(selectedMouseIds.isNotEmpty()) { "至少选择一只小鼠" }
         val mice = colonyDao.getMice().map { it.toDomain() }.associateBy { it.id }
@@ -76,7 +75,7 @@ class GenotypingRepository(
         batch to samples
     }
 
-    suspend fun addSamplesToBatch(batchId: String, mouseIds: List<String>, geneIds: List<String> = emptyList()): List<GenotypingSample> =
+    suspend fun addSamplesToBatch(batchId: String, mouseIds: List<String>, geneIds: List<String>): List<GenotypingSample> =
         database.withTransaction {
             val batch = dao.getBatchById(batchId)?.toDomain() ?: throw NoSuchElementException("找不到检测批次")
             val current = dao.getSamplesForBatch(batchId).map { it.toDomain() }
@@ -143,8 +142,8 @@ class GenotypingRepository(
     }
 
     suspend fun createPcrTask(
-        batchId: String, name: String, geneId: String, sampleIds: List<String>, gelFormatWells: Int = 25,
-        operator: String = "", experimentDate: String = java.time.LocalDate.now().toString(), notes: String = ""
+        batchId: String, name: String, geneId: String, sampleIds: List<String>, gelFormatWells: Int,
+        operator: String, experimentDate: String, notes: String
     ): PCRTask = database.withTransaction {
         val gene = dao.getGeneById(geneId)?.toDomain() ?: throw NoSuchElementException("找不到目标基因")
         val version = dao.getVersionsForGene(geneId).map { it.toDomain() }
@@ -182,9 +181,9 @@ class GenotypingRepository(
     }
 
     suspend fun recalculateOrOverridePcrTask(
-        taskId: String, sampleIds: List<String>? = null, gelFormatWells: Int? = null,
-        overrides: Map<String, MixOverrideInput> = emptyMap(), newStatus: String? = null, notes: String? = null
-    ): PCRTask = database.withTransaction {
+        taskId: String, sampleIds: List<String>?, gelFormatWells: Int?,
+        overrides: Map<String, MixOverrideInput>, newStatus: String?, notes: String?
+    ) = database.withTransaction {
         val task = dao.getTaskById(taskId)?.toDomain() ?: throw NoSuchElementException("找不到 PCR 任务")
         val ids = sampleIds ?: task.sampleIds
         val samples = dao.getSamplesForBatch(task.batchId).map { it.toDomain() }
@@ -198,19 +197,17 @@ class GenotypingRepository(
                 reactionMultiplier = reactions.totalReactions, isOverridden = true,
                 overrideReason = override.reason, overrideOperator = override.operator)
         }
-        val updated = task.copy(
+        dao.upsertTask(PcrTaskEntity.fromDomain(task.copy(
             sampleIds = ids, sampleNumbers = ids.mapNotNull { id -> samples.firstOrNull { it.id == id }?.sampleNumber },
             calculation = reactions, recipeSnapshot = task.recipeSnapshot.copy(items = lines),
             status = newStatus ?: task.status, notes = notes ?: task.notes,
             gelFormatWells = gelFormatWells ?: task.gelFormatWells
-        )
-        dao.upsertTask(PcrTaskEntity.fromDomain(updated))
-        updated
+        )))
     }
 
     suspend fun addGelImage(
         taskId: String, imagePath: String, imageWidth: Int, imageHeight: Int,
-        machinePreset: MachineGelPreset, lanesPerRow: Int = machinePreset.defaultWellsPerRow, rowCount: Int = 1, notes: String = ""
+        machinePreset: MachineGelPreset, lanesPerRow: Int, rowCount: Int, notes: String
     ): PCRGelImage {
         require(dao.getTaskById(taskId) != null) { "找不到 PCR 任务" }
         val current = dao.getGelImagesForTask(taskId).map { it.toDomain() }
@@ -240,7 +237,7 @@ class GenotypingRepository(
         dao.deleteGelImage(gelId)
     }
 
-    suspend fun saveInterpretations(taskId: String, entries: List<InterpretationEntryInput>, operator: String = ""): List<PCRInterpretation> =
+    suspend fun saveInterpretations(taskId: String, entries: List<InterpretationEntryInput>, operator: String): List<PCRInterpretation> =
         database.withTransaction {
             val task = dao.getTaskById(taskId)?.toDomain() ?: throw NoSuchElementException("找不到 PCR 任务")
             val samples = dao.getSamplesForBatch(task.batchId).map { it.toDomain() }.associateBy { it.id }
@@ -309,7 +306,7 @@ class GenotypingRepository(
     }
 
     suspend fun confirmBatchResults(
-        batchId: String, targetMouseIds: Set<String>? = null, acceptConflicts: Boolean = false, operator: String = ""
+        batchId: String, targetMouseIds: Set<String>?, acceptConflicts: Boolean, operator: String
     ): BatchConfirmationResult = database.withTransaction {
         val previews = buildConfirmationPreviews(batchId).filter { targetMouseIds == null || it.mouseId in targetMouseIds }
         val mice = colonyDao.getMice().associateBy { it.id }

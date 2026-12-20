@@ -93,7 +93,7 @@ class GenotypingEntityRoundTripTest {
             mouseId = "M-2026-000001",
             geneId = "gene-erbb4",
             geneName = "ErbB4-flox",
-            gelImageId = "gel-1",
+            gelId = "gel-1",
             laneNumber = 4,
             resultValue = "F/+",
             version = 3,
@@ -133,7 +133,7 @@ class GenotypingEntityRoundTripTest {
     fun genotypingSampleEntityPreservesGeneSelection() {
         val source = GenotypingSample(
             id = "sample-1", batchId = "batch-1", mouseId = "M-2026-000001",
-            sampleNumber = 7, geneIds = listOf("gene-a", "gene-b"), clipStatus = "已取样"
+            sampleNumber = 7, selectedGeneIds = listOf("gene-a", "gene-b"), clipStatus = "已取样"
         )
         assertEquals(source, GenotypingSampleEntity.fromDomain(source).toDomain())
     }

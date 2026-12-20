@@ -169,6 +169,11 @@ class ColonyRepository(
             if (colonyDao.getSettings() == null) {
                 colonyDao.saveSettings(SystemSettingsEntity())
             }
+            if (genotypingDao.getGenes().isEmpty()) {
+                val (genes, versions) = SeedData.defaultGenesAndVersions()
+                genes.forEach { genotypingDao.upsertGene(GeneEntity.fromDomain(it)) }
+                versions.forEach { genotypingDao.upsertAssayVersion(GeneAssayVersionEntity.fromDomain(it)) }
+            }
         }
     }
 
