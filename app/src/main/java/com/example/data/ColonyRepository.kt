@@ -184,9 +184,8 @@ class ColonyRepository(
     suspend fun getMiceSnapshot(): List<Mouse> = colonyDao.getMice().map(MouseEntity::toDomain)
 
     /**
-     * Allocate immutable, human-auditable internal IDs in one Room transaction.
-     * The persisted sequence is monotonic and also reconciles IDs already present
-     * in the current year, so concurrent callers cannot receive the same ID.
+     * Allocate immutable internal IDs in one Room transaction. The persisted
+     * sequence is monotonic and reconciles IDs already present for this year.
      */
     suspend fun allocateNextMouseIds(count: Int): List<String> {
         require(count >= 0) { "分配数量不能为负数" }
@@ -197,15 +196,12 @@ class ColonyRepository(
                 val settings = colonyDao.getSettings()?.toDomain() ?: ColonySettings()
                 val prefix = "M-$year-"
                 val maxExisting = colonyDao.getMice().mapNotNull { entity ->
-                    entity.id.takeIf { it.startsWith(prefix) }
-                        ?.removePrefix(prefix)?.toLongOrNull()
+                    entity.id.takeIf { it.startsWith(prefix) }?.removePrefix(prefix)?.toLongOrNull()
                 }.maxOrNull() ?: 0L
                 val start = maxOf(settings.nextMouseSeq, maxExisting + 1L)
                 val endExclusive = Math.addExact(start, count.toLong())
                 colonyDao.saveSettings(SystemSettingsEntity.fromDomain(settings.copy(nextMouseSeq = endExclusive)))
-                (start until endExclusive).map { seq ->
-                    "$prefix${seq.toString().padStart(6, '0')}"
-                }
+                (start until endExclusive).map { "$prefix${it.toString().padStart(6, '0')}" }
             }
         }
     }
@@ -229,11 +225,7 @@ class ColonyRepository(
 
     suspend fun saveMouse(mouse: Mouse, isNew: Boolean = false): Mouse {
         val now = nowIso()
-        val assignedId = if (isNew && mouse.id.isBlank()) {
-            allocateNextMouseIds(1).single()
-        } else {
-            mouse.id
-        }
+        val assignedId = if (isNew && mouse.id.isBlank()) allocateNextMouseIds(1).single() else mouse.id
         val saved = mouse.copy(
             id = assignedId,
             createdAt = if (isNew || mouse.createdAt.isBlank()) now else mouse.createdAt,

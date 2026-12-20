@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">MouseLab AI</string>
+    <string name="app_subtitle">科研小鼠群体智能管理系统</string>
+    <string name="ai_bar_placeholder">输入科研指令，如：E3 笼断奶 2 雌 1 雄转至 D2…</string>
+    <string name="ai_bar_send">AI 解析</string>
+    <string name="nav_overview">工作台</string>
+    <string name="nav_incomplete">待补全</string>
+    <string name="nav_dashboard">群体大盘</string>
+    <string name="nav_board">笼位管理</string>
+    <string name="nav_litters">窝号管理</string>
+    <string name="nav_weaning">断奶助手</string>
+    <string name="nav_genotyping">基因鉴定</string>
+    <string name="nav_cage_change">换笼周单</string>
+    <string name="nav_zones">园区屏障</string>
+    <string name="nav_audit">变动审计</string>
+    <string name="action_new_mouse">建档/录入</string>
+    <string name="action_data_center">数据中心</string>
+    <string name="action_settings">系统设置</string>
+    <string name="hero_image_desc">小鼠群体智能管理科研横幅</string>
+</resources>
