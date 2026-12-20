@@ -96,7 +96,7 @@ data class FacilityRack(
 
 data class Litter(
     val id: String,
-    val cageId: String,
+    val cageId: String = "",
     val birthCount: Int = 0,
     val birthDate: String = "",
     val sireId: String = "",

@@ -472,7 +472,7 @@ data class GenotypingSample(
     val id: String,
     val batchId: String,
     val mouseId: String,
-    val sampleNumber: Int,
+    val sampleNumber: Int = 0,
     val selectedGeneIds: List<String> = emptyList(),
     val clipStatus: String = "待采样",
     val toeIdSnapshot: String = "",
