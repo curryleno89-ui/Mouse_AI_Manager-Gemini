@@ -236,14 +236,14 @@ class DualIdSystemTest {
             rows = rows,
             existingMouseIds = existingInternalIds,
             existingToeIds = existingToeIds,
-            autoPrefix = false,
+            autoPrefixWithCage = false,
             overwriteByInternalId = false
         )
         assertEquals(0, validation.errorCount)
         assertEquals(listOf("653"), validation.duplicateToeIds)
         assertTrue(validation.rows.all { it.errors.isEmpty() })
 
-        val summary = repo.batchImportMice(rows, autoPrefixWithCage = false, overwrite = false)
+        val summary = repo.batchImportMice(rows, autoPrefix = false, overwrite = false)
         assertEquals(3, summary.importedCount)
         assertEquals(0, summary.updatedCount)
 

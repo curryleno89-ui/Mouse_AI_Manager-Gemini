@@ -1,7 +1,7 @@
 package com.example.data
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -78,8 +78,8 @@ class OverviewSummaryHelperTest {
         assertEquals(2, result.usedCages)
         assertEquals(2, result.rackCount)
         assertEquals(2, result.aliveMiceCount)
-        assertEquals(2f / 15f, result.usageRatio, 0.0001f)
-        assertFalse(result.capacityWarning)
+        assertEquals(2f / 15f, result.usageRatio!!, 0.0001f)
+        assertNull(result.capacityWarning)
     }
 
     @Test

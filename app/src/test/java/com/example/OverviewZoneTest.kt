@@ -24,7 +24,7 @@ class OverviewZoneTest {
             ),
             racks = listOf(
                 FacilityRack(id = "r1", code = "1", capacity = 28),
-                FacilityRack(id = "r2", code = "2", zone = "104副楼二楼鼠房", capacity = 28),
+                FacilityRack(id = "r2", code = "2", capacity = 28),
                 FacilityRack(id = "r3", code = "1", zone = "动物中心", capacity = 40),
                 // Invalid/archived zone rack should not be included in active all-zone totals
                 FacilityRack(id = "r_old", code = "9", zone = "已停用分区", capacity = 20)
