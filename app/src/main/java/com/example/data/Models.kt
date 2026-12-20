@@ -309,9 +309,7 @@ data class GenotypeConfirmation(
     val sampleNumber: Int = 0,
     val toeIdSnapshot: String = "",
     val beforeGenotype: String = "",
-    val afterGenotype: String = genotype,
-    val id: String = UUID.randomUUID().toString(),
-    val conflictAccepted: Boolean = false
+    val afterGenotype: String = genotype
 )
 
 data class GenotypeSheetImportResult(
@@ -377,7 +375,6 @@ val CAGE_CHANGE_OPERATIONS = listOf("常规换笼", "无需换笼", "新产窝",
 
 data class CageChangeRecord(
     val cageId: String,
-    val confirmStatus: String = "",
     val refNumberedCount: Int = 0,
     val refUnnumberedCount: Int = 0,
     val countedNumbered: String = "",
@@ -468,7 +465,6 @@ fun encodeCageChangeRecords(records: List<CageChangeRecord>): String =
                 put("operation", record.operation)
                 put("confirm", record.confirm)
                 put("confirmStatus", record.confirmStatus)
-                put("confirmStatus", record.confirmStatus)
             })
         }
     }.toString()
@@ -524,13 +520,4 @@ data class LegacyJsonMigrationReport(
 )
 
 
-data class LegacyJsonMigrationAnomaly(val recordId: String, val candidateMouseIds: List<String>)
-data class LegacyJsonMigrationReport(
-    val validationPassed: Boolean = false,
-    val sourceMouseCount: Int = 0,
-    val migratedMouseCount: Int = 0,
-    val preservedInternalIds: Int = 0,
-    val newlyAssignedInternalIds: Int = 0,
-    val duplicateToeIdGroups: Map<String, List<String>> = emptyMap(),
-    val anomalies: List<LegacyJsonMigrationAnomaly> = emptyList()
-)
+

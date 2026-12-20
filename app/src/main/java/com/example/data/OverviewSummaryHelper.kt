@@ -72,7 +72,7 @@ object OverviewSummaryHelper {
             it.zone == selectedZone || it.zone == zone?.name || it.zone == zone?.code || it.zone == zone?.id
         }
         val rackCodes = racks.map { it.code }.toSet()
-        val cages = if (all) colony.cages else colony.cages.filter {
+        val cages = if (all) colony.cages.filter { cage -> colony.zones.isEmpty() || colony.zones.any { it.name == cage.zone || it.id == cage.zone || it.code == cage.zone } } else colony.cages.filter {
             it.rackCode in rackCodes || it.zone == selectedZone || it.zone == zone?.name || it.zone == zone?.code
         }
         val capacity = racks.sumOf { it.capacity.coerceAtLeast(0) }
@@ -80,7 +80,6 @@ object OverviewSummaryHelper {
         val complete = racks.isNotEmpty() && racks.all { it.capacity > 0 } && cages.all { cage -> cage.rackCode.isNotBlank() && rackCodes.contains(cage.rackCode) }
         val label = zone?.name ?: selectedZone.takeIf { !all } ?: ALL_ZONES
         return ZoneOverviewSummary(
-            totalCapacity = capacity,
             usedCages = used,
             selectedZoneLabel = label,
             badgeLabel = if (all) ALL_ZONES else "当前分区",
@@ -107,10 +106,11 @@ object OverviewSummaryHelper {
         val activeBatchIds = colony.genotypingBatches.filter { it.status !in setOf(GenotypingStatuses.BATCH_CONFIRMED, "已取消", "已归档", "已完成") }.map { it.id }.toSet()
         val newPending = colony.genotypingSamples.filter { it.batchId in activeBatchIds && it.clipStatus == GenotypingStatuses.CLIP_UNCLIPPED && miceById[it.mouseId]?.status in setOf(MouseStatus.ALIVE, MouseStatus.BREEDING) }.map { it.mouseId }.toSet()
         val legacyPending = colony.genotypeTests.filter { it.phase == "sampling_registered" && it.comparisonStatus !in setOf("已取消", "已完成", "match") && miceById[it.mouseId]?.status in setOf(MouseStatus.ALIVE, MouseStatus.BREEDING) }.map { it.mouseId }.toSet() - newPending
-        val pendingClip = (newPending + legacyPending).size
+        val newSystemMouseIds = colony.genotypingSamples.filter { it.batchId in activeBatchIds }.map { it.mouseId }.toSet()
+        val pendingClip = (newPending + (legacyPending - newSystemMouseIds)).size
         val incomplete = MouseIncompleteHelper.getStats(colony.mice).totalIncomplete
         val anomalies = buildList {
-            val duplicateIds = colony.mice.filter { it.status == MouseStatus.ALIVE }
+            val duplicateIds = colony.mice.filter { it.status == MouseStatus.ALIVE || it.status == MouseStatus.BREEDING }
                 .map { toeKey(it.toeId) }
                 .filter { it.isNotBlank() }
                 .groupingBy { it }.eachCount().filterValues { it > 1 }.keys.sorted()
@@ -162,7 +162,7 @@ object OverviewSummaryHelper {
                     "存在未接受的基因型冲突：" + conflictIds.joinToString("、"), targetRoute = AppRoute.GENOTYPING)
             )
             val cageAnomalies = colony.cageChangeSheets.filter { it.status !in setOf("已取消", "cancelled", "canceled") }
-                .flatMap { it.records }.filter { it.confirmStatus == "异常待跟进" || it.confirm == "异常待跟进" }
+                .flatMap { it.records }.filter { it.confirm == "异常待跟进" }
                 .map { it.cageId }.distinct()
             if (cageAnomalies.isNotEmpty()) add(
                 LabAnomalyItem(LabAnomalyType.CAGE_CHANGE_ANOMALY, "换笼周单异常", "换笼周单", cageAnomalies.size,
@@ -179,13 +179,15 @@ object OverviewSummaryHelper {
     }
 
     private fun miceInZone(colony: ColonySnapshot, selectedZone: String): List<Mouse> {
-        if (selectedZone == ALL_ZONES) return colony.mice
         val cageIds = cagesInZone(colony, selectedZone).map { it.id }.toSet()
         return colony.mice.filter { it.cageId in cageIds }
     }
 
     private fun cagesInZone(colony: ColonySnapshot, selectedZone: String): List<Cage> {
-        if (selectedZone == ALL_ZONES) return colony.cages
+        if (selectedZone == ALL_ZONES) {
+            val activeZones = colony.zones
+            return if (activeZones.isEmpty()) colony.cages else colony.cages.filter { cage -> activeZones.any { it.name == cage.zone || it.id == cage.zone || it.code == cage.zone } }
+        }
         val zone = colony.zones.firstOrNull {
             it.id == selectedZone || it.name == selectedZone || it.code == selectedZone
         }

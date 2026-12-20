@@ -1077,7 +1077,7 @@ class ColonyRepository(
             val row = mouseRows.optJSONObject(i) ?: throw IllegalArgumentException("mice[$i] 不是对象")
             val oldId = row.optString("id").trim()
             val toe = row.optString("toeId", oldId).ifBlank { oldId }
-            val id = if (isInternalMouseId(oldId)) oldId.also { preserved += it } else (prefix + next++.toString().padStart(6, '0'))
+            val id = if (isInternalMouseId(oldId)) oldId.also { preserved += it } else (prefix + (next++).toString().padStart(6, '0'))
             idMap.getOrPut(oldId) { mutableListOf() }.add(id)
             val key = toeKey(toe)
             if (key.isNotBlank()) toeGroups.getOrPut(key) { mutableListOf() }.add(id)
