@@ -7,6 +7,8 @@ import com.example.ai.MouseAiParser
 import com.example.data.ActionType
 import com.example.data.Litter
 import com.example.data.MouseGender
+import com.example.data.Mouse
+import com.example.data.MouseStatus
 import com.example.data.ProposedAction
 import com.example.data.ColonyRepository
 import com.example.data.MouseLabDatabase
@@ -26,6 +28,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -264,5 +267,84 @@ class AiAssistantRegressionTest {
         repo.rejectPendingConfirmation(conf.id)
         assertTrue(repo.executeConfirmation(conf).summary.contains("未重复执行"))
         assertEquals(before, repo.getMiceSnapshot().size)
+    }
+
+    @Test
+    fun duplicateToeNumberRequiresSelectionEvenWhenOnlyOneMouseIsAlive() = runTest {
+        repo.ensureSeeded()
+        val alive = repo.saveMouse(Mouse(toeId = "9137", cageId = "E1", status = MouseStatus.ALIVE), true)
+        val dead = repo.saveMouse(Mouse(toeId = "9137", cageId = "E2", status = MouseStatus.DEAD), true)
+        val unrelated = repo.saveMouse(Mouse(toeId = "9138", cageId = "E1"), true)
+        val parser = MouseAiParser()
+        val conf = confirmation(action(ActionType.TRANSFER_CAGE, """{"mouseIds":["9137"],"targetCage":"E3"}"""))
+        val checked = parser.resolveActionAmbiguities(conf, repo.getMiceSnapshot())
+        assertTrue(checked.hasClarificationNeeded)
+        val group = checked.actions.single().payloadObj().getJSONArray("ambiguousCandidates").getJSONObject(0)
+        assertEquals(2, group.getJSONArray("candidates").length())
+        val wrong = parser.resolvePendingActionCandidate(checked, checked.actions.single().id, "9137", unrelated.id, repo.getMiceSnapshot())
+        assertTrue(wrong.hasClarificationNeeded)
+        val correct = parser.resolvePendingActionCandidate(checked, checked.actions.single().id, "9137", alive.id, repo.getMiceSnapshot())
+        assertFalse(correct.hasClarificationNeeded)
+        repo.executeConfirmation(correct)
+        assertEquals("E3", repo.getMiceSnapshot().first { it.id == alive.id }.cageId)
+        assertEquals("E2", repo.getMiceSnapshot().first { it.id == dead.id }.cageId)
+    }
+
+    @Test
+    fun missingInternalIdAndConflictingCageNeverFallBackToToeNumber() = runTest {
+        repo.ensureSeeded()
+        val mouse = repo.saveMouse(Mouse(toeId = "9137", cageId = "E1", gender = MouseGender.M), true)
+        val parser = MouseAiParser()
+        val missingId = "M-2099-009137"
+        val hallucinated = confirmation(action(ActionType.UPDATE_MOUSE,
+            """{"mouseId":"$missingId","toeId":"9137","gender":"F"}"""))
+        val checked = parser.resolveActionAmbiguities(hallucinated, repo.getMiceSnapshot())
+        assertTrue(checked.hasClarificationNeeded)
+        // Repository must also reject an unvalidated caller, independently of the parser.
+        assertTrue(repo.executeConfirmation(hallucinated).summary.contains("未执行"))
+        assertEquals(MouseGender.M, repo.getMiceSnapshot().first { it.id == mouse.id }.gender)
+        val wrongCage = confirmation(action(ActionType.TRANSFER_CAGE,
+            """{"mouseIds":["9137"],"sourceCage":"E2","targetCage":"E3"}"""))
+        assertTrue(parser.resolveActionAmbiguities(wrongCage, repo.getMiceSnapshot()).hasClarificationNeeded)
+        assertTrue(repo.executeConfirmation(wrongCage).summary.contains("未执行"))
+        assertEquals("E1", repo.getMiceSnapshot().first { it.id == mouse.id }.cageId)
+    }
+
+    @Test
+    fun invalidMemberBlocksWholeMultiMouseActionAndValidBatchUpdatesAll() = runTest {
+        repo.ensureSeeded()
+        val first = repo.saveMouse(Mouse(toeId = "9167", cageId = "E1", gender = MouseGender.M), true)
+        val second = repo.saveMouse(Mouse(toeId = "9168", cageId = "E1", gender = MouseGender.M), true)
+        val invalid = confirmation(action(ActionType.TRANSFER_CAGE,
+            """{"mouseIds":["${first.id}","M-2099-999999"],"targetCage":"E3"}"""))
+        assertTrue(repo.executeConfirmation(invalid).summary.contains("未执行"))
+        assertEquals("E1", repo.getMiceSnapshot().first { it.id == first.id }.cageId)
+        val batch = confirmation(action(ActionType.UPDATE_MOUSE,
+            """{"mouseIds":["${first.id}","${second.id}"],"gender":"F"}"""))
+        val result = repo.executeConfirmation(batch)
+        assertTrue(result.summary.contains("已执行 1 项"))
+        assertTrue(repo.getMiceSnapshot().filter { it.id == first.id || it.id == second.id }.all { it.gender == MouseGender.F })
+    }
+
+    @Test
+    fun renameLitterPreservesLinkedMouseIdentityAndDoesNotOverwriteExistingLitter() = runTest {
+        repo.ensureSeeded()
+        repo.upsertLitter(Litter(id = "9810", cageId = "E1", birthCount = 4, birthDate = "2026-11-30"))
+        repo.upsertLitter(Litter(id = "9811", cageId = "E2", birthCount = 2, birthDate = "2026-12-01"))
+        val mouse = repo.saveMouse(Mouse(toeId = "9190", cageId = "E1", litterId = "9810"), true)
+        val colliding = confirmation(action(ActionType.RENAME_LITTER,
+            """{"litterId":"9810","newLitterId":"9811"}"""))
+        assertTrue(repo.executeConfirmation(colliding).summary.contains("未执行"))
+        assertEquals(4, db.colonyDao().getLitterById("9810")?.birthCount)
+        assertEquals(2, db.colonyDao().getLitterById("9811")?.birthCount)
+        val renamed = confirmation(action(ActionType.RENAME_LITTER,
+            """{"litterId":"9810","newLitterId":"9812"}"""))
+        val result = repo.executeConfirmation(renamed)
+        assertNull(db.colonyDao().getLitterById("9810"))
+        assertEquals(4, db.colonyDao().getLitterById("9812")?.birthCount)
+        val linked = repo.getMiceSnapshot().first { it.id == mouse.id }
+        assertEquals("9812", linked.litterId)
+        assertEquals(mouse.toeId, linked.toeId)
+        assertTrue(result.logs.any { it.eventType == ActionType.RENAME_LITTER && it.targetLitter == "9812" })
     }
 }

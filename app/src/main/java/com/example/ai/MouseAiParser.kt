@@ -80,7 +80,7 @@ private const val SYSTEM_INSTRUCTION = """
    - 窝号重命名: 改名为/重命名为/变更编号为 -> rename_litter，payloadJson: {"litterId":"5659","newLitterId":"231"}。
    - 批量基因鉴定结果: batch_genotype，payloadJson: {"items":[{"mouseId":"0545","genotype":"ErbB4-flox F/F; Villin-Cre +/-","recommendation":"keep"}]}。
    - 单个基因鉴定结果: genotype_entry。
-   - 修改小鼠属性 (性别/品系/出生日期/窝号/状态/剪趾编号，如 "568 569 判定为处死" -> status:"已处死"，"把653剪趾号改为700" -> toeId:"700"): update_mouse。
+   - 修改小鼠属性 (性别/品系/出生日期/窝号/状态/剪趾编号，如 "568 569 判定为处死" -> status:"已处死"，"把653剪趾号改为700" -> newToeId:"700"): update_mouse。
    - 追加备注: update_mouse_notes。
    - 实验取材: tissue_sampling。
    - 配繁控制: start_breeding / end_breeding。
@@ -294,7 +294,6 @@ class MouseAiParser {
      *     populates `ambiguousCandidates` in payloadJson and descriptive `clarificationPrompt`.
      */
     fun resolveActionAmbiguities(conf: PendingConfirmation, mice: List<Mouse>): PendingConfirmation {
-        if (mice.isEmpty()) return conf
         val updatedActions = conf.actions.map { act -> resolveSingleActionRefs(act, mice) }
         return conf.copy(
             actions = updatedActions,
@@ -310,28 +309,20 @@ class MouseAiParser {
     ): List<Mouse> {
         val clean = ref.trim()
         if (clean.isEmpty()) return emptyList()
-        // 1. Exact internal mouseId match
+        val cleanCage = cageHint?.trim()?.takeIf { it.isNotEmpty() }
+        fun matchesCage(mouse: Mouse): Boolean =
+            cleanCage == null || mouse.cageId.equals(cleanCage, ignoreCase = true)
+
+        // An explicitly referenced internal ID must resolve exactly. Never fall
+        // back to the ID suffix as a toe number or ignore a conflicting cage.
         val byInternal = mice.find { it.id.equals(clean, ignoreCase = true) }
-        if (byInternal != null) return listOf(byInternal)
+        if (byInternal != null) return if (matchesCage(byInternal)) listOf(byInternal) else emptyList()
+        if (isInternalMouseId(clean)) return emptyList()
 
-        // 2. Match by business toeId (or tail fallback if an AI hallucinated M-YYYY-xxxx that doesn't exist)
-        val rawHits = mice.filter { toeMatches(it.toeId, clean) }.ifEmpty {
-            if (isInternalMouseId(clean)) {
-                val tail = clean.substringAfterLast('-')
-                mice.filter { toeMatches(it.toeId, tail) }
-            } else emptyList()
-        }
-        if (rawHits.isEmpty()) return emptyList()
-
-        val aliveScoped = if (preferAlive) rawHits.filter { isMouseAlive(it.status) }.ifEmpty { rawHits } else rawHits
-        val cleanCage = cageHint?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
-        return if (cleanCage != null) {
-            val inCage = aliveScoped.filter { it.cageId.equals(cleanCage, ignoreCase = true) }
-            // Narrow to cage only if cage actually has matches; if cageHint didn't help, keep aliveScoped
-            inCage.ifEmpty { aliveScoped }
-        } else {
-            aliveScoped
-        }
+        val rawHits = mice.filter { toeMatches(it.toeId, clean) && matchesCage(it) }
+        // Alive-first is a presentation order only; it must not discard a
+        // same-number dead/sacrificed mouse and silently choose another animal.
+        return if (preferAlive) rawHits.sortedByDescending { isMouseAlive(it.status) } else rawHits
     }
 
     private fun buildCandidateJson(m: Mouse): JSONObject = JSONObject().apply {
@@ -376,10 +367,18 @@ class MouseAiParser {
             val items = p.optJSONArray("items") ?: return action
             val ambGroups = JSONArray()
             val promptLines = mutableListOf<String>()
+            val missingRefs = mutableListOf<String>()
             for (i in 0 until items.length()) {
-                val item = items.optJSONObject(i) ?: continue
+                val item = items.optJSONObject(i)
+                if (item == null) {
+                    missingRefs.add("第 ${i + 1} 条无效")
+                    continue
+                }
                 val ref = item.optString("mouseId").ifBlank { item.optString("toeId") }.trim()
-                if (ref.isEmpty()) continue
+                if (ref.isEmpty()) {
+                    missingRefs.add("第 ${i + 1} 条缺少编号")
+                    continue
+                }
                 val hits = findCandidatesForRef(ref, mice, cageHint = null, preferAlive = true)
                 when {
                     hits.size == 1 -> {
@@ -400,19 +399,23 @@ class MouseAiParser {
                         }
                         promptLines.add("剪趾号「$ref」匹配到 ${hits.size} 只小鼠：$candText")
                     }
+                    else -> missingRefs.add(ref)
                 }
             }
-            return if (ambGroups.length() > 0) {
-                p.put("ambiguousCandidates", ambGroups)
+            return if (ambGroups.length() > 0 || missingRefs.isNotEmpty()) {
+                if (ambGroups.length() > 0) p.put("ambiguousCandidates", ambGroups) else p.remove("ambiguousCandidates")
                 val basePrompt = action.clarificationPrompt.takeIf { it.isNotBlank() && !it.startsWith("检测到重号") }
                 val combinedPrompt = listOfNotNull(
-                    "检测到重号剪趾编号，无法自动确定个体，请指定具体小鼠：\n${promptLines.joinToString("\n")}",
+                    if (promptLines.isNotEmpty()) "检测到重号剪趾编号，无法自动确定个体，请指定具体小鼠：\n${promptLines.joinToString("\n")}" else null,
+                    if (missingRefs.isNotEmpty()) "未找到对应小鼠：${missingRefs.joinToString("、")}，请重新核对编号" else null,
                     basePrompt
                 ).joinToString("\n")
                 action.copy(
                     payloadJson = p.toString(),
                     needsClarification = true,
-                    missingFields = (action.missingFields + "ambiguousMouseId").distinct(),
+                    missingFields = (action.missingFields +
+                        (if (ambGroups.length() > 0) listOf("ambiguousMouseId") else emptyList()) +
+                        (if (missingRefs.isNotEmpty()) listOf("unresolvedMouseId") else emptyList())).distinct(),
                     clarificationPrompt = combinedPrompt
                 )
             } else {
@@ -442,6 +445,7 @@ class MouseAiParser {
         val resolvedRefs = mutableListOf<String>()
         val ambGroups = JSONArray()
         val promptLines = mutableListOf<String>()
+        val missingRefs = mutableListOf<String>()
 
         for (ref in refs) {
             val hits = findCandidatesForRef(ref, mice, cageHint = cageHint, preferAlive = preferAlive)
@@ -465,6 +469,7 @@ class MouseAiParser {
                 }
                 else -> {
                     if (ref !in resolvedRefs) resolvedRefs.add(ref)
+                    missingRefs.add(ref)
                 }
             }
         }
@@ -475,17 +480,20 @@ class MouseAiParser {
             p.put("mouseIds", JSONArray(resolvedRefs))
         }
 
-        return if (ambGroups.length() > 0) {
-            p.put("ambiguousCandidates", ambGroups)
+        return if (ambGroups.length() > 0 || missingRefs.isNotEmpty()) {
+            if (ambGroups.length() > 0) p.put("ambiguousCandidates", ambGroups) else p.remove("ambiguousCandidates")
             val basePrompt = action.clarificationPrompt.takeIf { it.isNotBlank() && !it.startsWith("检测到重号") }
             val combinedPrompt = listOfNotNull(
-                "检测到重号剪趾编号，无法自动确定个体，请指定具体小鼠：\n${promptLines.joinToString("\n")}",
+                if (promptLines.isNotEmpty()) "检测到重号剪趾编号，无法自动确定个体，请指定具体小鼠：\n${promptLines.joinToString("\n")}" else null,
+                if (missingRefs.isNotEmpty()) "未找到对应小鼠或指定笼位不匹配：${missingRefs.joinToString("、")}，请重新核对" else null,
                 basePrompt
             ).joinToString("\n")
             action.copy(
                 payloadJson = p.toString(),
                 needsClarification = true,
-                missingFields = (action.missingFields + "ambiguousMouseId").distinct(),
+                missingFields = (action.missingFields +
+                    (if (ambGroups.length() > 0) listOf("ambiguousMouseId") else emptyList()) +
+                    (if (missingRefs.isNotEmpty()) listOf("unresolvedMouseId") else emptyList())).distinct(),
                 clarificationPrompt = combinedPrompt
             )
         } else {
@@ -504,8 +512,21 @@ class MouseAiParser {
         chosenMouseId: String,
         mice: List<Mouse>
     ): PendingConfirmation {
-        val chosen = mice.find { it.id.equals(chosenMouseId, ignoreCase = true) }
-        val canonicalId = chosen?.id ?: chosenMouseId
+        val chosen = mice.find { it.id.equals(chosenMouseId, ignoreCase = true) } ?: return conf
+        val action = conf.actions.firstOrNull { it.id == actionId } ?: return conf
+        val groups = action.payloadObj().optJSONArray("ambiguousCandidates") ?: return conf
+        val allowed = (0 until groups.length()).any { i ->
+            val group = groups.optJSONObject(i)
+            if (group == null || !group.optString("queryRef").equals(queryRef, ignoreCase = true)) false
+            else {
+                val candidates = group.optJSONArray("candidates") ?: JSONArray()
+                (0 until candidates.length()).any { index ->
+                    candidates.optJSONObject(index)?.optString("mouseId")?.equals(chosen.id, ignoreCase = true) == true
+                }
+            }
+        }
+        if (!allowed) return conf
+        val canonicalId = chosen.id
         val nextActions = conf.actions.map { act ->
             if (act.id != actionId) return@map act
             val p = act.payloadObj()
@@ -517,7 +538,7 @@ class MouseAiParser {
                     val ref = item.optString("mouseId").ifBlank { item.optString("toeId") }
                     if (ref.equals(queryRef, ignoreCase = true) || toeMatches(ref, queryRef)) {
                         item.put("mouseId", canonicalId)
-                        if (chosen != null) item.put("toeId", chosen.toeId)
+                        item.put("toeId", chosen.toeId)
                     }
                 }
             } else {
@@ -576,9 +597,7 @@ class MouseAiParser {
                 "检测到重号剪趾编号，无法自动确定个体，请指定具体小鼠：\n${lines.joinToString("\n")}"
             }
 
-            val labelNote = if (chosen != null) {
-                "${chosen.toeId.ifBlank { "未编号" }}(${chosen.id})"
-            } else canonicalId
+            val labelNote = "${chosen.toeId.ifBlank { "未编号" }}(${chosen.id})"
             val nextSummary = if (act.summary.contains("-> $canonicalId")) {
                 act.summary
             } else {

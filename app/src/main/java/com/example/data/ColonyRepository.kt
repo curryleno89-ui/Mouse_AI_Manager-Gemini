@@ -303,22 +303,33 @@ class ColonyRepository(
 
     private suspend fun resolveSingleTargetMouse(
         mouseIdHint: String,
-        toeIdHint: String,
-        preferAlive: Boolean = true
+        toeIdHint: String
     ): Mouse? {
         val all = getMiceSnapshot()
-        if (mouseIdHint.isNotBlank()) {
-            all.firstOrNull { it.id.equals(mouseIdHint.trim(), ignoreCase = true) }?.let { return it }
+        val ref = mouseIdHint.ifBlank { toeIdHint }.trim()
+        if (ref.isBlank()) return null
+        all.firstOrNull { it.id.equals(ref, ignoreCase = true) }?.let { return it }
+        if (isInternalMouseId(ref)) return null
+        // A different liveness status does not make a duplicate toeId unique.
+        return all.filter { toeMatches(it.toeId, ref) }.singleOrNull()
+    }
+
+    private suspend fun resolveActionTargets(p: JSONObject, expectedCage: String = ""): List<Mouse> {
+        val array = p.optJSONArray("mouseIds") ?: p.optJSONArray("toeIds")
+        val refs = if (array != null && array.length() > 0) {
+            (0 until array.length()).map { array.optString(it) }
+        } else {
+            listOf(p.optString("mouseId").ifBlank { p.optString("toeId", p.optString("id")) })
         }
-        if (toeIdHint.isNotBlank()) {
-            val matches = all.filter { toeMatches(it.toeId, toeIdHint) }
-            if (matches.size == 1) return matches.first()
-            if (preferAlive) {
-                val alive = matches.filter { isMouseAlive(it.status) }
-                if (alive.size == 1) return alive.first()
+        val resolved = mutableListOf<Mouse>()
+        for (ref in refs) {
+            val mouse = resolveSingleTargetMouse(ref, ref) ?: return emptyList()
+            if (expectedCage.isNotBlank() && !mouse.cageId.equals(expectedCage.trim(), ignoreCase = true)) {
+                return emptyList()
             }
+            resolved += mouse
         }
-        return null
+        return resolved.distinctBy { it.id }
     }
 
     // ==================== Mouse CRUD ====================
@@ -889,7 +900,7 @@ class ColonyRepository(
             ActionType.UPDATE_MOUSE, ActionType.UPDATE_MOUSE_NOTES,
             ActionType.DELETE_MOUSE, ActionType.TRANSFER_CAGE,
             ActionType.MARK_DEATH, ActionType.UNMARK_DEATH, ActionType.ADD_LITTER,
-            ActionType.UPDATE_LITTER, ActionType.UNMARK_LITTER_DEATH,
+            ActionType.UPDATE_LITTER, ActionType.UNMARK_LITTER_DEATH, ActionType.RENAME_LITTER,
             ActionType.NUMBER_LITTER, ActionType.WEAN_LITTER, ActionType.GENOTYPE_ENTRY,
             ActionType.TISSUE_SAMPLING, ActionType.DELETE_CAGE, ActionType.BATCH_TRANSFER_ZONE
         )
@@ -1026,44 +1037,39 @@ class ColonyRepository(
                     }
                 }
                 ActionType.UPDATE_MOUSE, ActionType.UPDATE_MOUSE_NOTES -> {
-                    val target = resolveSingleTargetMouse(p.optString("mouseId"), p.optString("toeId", p.optString("id")))
-                    if (target != null) {
-                        updateMouseFields(
-                            mouseId = target.id,
-                            toeId = if (p.has("newToeId")) p.optString("newToeId") else null,
-                            gender = if (p.has("gender")) p.optString("gender") else null,
-                            strain = if (p.has("strain")) p.optString("strain") else null,
-                            genotype = if (p.has("genotype")) p.optString("genotype") else null,
-                            cageId = if (p.has("cageId")) p.optString("cageId") else null,
-                            birthDate = if (p.has("birthDate")) p.optString("birthDate") else null,
-                            litterId = if (p.has("litterId")) p.optString("litterId") else null,
-                            status = if (p.has("status")) p.optString("status") else null,
-                            notes = if (p.has("notes")) p.optString("notes") else null
-                        )
-                        logs += recordAudit(action.type, listOf(target.id), target.cageId, details = action.summary.ifBlank { "更新小鼠 ${mouseToeDisplay(target)}" }, operatorPrompt = conf.originalPrompt)
+                    val targets = resolveActionTargets(p)
+                    val hasUpdates = listOf("newToeId", "gender", "strain", "genotype", "cageId", "birthDate", "litterId", "status", "notes").any { p.has(it) }
+                    if (targets.isNotEmpty() && hasUpdates) {
+                        for (target in targets) {
+                            updateMouseFields(
+                                mouseId = target.id,
+                                toeId = if (p.has("newToeId")) p.optString("newToeId") else null,
+                                gender = if (p.has("gender")) p.optString("gender") else null,
+                                strain = if (p.has("strain")) p.optString("strain") else null,
+                                genotype = if (p.has("genotype")) p.optString("genotype") else null,
+                                cageId = if (p.has("cageId")) p.optString("cageId") else null,
+                                birthDate = if (p.has("birthDate")) p.optString("birthDate") else null,
+                                litterId = if (p.has("litterId")) p.optString("litterId") else null,
+                                status = if (p.has("status")) p.optString("status") else null,
+                                notes = if (p.has("notes")) p.optString("notes") else null
+                            )
+                        }
+                        logs += recordAudit(action.type, targets.map { it.id }, details = action.summary.ifBlank { "更新 ${targets.size} 只小鼠" }, operatorPrompt = conf.originalPrompt)
                         applied++
                     }
                 }
                 ActionType.DELETE_MOUSE -> {
-                    val target = resolveSingleTargetMouse(p.optString("mouseId"), p.optString("toeId", p.optString("id")), preferAlive = false)
-                    if (target != null) {
-                        deleteMicePermanently(listOf(target.id))
-                        logs += recordAudit(action.type, listOf(target.id), target.cageId, details = action.summary.ifBlank { "删除小鼠 ${mouseToeDisplay(target)}" }, operatorPrompt = conf.originalPrompt)
+                    val targets = resolveActionTargets(p)
+                    if (targets.isNotEmpty()) {
+                        val ids = targets.map { it.id }
+                        deleteMicePermanently(ids)
+                        logs += recordAudit(action.type, ids, details = action.summary.ifBlank { "删除 ${ids.size} 只小鼠" }, operatorPrompt = conf.originalPrompt)
                         applied++
                     }
                 }
                 ActionType.TRANSFER_CAGE -> {
                     val targetCage = p.optString("targetCage", p.optString("cageId"))
-                    val ids = mutableListOf<String>()
-                    val explicitIds = p.optJSONArray("mouseIds")
-                    if (explicitIds != null && explicitIds.length() > 0) {
-                        for (i in 0 until explicitIds.length()) {
-                            val tok = explicitIds.optString(i)
-                            resolveSingleTargetMouse(tok, tok)?.let { ids += it.id }
-                        }
-                    } else {
-                        resolveSingleTargetMouse(p.optString("mouseId"), p.optString("toeId"))?.let { ids += it.id }
-                    }
+                    val ids = resolveActionTargets(p, p.optString("sourceCage")).map { it.id }
                     if (ids.isNotEmpty() && targetCage.isNotBlank()) {
                         batchUpdateMice(ids, targetCage = targetCage)
                         logs += recordAudit(action.type, ids, targetCage, details = action.summary.ifBlank { "转移 ${ids.size} 只小鼠至 $targetCage" }, operatorPrompt = conf.originalPrompt)
@@ -1073,16 +1079,7 @@ class ColonyRepository(
                 ActionType.MARK_DEATH -> {
                     val status = p.optString("status", MouseStatus.DEAD)
                     val reason = p.optString("reason")
-                    val ids = mutableListOf<String>()
-                    val explicit = p.optJSONArray("mouseIds")
-                    if (explicit != null && explicit.length() > 0) {
-                        for (i in 0 until explicit.length()) {
-                            val tok = explicit.optString(i)
-                            resolveSingleTargetMouse(tok, tok)?.let { ids += it.id }
-                        }
-                    } else {
-                        resolveSingleTargetMouse(p.optString("mouseId"), p.optString("toeId"))?.let { ids += it.id }
-                    }
+                    val ids = resolveActionTargets(p, p.optString("cageId")).map { it.id }
                     if (ids.isNotEmpty()) {
                         markMiceDead(ids, status, reason)
                         logs += recordAudit(action.type, ids, details = action.summary.ifBlank { "标记 ${ids.size} 只小鼠为 $status" }, operatorPrompt = conf.originalPrompt)
@@ -1090,9 +1087,9 @@ class ColonyRepository(
                     }
                 }
                 ActionType.UNMARK_DEATH -> {
-                    val target = resolveSingleTargetMouse(p.optString("mouseId"), p.optString("toeId"), preferAlive = false)
-                    if (target != null) {
-                        restoreMiceAlive(listOf(target.id), p.optString("targetCage"))
+                    val ids = resolveActionTargets(p).map { it.id }
+                    if (ids.isNotEmpty()) {
+                        restoreMiceAlive(ids, p.optString("targetCage").ifBlank { null })
                         applied++
                     }
                 }
@@ -1128,6 +1125,19 @@ class ColonyRepository(
                         continue
                     }
                     adjustLitterCounts(lid, newRem, deadDelta)
+                    applied++
+                }
+                ActionType.RENAME_LITTER -> {
+                    val oldId = normalizeLitterId(p.optString("litterId"))
+                    val newId = normalizeLitterId(p.optString("newLitterId"))
+                    val renamed = dao.renameLitterAndMouseLinks(oldId, newId, nowIso())
+                    if (renamed == null) {
+                        skipped += "窝号重命名失败：原窝不存在、新窝号无效或已被使用"
+                        continue
+                    }
+                    logs += recordAudit(action.type, renamed, targetLitter = newId,
+                        details = "窝号 L$oldId 重命名为 L$newId，更新 ${renamed.size} 只关联小鼠",
+                        operatorPrompt = conf.originalPrompt)
                     applied++
                 }
                 ActionType.UNMARK_LITTER_DEATH -> {
@@ -1199,11 +1209,7 @@ class ColonyRepository(
                     }
                 }
                 ActionType.TISSUE_SAMPLING -> {
-                    val arr = p.optJSONArray("mouseIds") ?: JSONArray()
-                    val ids = (0 until arr.length()).mapNotNull { i ->
-                        val tok = arr.optString(i)
-                        resolveSingleTargetMouse(tok, tok)?.id
-                    }
+                    val ids = resolveActionTargets(p).map { it.id }
                     if (ids.isNotEmpty()) {
                         registerGenotypeSampling(ids, p.optString("samplingDate", todayIso()), p.optString("operator", "实验员"), p.optString("notes"))
                         applied++

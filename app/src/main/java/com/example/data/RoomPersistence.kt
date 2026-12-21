@@ -11,6 +11,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
@@ -649,6 +650,26 @@ interface ColonyDao {
 
     @Query("DELETE FROM litters")
     suspend fun clearLitters()
+
+    // Rename the live litter record and its live mouse references atomically.
+    // Historical audit logs and exported/sampling snapshots remain unchanged.
+    @Transaction
+    suspend fun renameLitterAndMouseLinks(oldId: String, newId: String, now: String): List<String>? {
+        if (oldId.isBlank() || newId.isBlank() || oldId == newId) return null
+        val litters = getLitters()
+        val existing = litters.filter { normalizeLitterId(it.id) == oldId }.singleOrNull() ?: return null
+        if (litters.any { normalizeLitterId(it.id) == newId }) return null
+        val mice = getMice()
+        // Do not adopt existing orphan mouse links under the new identifier.
+        if (mice.any { normalizeLitterId(it.litterId) == newId }) return null
+        val linked = mice.filter { normalizeLitterId(it.litterId) == oldId }
+        upsertLitter(existing.copy(id = newId))
+        if (linked.isNotEmpty()) {
+            upsertMice(linked.map { it.copy(litterId = newId, updatedAt = now) })
+        }
+        deleteLitter(existing.id)
+        return linked.map { it.id }
+    }
 
     @Query("SELECT * FROM genotype_tests")
     fun observeGenotypeTests(): Flow<List<GenotypeTestEntity>>
