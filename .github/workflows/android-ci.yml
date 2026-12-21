@@ -1,0 +1,104 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main, "maintenance/**", "feature/**", "fix/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    name: Unit tests and debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Android SDK 36 is installed
+        shell: bash
+        run: |
+          if [ ! -d "$ANDROID_HOME/platforms/android-36" ]; then
+            sdkmanager "platforms;android-36"
+          fi
+          chmod +x ./gradlew
+
+      # CI does not need live Firebase credentials or a user's signing key.
+      # Keep the existing local signing configuration unchanged.
+      - name: Prepare offline CI build configuration
+        shell: bash
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android CI Debug,O=Android,C=US" >/dev/null 2>&1
+          fi
+          if [ ! -f app/google-services.json ]; then
+            cat > app/google-services.json <<'JSON'
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "mouselab-ci-placeholder",
+              "storage_bucket": "mouselab-ci-placeholder.invalid"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
+                  "android_client_info": {
+                    "package_name": "com.aistudio.mouselab.krxpzm"
+                  }
+                },
+                "api_key": [{"current_key": "CI_ONLY_NOT_A_REAL_API_KEY"}]
+              }
+            ],
+            "configuration_version": "1"
+          }
+          JSON
+          fi
+
+      - name: Run all Android unit tests
+        run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
+
+      - name: Build debug APK after tests pass
+        run: ./gradlew --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-unit-test-reports
+          path: |
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload offline verification APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-ci-offline-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
