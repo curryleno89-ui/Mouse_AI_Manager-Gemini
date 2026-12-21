@@ -1,6 +1,6 @@
 ---
 name: AI-assisted engineering task
-about: A scoped task for the controlled Gemini implementation + OpenAI review workflow
+about: A scoped task for the controlled Gemini implementation workflow
 title: "[AI Task] "
 labels: ["ai-task"]
 assignees: []
