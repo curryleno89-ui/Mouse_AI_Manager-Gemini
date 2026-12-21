@@ -563,32 +563,28 @@ fun WeaningAssistantScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WeanLitterDetailDialog(
+internal fun WeanLitterDetailDialog(
     litter: Litter,
     colony: ColonySnapshot,
     onConfirm: (List<ColonyRepository.PupWeanSpec>) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val startSerial = remember(colony.mice) { nextMouseSerial(colony.mice) }
     val defaultStrain = remember(colony.mice, litter) {
         val parent = colony.mice.find { it.id == litter.damId || it.id == litter.sireId }
-        parent?.strain ?: "C57BL/6J"
+        parent?.strain.orEmpty()
     }
     var pupCount by remember(litter) { mutableIntStateOf(litter.count.coerceIn(1, 16)) }
-    var maleCage by remember { mutableStateOf("E3") }
-    var femaleCage by remember { mutableStateOf("E4") }
+    var maleCage by remember { mutableStateOf("") }
+    var femaleCage by remember { mutableStateOf("") }
     var showCagePickerTarget by remember { mutableStateOf<Int?>(null) } // -1=maleCage, -2=femaleCage, >=0=row idx
 
     var rows by remember(litter, pupCount) {
-        val ids = buildNumberedIds(startSerial.toString(), pupCount)
-        val half = pupCount / 2
         mutableStateOf(
-            ids.mapIndexed { idx, toe ->
-                val isMale = idx < half
+            List(pupCount) {
                 PupDraftRow(
-                    toeId = toe,
-                    gender = if (isMale) MouseGender.M else MouseGender.F,
-                    targetCage = if (isMale) maleCage else femaleCage,
+                    toeId = "",
+                    gender = MouseGender.UNKNOWN,
+                    targetCage = "",
                     strain = defaultStrain,
                     genotype = "待鉴定"
                 )
@@ -645,7 +641,7 @@ private fun WeanLitterDetailDialog(
                     Text("本次离乳只数：", style = MaterialTheme.typography.labelMedium)
                     OutlinedButton(onClick = { if (pupCount > 1) pupCount-- }, modifier = Modifier.heightIn(min = 40.dp)) { Text("-") }
                     Text("$pupCount", style = MaterialTheme.typography.titleSmall)
-                    OutlinedButton(onClick = { if (pupCount < max(16, litter.count)) pupCount++ }, modifier = Modifier.heightIn(min = 40.dp)) { Text("+") }
+                    OutlinedButton(onClick = { if (pupCount < litter.count) pupCount++ }, modifier = Modifier.heightIn(min = 40.dp)) { Text("+") }
                 }
 
                 HorizontalDivider(color = SlateBorder)
@@ -675,11 +671,11 @@ private fun WeanLitterDetailDialog(
                                     }
                                 }
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
-                                    listOf(MouseGender.M to "♂ 公", MouseGender.F to "♀ 母").forEach { (g, lbl) ->
+                                    listOf(MouseGender.M to "♂ 公", MouseGender.F to "♀ 母", MouseGender.UNKNOWN to "未定").forEach { (g, lbl) ->
                                         FilterChip(
                                             selected = row.gender == g,
                                             onClick = {
-                                                val nextCage = if (g == MouseGender.M) maleCage else femaleCage
+                                                val nextCage = when (g) { MouseGender.M -> maleCage; MouseGender.F -> femaleCage; else -> row.targetCage }
                                                 rows = rows.toMutableList().also { it[idx] = row.copy(gender = g, targetCage = nextCage) }
                                             },
                                             label = { Text(lbl) }
@@ -692,6 +688,7 @@ private fun WeanLitterDetailDialog(
                 }
 
                 Button(
+                    enabled = rows.isNotEmpty() && rows.size <= litter.count && rows.all { it.targetCage.isNotBlank() },
                     onClick = {
                         onConfirm(
                             rows.map {

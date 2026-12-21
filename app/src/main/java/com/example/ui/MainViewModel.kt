@@ -380,8 +380,8 @@ class MainViewModel(
     }
 
     fun adjustLitterCounts(litterId: String, newRemaining: Int? = null, deadDelta: Int = 0) = viewModelScope.launch {
-        repository.adjustLitterCounts(litterId, newRemaining, deadDelta)
-        _bannerNotice.value = "已更新窝 $litterId 幼鼠数量"
+        val saved = repository.adjustLitterCounts(litterId, newRemaining, deadDelta)
+        _bannerNotice.value = if (saved) "已更新窝 $litterId 幼鼠数量" else "未保存：数量超出当前范围或窝已不存在"
     }
 
     fun deleteLitter(litterId: String) = viewModelScope.launch {
@@ -389,9 +389,10 @@ class MainViewModel(
         _bannerNotice.value = "已删除窝记录 $litterId"
     }
 
-    fun weanLitterDetailed(litter: Litter, pups: List<ColonyRepository.PupWeanSpec>) = viewModelScope.launch {
-        repository.weanLitterDetailed(litter, pups)
-        _bannerNotice.value = "已完成窝 ${litter.id} 离乳分笼（${pups.size} 只）"
+    fun weanLitterDetailed(litter: Litter, pups: List<ColonyRepository.PupWeanSpec>, eventType: String = com.example.data.ActionType.WEAN_LITTER) = viewModelScope.launch {
+        val log = repository.weanLitterDetailed(litter, pups, eventType)
+        _bannerNotice.value = if (log != null) "已完成窝 ${litter.id} 建档（${pups.size} 只）"
+            else "未建档：请核对当前剩余未编号数量、窝号及目标笼位"
     }
 
     fun registerGenotypeSampling(ids: List<String>, date: String, operator: String, notes: String = "") =

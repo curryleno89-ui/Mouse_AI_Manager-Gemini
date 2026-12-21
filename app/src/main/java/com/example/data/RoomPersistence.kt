@@ -671,6 +671,55 @@ interface ColonyDao {
         return linked.map { it.id }
     }
 
+    @Transaction
+    suspend fun commitLitterNumbering(litterId: String, pups: List<MouseEntity>, audit: AuditLogEntity): Boolean {
+        val litter = getLitterById(litterId) ?: return false
+        val mice = getMice()
+        val existing = mice.count { normalizeLitterId(it.litterId) == litterId }
+        if (pups.isEmpty() || pups.size > litter.birthCount - litter.deadCount - existing ||
+            pups.any { pup -> mice.any { it.id == pup.id } }) return false
+        upsertMice(pups)
+        upsertAuditLog(audit)
+        return true
+    }
+
+    // One confirmed manual operation: never leave a test record without its
+    // associated mouse changes/audit, or overwrite a concurrently changed record.
+    @Transaction
+    suspend fun commitManualGenotype(
+        before: List<MouseEntity>,
+        previousTests: List<GenotypeTestEntity>,
+        records: List<GenotypeTestEntity>,
+        updated: List<MouseEntity>,
+        audit: AuditLogEntity
+    ): Boolean {
+        if (before.isEmpty() || before.any { getMouseById(it.id) != it }) return false
+        val currentTests = getGenotypeTests().associateBy { it.id }
+        val expected = previousTests.associateBy { it.id }
+        if (records.any { currentTests[it.id] != expected[it.id] }) return false
+        if (records.any { record -> record.phase == "sampling_registered" && currentTests.values.any { it.mouseId == record.mouseId && it.phase == "sampling_registered" } }) return false
+        upsertGenotypeTests(records)
+        if (updated.isNotEmpty()) upsertMice(updated)
+        upsertAuditLog(audit)
+        return true
+    }
+
+    @Transaction
+    suspend fun commitBreeding(
+        cage: CageEntity,
+        occupants: List<MouseEntity>,
+        updated: List<MouseEntity>,
+        newType: String,
+        audit: AuditLogEntity
+    ): Boolean {
+        if (getCageById(cage.id) != cage) return false
+        if (getMice().filter { it.cageId.equals(cage.id, ignoreCase = true) }.toSet() != occupants.toSet()) return false
+        upsertCage(cage.copy(type = newType))
+        if (updated.isNotEmpty()) upsertMice(updated)
+        upsertAuditLog(audit)
+        return true
+    }
+
     @Query("SELECT * FROM genotype_tests")
     fun observeGenotypeTests(): Flow<List<GenotypeTestEntity>>
 

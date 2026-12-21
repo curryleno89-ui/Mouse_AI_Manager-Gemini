@@ -591,6 +591,7 @@ fun CageBoardScreen(
     var addCagePrefillSlotId by remember { mutableStateOf<String?>(null) }
     var litterActionTarget by remember { mutableStateOf<Litter?>(null) }
     var batchNumLitter by remember { mutableStateOf<Litter?>(null) }
+    var detailedLitter by remember { mutableStateOf<Litter?>(null) }
     var highlightedMouseId by remember { mutableStateOf<String?>(null) }
 
     // Drag & drop state across cells/cards & rack chips
@@ -1652,19 +1653,25 @@ fun CageBoardScreen(
     litterActionTarget?.let { l ->
         LitterQuickManageDialog(
             litter = l,
-            onMarkDeadOne = { viewModel.adjustLitterCounts(l.id, deadDelta = 1); litterActionTarget = null },
+            onAdjust = { remaining, delta -> viewModel.adjustLitterCounts(l.id, newRemaining = remaining, deadDelta = delta); litterActionTarget = null },
             onBatchWean = { batchNumLitter = l; litterActionTarget = null },
+            onDetailedWean = { detailedLitter = l; litterActionTarget = null },
             onDismiss = { litterActionTarget = null }
         )
     }
 
+    detailedLitter?.let { l ->
+        WeanLitterDetailDialog(litter = l, colony = colony,
+            onConfirm = { specs -> viewModel.weanLitterDetailed(l, specs); detailedLitter = null },
+            onDismiss = { detailedLitter = null })
+    }
     batchNumLitter?.let { l ->
         BatchNumberLitterDialog(
             litter = l,
             defaultTargetCage = l.cageId,
             colony = colony,
             onConfirm = { specs ->
-                viewModel.weanLitterDetailed(l, specs)
+                viewModel.weanLitterDetailed(l, specs, com.example.data.ActionType.NUMBER_LITTER)
                 batchNumLitter = null
             },
             onDismiss = { batchNumLitter = null }
@@ -2076,6 +2083,7 @@ private fun CageDetailDialog(
     var transferTargetMouse by remember { mutableStateOf<Mouse?>(null) }
     var litterActionTarget by remember { mutableStateOf<Litter?>(null) }
     var batchNumLitter by remember { mutableStateOf<Litter?>(null) }
+    var detailedLitter by remember { mutableStateOf<Litter?>(null) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
@@ -2271,19 +2279,25 @@ private fun CageDetailDialog(
     litterActionTarget?.let { l ->
         LitterQuickManageDialog(
             litter = l,
-            onMarkDeadOne = { viewModel.adjustLitterCounts(l.id, deadDelta = 1); litterActionTarget = null },
+            onAdjust = { remaining, delta -> viewModel.adjustLitterCounts(l.id, newRemaining = remaining, deadDelta = delta); litterActionTarget = null },
             onBatchWean = { batchNumLitter = l; litterActionTarget = null },
+            onDetailedWean = { detailedLitter = l; litterActionTarget = null },
             onDismiss = { litterActionTarget = null }
         )
     }
 
+    detailedLitter?.let { l ->
+        WeanLitterDetailDialog(litter = l, colony = colony,
+            onConfirm = { specs -> viewModel.weanLitterDetailed(l, specs); detailedLitter = null },
+            onDismiss = { detailedLitter = null })
+    }
     batchNumLitter?.let { l ->
         BatchNumberLitterDialog(
             litter = l,
             defaultTargetCage = cage.id,
             colony = colony,
             onConfirm = { specs ->
-                viewModel.weanLitterDetailed(l, specs)
+                viewModel.weanLitterDetailed(l, specs, com.example.data.ActionType.NUMBER_LITTER)
                 batchNumLitter = null
             },
             onDismiss = { batchNumLitter = null }
@@ -2294,44 +2308,60 @@ private fun CageDetailDialog(
 @Composable
 private fun SlateBgSurfaceFallback() = SlateSurfaceContainer
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LitterQuickManageDialog(
     litter: Litter,
-    onMarkDeadOne: () -> Unit,
+    onAdjust: (Int?, Int) -> Unit,
     onBatchWean: () -> Unit,
+    onDetailedWean: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val age = ageInDays(litter.birthDate)
+    var mode by remember(litter.id) { mutableStateOf("") }
+    var number by remember(mode) { mutableStateOf("") }
+    val quantity = number.toIntOrNull()
+    val valid = when (mode) {
+        "death" -> quantity != null && quantity in 1..litter.count
+        "undo" -> quantity != null && quantity in 1..litter.deadCount
+        "correct" -> quantity != null && quantity >= 0 && quantity.toLong() + litter.deadCount + litter.weanedCount <= Int.MAX_VALUE
+        else -> false
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("管理未编号窝 ${litterLabel(litter.id)}") },
+        title = { Text("未编号幼鼠 · ${litterLabel(litter.id)}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "笼号：${litter.cageId} · 出生：${litter.birthDate} (${age?.let { "${it}天" } ?: "未知"})",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-                Text(
-                    "当前未编号幼鼠：${litter.count} 只（出生 ${litter.birthCount} / 已离乳 ${litter.weanedCount} / 死亡 ${litter.deadCount}）",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AmberAccent
-                )
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("笼号 ${litter.cageId} · 出生 ${litter.birthDate} · ${age?.let { "${it} 日龄" } ?: "日龄未知"}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Text("剩余未编号 ${litter.count} 只", style = MaterialTheme.typography.titleLarge, color = AmberAccent)
+                Text("出生 ${litter.birthCount} · 已建档 ${litter.weanedCount} · 离乳前死亡 ${litter.deadCount}", style = MaterialTheme.typography.bodySmall)
+                HorizontalDivider(color = SlateBorder)
+                Button(onClick = onBatchWean, enabled = litter.count > 0, modifier = Modifier.fillMaxWidth()) { Text("连续剪趾号编号建档") }
+                OutlinedButton(onClick = onDetailedWean, enabled = litter.count > 0, modifier = Modifier.fillMaxWidth()) { Text("逐只录入 / 离乳分笼") }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = mode == "death", onClick = { mode = "death" }, enabled = litter.count > 0, label = { Text("登记死亡") })
+                    FilterChip(selected = mode == "undo", onClick = { mode = "undo" }, enabled = litter.deadCount > 0, label = { Text("撤销死亡") })
+                    FilterChip(selected = mode == "correct", onClick = { mode = "correct" }, label = { Text("盘点数量修正") })
+                }
+                if (mode.isNotEmpty()) {
+                    OutlinedTextField(value = number, onValueChange = { number = it }, singleLine = true,
+                        label = { Text(when (mode) { "death" -> "本次死亡只数"; "undo" -> "误记死亡只数"; else -> "实际剩余未编号只数" }) },
+                        modifier = Modifier.fillMaxWidth())
+                    if (valid && quantity != null) {
+                        val remaining = when (mode) { "death" -> litter.count - quantity; "undo" -> litter.count + quantity; else -> quantity }
+                        Text("保存后剩余未编号：$remaining 只" + if (mode == "correct") "（同步修正出生总数，不新增死亡）" else "",
+                            color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
         },
         confirmButton = {
-            Button(onClick = onBatchWean) {
-                Text("一键连续编号建卡")
-            }
+            if (mode.isNotEmpty()) Button(enabled = valid, onClick = {
+                val n = quantity ?: return@Button
+                when (mode) { "death" -> onAdjust(null, n); "undo" -> onAdjust(null, -n); else -> onAdjust(n, 0) }
+            }) { Text("确认记录") }
         },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = onMarkDeadOne) {
-                    Text("记死亡 -1")
-                }
-                TextButton(onClick = onDismiss) { Text("取消") }
-            }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
     )
 }
 
@@ -2346,12 +2376,12 @@ private fun BatchNumberLitterDialog(
     val cageMice = remember(colony.mice, litter.cageId) {
         colony.mice.filter { it.cageId.equals(litter.cageId, true) && isMouseAlive(it.status) }
     }
-    val defaultStart = remember(colony.mice) { nextMouseSerial(colony.mice).toString() }
-    var startInput by remember { mutableStateOf(defaultStart) }
+    var startInput by remember { mutableStateOf("") }
     var countInput by remember { mutableStateOf(litter.count.toString()) }
     var targetCage by remember { mutableStateOf(defaultTargetCage) }
     val previewIds = remember(startInput, countInput) {
-        buildNumberedIds(startInput, countInput.toIntOrNull() ?: 0)
+        val count = countInput.toIntOrNull() ?: 0
+        if (count in 1..litter.count && startInput.isNotBlank()) buildNumberedIds(startInput, count) else emptyList()
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2387,9 +2417,9 @@ private fun BatchNumberLitterDialog(
         },
         confirmButton = {
             Button(
-                enabled = previewIds.isNotEmpty(),
+                enabled = previewIds.isNotEmpty() && previewIds.size <= litter.count && targetCage.isNotBlank(),
                 onClick = {
-                    val strain = CageLayoutHelper.dominantStrain(cageMice).ifBlank { "C57BL/6J" }
+                    val strain = colony.mice.firstOrNull { it.id == litter.damId || it.id == litter.sireId }?.strain.orEmpty()
                     val specs = previewIds.map { toe ->
                         ColonyRepository.PupWeanSpec(
                             toeId = toe,

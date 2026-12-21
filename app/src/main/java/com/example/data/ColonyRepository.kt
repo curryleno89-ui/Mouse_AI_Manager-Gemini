@@ -278,7 +278,7 @@ class ColonyRepository(
         return newCage
     }
 
-    private suspend fun recordAudit(
+    private fun makeAudit(
         eventType: String,
         targetMice: List<String>,
         targetCage: String = "",
@@ -286,7 +286,7 @@ class ColonyRepository(
         details: String,
         operatorPrompt: String = ""
     ): AuditLog {
-        val log = AuditLog(
+        return AuditLog(
             id = "LOG-${UUID.randomUUID().toString().take(8)}",
             timestamp = nowIso(),
             eventType = eventType,
@@ -297,6 +297,17 @@ class ColonyRepository(
             operatorPrompt = operatorPrompt,
             status = "SUCCESS"
         )
+    }
+
+    private suspend fun recordAudit(
+        eventType: String,
+        targetMice: List<String>,
+        targetCage: String = "",
+        targetLitter: String = "",
+        details: String,
+        operatorPrompt: String = ""
+    ): AuditLog {
+        val log = makeAudit(eventType, targetMice, targetCage, targetLitter, details, operatorPrompt)
         dao.upsertAuditLog(AuditLogEntity.fromDomain(log))
         return log
     }
@@ -610,10 +621,14 @@ class ColonyRepository(
         recordAudit(ActionType.ADD_LITTER, emptyList(), targetCage = saved.cageId, targetLitter = saved.id, details = "保存窝记录 L${saved.id} (${saved.birthCount}只)")
     }
 
-    suspend fun adjustLitterCounts(litterId: String, newRemaining: Int?, deadDelta: Int) {
-        val existing = dao.getLitterById(litterId) ?: return
+    suspend fun adjustLitterCounts(litterId: String, newRemaining: Int?, deadDelta: Int): Boolean {
+        val existing = dao.getLitterById(litterId) ?: return false
         val weanedCount = dao.getMice().count { normalizeLitterId(it.litterId) == normalizeLitterId(litterId) }
-        val newDead = (existing.deadCount + deadDelta).coerceAtLeast(0)
+        val deadLong = existing.deadCount.toLong() + deadDelta
+        if (deadLong < 0 || deadLong > Int.MAX_VALUE || (newRemaining != null && newRemaining < 0) ||
+            (newRemaining == null && deadLong + weanedCount > existing.birthCount) ||
+            (newRemaining != null && newRemaining.toLong() + deadLong + weanedCount > Int.MAX_VALUE)) return false
+        val newDead = deadLong.toInt()
         val newBirth = if (newRemaining != null) {
             (newRemaining + weanedCount + newDead).coerceAtLeast(weanedCount + newDead)
         } else {
@@ -621,6 +636,7 @@ class ColonyRepository(
         }
         dao.upsertLitter(existing.copy(birthCount = newBirth, deadCount = newDead))
         recordAudit(ActionType.UPDATE_LITTER, emptyList(), targetCage = existing.cageId, targetLitter = litterId, details = "调整窝 L$litterId 数量（出生 $newBirth，死亡 $newDead）")
+        return true
     }
 
     suspend fun deleteLitter(litterId: String) {
@@ -633,10 +649,13 @@ class ColonyRepository(
         eventType: String = ActionType.WEAN_LITTER,
         operatorPrompt: String = ""
     ): AuditLog? {
-        if (pups.isEmpty()) return null
+        val normLitterId = normalizeLitterId(litter.id)
+        val currentLitter = dao.getLitterById(normLitterId) ?: return null
+        val existing = dao.getMice().count { normalizeLitterId(it.litterId) == normLitterId }
+        if (pups.isEmpty() || pups.size > currentLitter.birthCount - currentLitter.deadCount - existing ||
+            pups.any { it.targetCage.isBlank() || it.gender !in listOf(MouseGender.M, MouseGender.F, MouseGender.UNKNOWN) }) return null
         val ids = allocateNextMouseIds(pups.size)
         val now = nowIso()
-        val normLitterId = normalizeLitterId(litter.id)
         val created = pups.mapIndexed { idx, spec ->
             ensureCageExists(spec.targetCage, litter.zone)
             MouseEntity(
@@ -647,7 +666,7 @@ class ColonyRepository(
                 genotype = spec.genotype.ifBlank { "待鉴定" },
                 cageId = spec.targetCage.ifBlank { "待分笼" },
                 origin = MouseOrigin.BORN_HERE,
-                birthDate = litter.birthDate,
+                birthDate = currentLitter.birthDate,
                 litterId = normLitterId,
                 status = MouseStatus.ALIVE,
                 notes = "",
@@ -655,19 +674,15 @@ class ColonyRepository(
                 updatedAt = now
             )
         }
-        dao.upsertMice(created)
-        val currentLitter = dao.getLitterById(litter.id) ?: LitterEntity.fromDomain(litter)
-        val totalWeaned = dao.getMice().count { normalizeLitterId(it.litterId) == normLitterId }
-        val adjustedBirth = maxOf(currentLitter.birthCount, totalWeaned + currentLitter.deadCount)
-        dao.upsertLitter(currentLitter.copy(birthCount = adjustedBirth))
-        return recordAudit(
+        val audit = makeAudit(
             eventType,
             created.map { it.id },
-            targetCage = pups.map { it.targetCage }.distinct().singleOrNull() ?: litter.cageId,
+            targetCage = pups.map { it.targetCage }.distinct().singleOrNull() ?: currentLitter.cageId,
             targetLitter = normLitterId,
             details = "窝 L$normLitterId ${if (eventType == ActionType.NUMBER_LITTER) "编号建档" else "离乳编号"} ${created.size} 只幼鼠",
             operatorPrompt = operatorPrompt
         )
+        return if (dao.commitLitterNumbering(normLitterId, created, AuditLogEntity.fromDomain(audit))) audit else null
     }
 
     // ==================== Legacy Genotype Tests & Primers ====================
@@ -902,7 +917,9 @@ class ColonyRepository(
             ActionType.MARK_DEATH, ActionType.UNMARK_DEATH, ActionType.ADD_LITTER,
             ActionType.UPDATE_LITTER, ActionType.UNMARK_LITTER_DEATH, ActionType.RENAME_LITTER,
             ActionType.NUMBER_LITTER, ActionType.WEAN_LITTER, ActionType.GENOTYPE_ENTRY,
-            ActionType.TISSUE_SAMPLING, ActionType.DELETE_CAGE, ActionType.BATCH_TRANSFER_ZONE
+            ActionType.TISSUE_SAMPLING, ActionType.DELETE_CAGE, ActionType.BATCH_TRANSFER_ZONE,
+            ActionType.BATCH_GENOTYPE, ActionType.REGENOTYPE_SAMPLE, ActionType.REGENOTYPE_RESULT,
+            ActionType.START_BREEDING, ActionType.END_BREEDING
         )
         val unsupported = conf.actions.filter { it.type !in supported }
         if (unsupported.isNotEmpty()) {
@@ -928,6 +945,111 @@ class ColonyRepository(
             runCatching { dao.updatePendingStatus(conf.id, "failed") }
             throw IllegalStateException("确认单执行中断，可能已有部分操作写入；请先核对数据和审计日志，不要重新提交原指令。", e)
         }
+    }
+
+    // Manual text entry is separate from the gel workflow. Non-genotype outcomes
+    // are never interpreted as genetic calls or used to change mouse survival status.
+    private fun isFormalGenotype(value: String): Boolean {
+        val v = value.trim()
+        return v.isNotEmpty() && v !in setOf("待鉴定", "待测", "未知", "待复核") &&
+            GenotypingStatuses.NON_GENOTYPE_OPTIONS.none { v.contains(it) } &&
+            !v.contains("待复核") && !v.contains("待鉴定") && !v.contains("条带模糊") && !v.contains("异常组合")
+    }
+
+    private suspend fun applyManualGenotype(action: ProposedAction, p: JSONObject, prompt: String): Pair<AuditLog?, String> {
+        val operator = p.optString("operator").ifBlank { dao.getSettings()?.defaultOperator ?: "实验员" }
+        val now = nowIso()
+        val before = mutableListOf<MouseEntity>()
+        val previousTests = mutableListOf<GenotypeTestEntity>()
+        val records = mutableListOf<GenotypeTestEntity>()
+        val updated = mutableListOf<MouseEntity>()
+        var conflicts = 0
+        val isSampling = action.type == ActionType.REGENOTYPE_SAMPLE
+        val isRetest = action.type == ActionType.REGENOTYPE_RESULT
+        val items = if (action.type == ActionType.BATCH_GENOTYPE) {
+            val array = p.optJSONArray("items") ?: return null to "缺少基因型结果列表"
+            (0 until array.length()).map { array.optJSONObject(it) ?: return null to "基因型结果列表无效" }
+        } else if (isSampling) {
+            val targets = resolveActionTargets(p)
+            if (targets.isEmpty()) return null to "取样目标不存在或编号不唯一"
+            targets.map { JSONObject().put("mouseId", it.id) }
+        } else listOf(p)
+        if (items.isEmpty()) return null to "未填写操作目标"
+        val tests = if (isRetest || isSampling) dao.getGenotypeTests() else emptyList()
+        for (item in items) {
+            val target = resolveSingleTargetMouse(item.optString("mouseId"), item.optString("toeId"))
+                ?: return null to "存在无法唯一识别的小鼠，整批未执行"
+            val current = dao.getMouseById(target.id) ?: return null to "小鼠已不存在"
+            if (before.any { it.id == current.id }) return null to "同一小鼠重复填写，整批未执行"
+            before += current
+            val genotype = item.optString("genotype").trim()
+            val record = when {
+                isSampling -> {
+                    if (tests.any { it.mouseId == current.id && it.phase == "sampling_registered" }) {
+                        return null to "存在尚未录入结果的取样记录，请先处理"
+                    }
+                    GenotypeTest(id = "GT-${UUID.randomUUID()}", mouseId = current.id,
+                        originalGenotype = current.genotype, samplingDate = normalizeDateInput(p.optString("samplingDate")).ifBlank { todayIso() },
+                        operator = operator, notes = p.optString("notes"))
+                }
+                else -> {
+                    if (!isFormalGenotype(genotype)) return null to "缺少明确的人工基因型结果；非基因型判读请使用胶图工作台"
+                    val conflict = current.genotype.trim() !in setOf("", "待鉴定", "待测", "未知") && !current.genotype.trim().equals(genotype, ignoreCase = true)
+                    if (conflict && !isRetest) return null to "已有不同的正式基因型，整批未写入；请登记复核并人工确认冲突"
+                    val old = if (isRetest) {
+                        val testId = p.optString("testId").trim()
+                        tests.filter { it.mouseId == current.id && it.phase == "sampling_registered" &&
+                            (testId.isBlank() || it.id == testId) }.singleOrNull()
+                            ?: return null to "请指定该小鼠唯一的待测取样记录"
+                    } else null
+                    if (old != null) previousTests += old
+                    if (conflict) conflicts++ else updated += current.copy(genotype = genotype, updatedAt = now)
+                    (old?.toDomain() ?: GenotypeTest(id = "GT-${UUID.randomUUID()}", mouseId = current.id,
+                        originalGenotype = current.genotype, operator = operator)).copy(
+                        combinedGenotype = genotype, phase = "result_entered", testDate = todayIso(),
+                        recommendation = item.optString("recommendation", "keep"),
+                        comparisonStatus = if (conflict) "conflict" else "matched",
+                        notes = old?.notes.orEmpty().ifBlank { p.optString("notes") })
+                }
+            }
+            records += GenotypeTestEntity.fromDomain(record)
+        }
+        val details = if (isSampling) "已登记 ${records.size} 只小鼠复核取样" else
+            "已记录 ${records.size} 份人工结果；更新档案 ${updated.size} 只，冲突待人工处理 $conflicts 只（保留原基因型）"
+        val audit = makeAudit(action.type, before.map { it.id }, details = details, operatorPrompt = prompt)
+        if (!dao.commitManualGenotype(before, previousTests, records, updated, AuditLogEntity.fromDomain(audit))) {
+            return null to "记录已被其他操作修改，请重新核对"
+        }
+        return audit to details
+    }
+
+    private suspend fun applyBreeding(action: ProposedAction, p: JSONObject, prompt: String): Pair<AuditLog?, String> {
+        // This command labels existing cage occupants; it never moves animals or
+        // assumes intended parents from a partial list of toe numbers.
+        if (listOf("mouseIds", "toeIds", "mouseId", "toeId", "sireId", "damId", "sourceCage", "targetCage").any { p.has(it) }) {
+            return null to "配繁指令仅支持指定完整现有笼位，个体调笼请先单独确认"
+        }
+        val cageId = p.optString("cageId").trim()
+        val cage = dao.getCages().filter { it.id.equals(cageId, ignoreCase = true) }.singleOrNull()
+            ?: return null to "指定配繁笼不存在"
+        val occupants = dao.getMice().filter { it.cageId.equals(cage.id, ignoreCase = true) }
+        val start = action.type == ActionType.START_BREEDING
+        val active = occupants.filter { it.status == MouseStatus.ALIVE || it.status == MouseStatus.BREEDING }
+        if (start && (cage.type !in listOf(CageType.NORMAL, CageType.BREEDING) ||
+            active.any { it.gender !in listOf(MouseGender.M, MouseGender.F) } ||
+            active.none { it.gender == MouseGender.M } || active.none { it.gender == MouseGender.F })) {
+            return null to "开始配繁需要普通/繁育笼且在养小鼠性别已知、至少一公一母"
+        }
+        if (!start && cage.type != CageType.BREEDING) return null to "该笼不是繁育笼"
+        val newStatus = if (start) MouseStatus.BREEDING else MouseStatus.ALIVE
+        val selected = if (start) active else occupants.filter { it.status == MouseStatus.BREEDING }
+        val changed = selected.filter { it.status != newStatus }.map { it.copy(status = newStatus, updatedAt = nowIso()) }
+        val newType = if (start) CageType.BREEDING else CageType.NORMAL
+        if (changed.isEmpty() && cage.type == newType) return null to "当前已是目标配繁状态"
+        val details = "${if (start) "开始" else "结束"}笼 ${cage.id} 配繁，更新 ${changed.size} 只小鼠状态；未改变笼位及历史亲本"
+        val audit = makeAudit(action.type, changed.map { it.id }, cage.id, details = details, operatorPrompt = prompt)
+        if (!dao.commitBreeding(cage, occupants, changed, newType, AuditLogEntity.fromDomain(audit))) return null to "笼位或小鼠状态已变化，请重新核对"
+        return audit to details
     }
 
     private suspend fun applyConfirmedActions(conf: PendingConfirmation): ExecutionResult {
@@ -1201,10 +1323,14 @@ class ColonyRepository(
                         applied++
                     }
                 }
-                ActionType.GENOTYPE_ENTRY -> {
-                    val target = resolveSingleTargetMouse(p.optString("mouseId"), p.optString("toeId"))
-                    if (target != null) {
-                        updateMouseFields(mouseId = target.id, genotype = p.optString("genotype"))
+                ActionType.GENOTYPE_ENTRY, ActionType.BATCH_GENOTYPE,
+                ActionType.REGENOTYPE_SAMPLE, ActionType.REGENOTYPE_RESULT,
+                ActionType.START_BREEDING, ActionType.END_BREEDING -> {
+                    val (log, message) = if (action.type == ActionType.START_BREEDING || action.type == ActionType.END_BREEDING)
+                        applyBreeding(action, p, conf.originalPrompt)
+                    else applyManualGenotype(action, p, conf.originalPrompt)
+                    if (log == null) skipped += message else {
+                        logs += log
                         applied++
                     }
                 }

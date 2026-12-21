@@ -83,10 +83,10 @@ private const val SYSTEM_INSTRUCTION = """
    - 修改小鼠属性 (性别/品系/出生日期/窝号/状态/剪趾编号，如 "568 569 判定为处死" -> status:"已处死"，"把653剪趾号改为700" -> newToeId:"700"): update_mouse。
    - 追加备注: update_mouse_notes。
    - 实验取材: tissue_sampling。
-   - 配繁控制: start_breeding / end_breeding。
+   - 配繁控制: start_breeding / end_breeding，payloadJson: {"cageId":"E1"}。仅标记完整现有笼位，不移动小鼠，不猜测亲本；如需要个体换笼先澄清。
    - 跨区划归: batch_transfer_zone。
    - 离乳分笼: wean_litter。
-   - 二次复核取样/结果: regenotype_sample / regenotype_result。
+   - 二次复核取样: regenotype_sample，payloadJson: {"mouseIds":["653"],"samplingDate":"2026-12-21"}（日期仅在明确提供时填写）。复核结果: regenotype_result，payloadJson: {"mouseId":"653","genotype":"用户明确给出的完整基因型","testId":"明确提供的待测记录ID"}（未知 testId 则省略，由系统核对唯一待测记录）。不得推测基因判读或自动覆盖冲突。
    - 删除笼位/小鼠: delete_cage / delete_mouse。
    - 模糊指令: 设置 needsClarification=true 并在 clarificationPrompt 说明缺失信息。
 
@@ -921,6 +921,16 @@ class MouseAiParser {
     private fun parseSingleSegment(p: String): List<ProposedAction> {
         val seg = p.replace(Regex("""^第[一二三四五六七八九十0-9]+[行条项篇位组段次批][：:]\s*""", RegexOption.IGNORE_CASE), "").trim()
         if (seg.isEmpty()) return emptyList()
+
+        val breeding = Regex("""^([A-Za-z][A-Za-z0-9'-]*\d[A-Za-z']*)\s*笼?\s*(开始|结束|停止)\s*配繁$""", RegexOption.IGNORE_CASE).matchEntire(seg)
+        if (breeding != null) {
+            val cage = breeding.groupValues[1].uppercase()
+            val start = breeding.groupValues[2] == "开始"
+            return listOf(ProposedAction(id = newActId(),
+                type = if (start) ActionType.START_BREEDING else ActionType.END_BREEDING,
+                summary = "${breeding.groupValues[2]}笼 $cage 配繁（不调笼）",
+                payloadJson = JSONObject().put("cageId", cage).toString()))
+        }
 
         // 1. Rename litter
         if (Regex("""(?:改名|重命名|更名|改编号|编号改|变更编号|窝号改|换号)""").containsMatchIn(seg)) {

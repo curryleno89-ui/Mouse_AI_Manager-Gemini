@@ -184,7 +184,7 @@ class AiAssistantRegressionTest {
         val beforeLogs = db.colonyDao().getAuditLogs()
         val conf = confirmation(
             action(ActionType.CREATE_MOUSE, """{"cageId":"E1","toeId":"9876"}"""),
-            action(ActionType.START_BREEDING, """{"cageId":"E1"}""")
+            action("unknown_action", """{"cageId":"E1"}""")
         )
         repo.savePendingConfirmation(conf)
         val result = repo.executeConfirmation(conf)
@@ -346,5 +346,103 @@ class AiAssistantRegressionTest {
         assertEquals("9812", linked.litterId)
         assertEquals(mouse.toeId, linked.toeId)
         assertTrue(result.logs.any { it.eventType == ActionType.RENAME_LITTER && it.targetLitter == "9812" })
+    }
+
+    @Test
+    fun manualBatchGenotypingPersistsResultsButRejectsConflictAndDuplicateTargets() = runTest {
+        val a = repo.saveMouse(Mouse(toeId = "234", cageId = "E1", genotype = "待鉴定"), true)
+        val b = repo.saveMouse(Mouse(toeId = "234", cageId = "E2", genotype = "待鉴定"), true)
+        val invalid = confirmation(action(ActionType.BATCH_GENOTYPE,
+            """{"items":[{"mouseId":"${a.id}","genotype":"Villin-Cre +/-"},{"toeId":"234","genotype":"Villin-Cre -/-"}]}"""))
+        assertTrue(repo.executeConfirmation(invalid).summary.contains("未执行"))
+        assertTrue(db.colonyDao().getGenotypeTests().isEmpty())
+        val valid = confirmation(action(ActionType.BATCH_GENOTYPE,
+            """{"items":[{"mouseId":"${a.id}","genotype":"Villin-Cre +/-"},{"mouseId":"${b.id}","genotype":"Villin-Cre -/-","recommendation":"cull"}]}"""))
+        val result = repo.executeConfirmation(valid)
+        assertTrue(result.logs.any { it.eventType == ActionType.BATCH_GENOTYPE })
+        assertEquals(2, db.colonyDao().getGenotypeTests().size)
+        assertEquals("Villin-Cre +/-", db.colonyDao().getMouseById(a.id)?.genotype)
+        assertEquals("Villin-Cre -/-", db.colonyDao().getMouseById(b.id)?.genotype)
+        assertEquals(MouseStatus.ALIVE, db.colonyDao().getMouseById(b.id)?.status)
+        val conflict = confirmation(action(ActionType.BATCH_GENOTYPE,
+            """{"items":[{"mouseId":"${a.id}","genotype":"Villin-Cre -/-"},{"mouseId":"${b.id}","genotype":"Villin-Cre -/-"}]}"""))
+        assertTrue(repo.executeConfirmation(conflict).summary.contains("未执行"))
+        assertEquals(2, db.colonyDao().getGenotypeTests().size)
+        assertEquals("Villin-Cre +/-", db.colonyDao().getMouseById(a.id)?.genotype)
+    }
+
+    @Test
+    fun retestRecordsAreLinkedAndConflictDoesNotOverwriteOriginalGenotype() = runTest {
+        val m = repo.saveMouse(Mouse(toeId = "234", cageId = "E1", genotype = "Villin-Cre +/-"), true)
+        val sample = confirmation(action(ActionType.REGENOTYPE_SAMPLE,
+            """{"mouseIds":["${m.id}"],"samplingDate":"2026-12-21","operator":"复核员"}"""))
+        assertTrue(repo.executeConfirmation(sample).logs.any { it.eventType == ActionType.REGENOTYPE_SAMPLE })
+        val record = db.colonyDao().getGenotypeTests().single()
+        assertEquals("sampling_registered", record.phase)
+        assertEquals(m.id, record.mouseId)
+        assertEquals("复核员", record.operator)
+        val wrongId = confirmation(action(ActionType.REGENOTYPE_RESULT,
+            """{"mouseId":"${m.id}","testId":"unknown","genotype":"Villin-Cre -/-"}"""))
+        assertTrue(repo.executeConfirmation(wrongId).summary.contains("未执行"))
+        val result = confirmation(action(ActionType.REGENOTYPE_RESULT,
+            """{"mouseId":"${m.id}","testId":"${record.id}","genotype":"Villin-Cre -/-"}"""))
+        assertTrue(repo.executeConfirmation(result).logs.any { it.eventType == ActionType.REGENOTYPE_RESULT })
+        val saved = db.colonyDao().getGenotypeTests().single()
+        assertEquals(record.id, saved.id)
+        assertEquals("conflict", saved.comparisonStatus)
+        assertEquals("Villin-Cre -/-", saved.combinedGenotype)
+        assertEquals("Villin-Cre +/-", db.colonyDao().getMouseById(m.id)?.genotype)
+        val second = confirmation(action(ActionType.REGENOTYPE_RESULT,
+            """{"mouseId":"${m.id}","genotype":"Villin-Cre -/-"}"""))
+        assertTrue(repo.executeConfirmation(second).summary.contains("未执行"))
+    }
+
+    @Test
+    fun breedingChangesExistingCageAndActiveParentsOnlyWithoutMovingMice() = runTest {
+        val a = repo.saveMouse(Mouse(toeId = "321", cageId = "Z91", gender = MouseGender.M), true)
+        val b = repo.saveMouse(Mouse(toeId = "321", cageId = "Z91", gender = MouseGender.F), true)
+        val dead = repo.saveMouse(Mouse(toeId = "322", cageId = "Z91", gender = MouseGender.F, status = MouseStatus.DEAD), true)
+        val start = confirmation(action(ActionType.START_BREEDING, """{"cageId":"Z91"}"""))
+        assertTrue(repo.executeConfirmation(start).logs.any { it.eventType == ActionType.START_BREEDING })
+        assertEquals(com.example.data.CageType.BREEDING, db.colonyDao().getCageById("Z91")?.type)
+        assertEquals(MouseStatus.BREEDING, db.colonyDao().getMouseById(a.id)?.status)
+        assertEquals(MouseStatus.BREEDING, db.colonyDao().getMouseById(b.id)?.status)
+        assertEquals(MouseStatus.DEAD, db.colonyDao().getMouseById(dead.id)?.status)
+        val end = confirmation(action(ActionType.END_BREEDING, """{"cageId":"Z91"}"""))
+        assertTrue(repo.executeConfirmation(end).logs.any { it.eventType == ActionType.END_BREEDING })
+        assertEquals(com.example.data.CageType.NORMAL, db.colonyDao().getCageById("Z91")?.type)
+        assertEquals(MouseStatus.ALIVE, db.colonyDao().getMouseById(a.id)?.status)
+        assertEquals(MouseStatus.ALIVE, db.colonyDao().getMouseById(b.id)?.status)
+        assertEquals(MouseStatus.DEAD, db.colonyDao().getMouseById(dead.id)?.status)
+        assertTrue(db.colonyDao().getMice().all { it.cageId == "Z91" })
+    }
+
+    @Test
+    fun breedingAndGenotypeCommandsRejectInvalidOrUnconfirmedResults() = runTest {
+        val a = repo.saveMouse(Mouse(toeId = "321", cageId = "Z92", gender = MouseGender.M, genotype = "待鉴定"), true)
+        val start = confirmation(action(ActionType.START_BREEDING, """{"cageId":"Z92"}"""))
+        assertTrue(repo.executeConfirmation(start).summary.contains("未执行"))
+        val invalid = confirmation(action(ActionType.GENOTYPE_ENTRY,
+            """{"mouseId":"${a.id}","genotype":"扩增失败"}"""))
+        assertTrue(repo.executeConfirmation(invalid).summary.contains("未执行"))
+        assertEquals("待鉴定", db.colonyDao().getMouseById(a.id)?.genotype)
+        assertEquals(MouseStatus.ALIVE, db.colonyDao().getMouseById(a.id)?.status)
+        assertTrue(db.colonyDao().getGenotypeTests().isEmpty())
+    }
+    @Test
+    fun directLitterManagementCannotInventPupsOrRecordExcessDeaths() = runTest {
+        val litter = Litter(id = "9899", cageId = "E1", birthCount = 2, birthDate = "2026-12-01")
+        repo.upsertLitter(litter)
+        val spec = ColonyRepository.PupWeanSpec("01", MouseGender.UNKNOWN, "E1")
+        assertNull(repo.weanLitterDetailed(litter, listOf(spec, spec, spec)))
+        assertFalse(repo.adjustLitterCounts("9899", null, 3))
+        assertEquals(0, db.colonyDao().getLitterById("9899")?.deadCount)
+        assertNotNull(repo.weanLitterDetailed(litter, listOf(spec)))
+        assertNull(repo.weanLitterDetailed(litter, listOf(spec, spec)))
+        assertFalse(repo.adjustLitterCounts("9899", null, 2))
+        assertTrue(repo.adjustLitterCounts("9899", null, 1))
+        assertTrue(repo.adjustLitterCounts("9899", null, -1))
+        assertEquals(2, db.colonyDao().getLitterById("9899")?.birthCount)
+        assertEquals(1, db.colonyDao().getMice().count { it.litterId == "9899" })
     }
 }
