@@ -4,6 +4,10 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.ai.MouseAiParser
+import com.example.data.ActionType
+import com.example.data.Litter
+import com.example.data.MouseGender
+import com.example.data.ProposedAction
 import com.example.data.ColonyRepository
 import com.example.data.MouseLabDatabase
 import com.example.data.PendingConfirmation
@@ -158,5 +162,107 @@ class AiAssistantRegressionTest {
         assertTrue(true)
 
         collectorJob.cancel()
+    }
+
+    private fun action(type: String, json: String) = ProposedAction(
+        id = UUID.randomUUID().toString(), type = type, payloadJson = json
+    )
+
+    private fun confirmation(vararg actions: ProposedAction) = PendingConfirmation(
+        id = UUID.randomUUID().toString(),
+        originalPrompt = "回归测试",
+        actions = actions.toList()
+    )
+
+    @Test
+    fun mixedUnsupportedActionDoesNotPerformOrLogSuccessfulOperations() = runTest {
+        repo.ensureSeeded()
+        val before = repo.getMiceSnapshot()
+        val beforeLogs = db.colonyDao().getAuditLogs()
+        val conf = confirmation(
+            action(ActionType.CREATE_MOUSE, """{"cageId":"E1","toeId":"9876"}"""),
+            action(ActionType.START_BREEDING, """{"cageId":"E1"}""")
+        )
+        repo.savePendingConfirmation(conf)
+        val result = repo.executeConfirmation(conf)
+        assertTrue(result.summary.contains("未执行"))
+        assertTrue(result.logs.isEmpty())
+        assertEquals(before, repo.getMiceSnapshot())
+        assertEquals(beforeLogs, db.colonyDao().getAuditLogs())
+        assertEquals("pending", db.colonyDao().getPendingConfirmationById(conf.id)?.status)
+    }
+
+    @Test
+    fun completedConfirmationCannotCreateDuplicateMouseOnSecondExecution() = runTest {
+        repo.ensureSeeded()
+        val count = repo.getMiceSnapshot().size
+        val conf = confirmation(action(ActionType.CREATE_MOUSE, """{"cageId":"E1","toeId":"9876"}"""))
+        repo.savePendingConfirmation(conf)
+        repo.executeConfirmation(conf)
+        assertEquals(count + 1, repo.getMiceSnapshot().size)
+        val result = repo.executeConfirmation(conf)
+        assertTrue(result.summary.contains("未重复执行"))
+        assertEquals(count + 1, repo.getMiceSnapshot().size)
+        assertEquals("executed", db.colonyDao().getPendingConfirmationById(conf.id)?.status)
+    }
+
+    @Test
+    fun numberingLitterCreatesDistinctInternalIdsEvenForSameToeNumber() = runTest {
+        repo.ensureSeeded()
+        repo.upsertLitter(Litter(id = "9801", cageId = "E1", birthCount = 3, birthDate = "2026-12-01"))
+        val conf = confirmation(action(ActionType.NUMBER_LITTER,
+            """{"litterId":"9801","customIds":["0012","0012"],"targetCage":"E1"}"""))
+        val result = repo.executeConfirmation(conf)
+        val pups = repo.getMiceSnapshot().filter { it.litterId == "9801" }
+        assertEquals(2, pups.size)
+        assertEquals(2, pups.map { it.id }.distinct().size)
+        assertTrue(pups.all { it.toeId == "0012" && it.gender == MouseGender.UNKNOWN && it.cageId == "E1" })
+        assertEquals(3, db.colonyDao().getLitterById("9801")?.birthCount)
+        assertTrue(result.logs.any { it.eventType == ActionType.NUMBER_LITTER })
+        val overCount = confirmation(action(ActionType.NUMBER_LITTER,
+            """{"litterId":"9801","customIds":["777","778"]}"""))
+        assertTrue(repo.executeConfirmation(overCount).summary.contains("未执行"))
+        assertEquals(2, repo.getMiceSnapshot().count { it.litterId == "9801" })
+        assertEquals(3, db.colonyDao().getLitterById("9801")?.birthCount)
+    }
+
+    @Test
+    fun weaningCreatesBlankToeCardsWithExplicitSexAndCage() = runTest {
+        repo.ensureSeeded()
+        repo.upsertLitter(Litter(id = "9802", cageId = "E1", birthCount = 3, birthDate = "2026-12-01"))
+        val conf = confirmation(action(ActionType.WEAN_LITTER,
+            """{"litterId":"9802","maleCount":1,"femaleCount":2,"targetCage":"E2"}"""))
+        val result = repo.executeConfirmation(conf)
+        val pups = repo.getMiceSnapshot().filter { it.litterId == "9802" }
+        assertEquals(3, pups.size)
+        assertEquals(1, pups.count { it.gender == MouseGender.M })
+        assertEquals(2, pups.count { it.gender == MouseGender.F })
+        assertTrue(pups.all { it.toeId.isEmpty() && it.cageId == "E2" })
+        assertEquals(3, db.colonyDao().getLitterById("9802")?.birthCount)
+        assertTrue(result.logs.any { it.eventType == ActionType.WEAN_LITTER })
+    }
+
+    @Test
+    fun litterCountAliasAndDeathUndoActuallyPersistWithoutInventingPups() = runTest {
+        repo.ensureSeeded()
+        repo.upsertLitter(Litter(id = "9803", cageId = "E1", birthCount = 5, deadCount = 5, birthDate = "2026-12-01"))
+        val undo = confirmation(action(ActionType.UNMARK_LITTER_DEATH, """{"litterId":"9803"}"""))
+        assertTrue(repo.executeConfirmation(undo).logs.any { it.eventType == ActionType.UNMARK_LITTER_DEATH })
+        assertEquals(0, db.colonyDao().getLitterById("9803")?.deadCount)
+        val correction = confirmation(action(ActionType.UPDATE_LITTER, """{"litterId":"9803","newCount":3}"""))
+        repo.executeConfirmation(correction)
+        assertEquals(3, db.colonyDao().getLitterById("9803")?.birthCount)
+        assertEquals(0, repo.getMiceSnapshot().count { it.litterId == "9803" })
+    }
+
+    @Test
+    fun rejectedConfirmationCannotBeExecutedEvenIfCallerHasStaleCopy() = runTest {
+        repo.ensureSeeded()
+        val before = repo.getMiceSnapshot().size
+        val conf = confirmation(action(ActionType.CREATE_MOUSE, """{"cageId":"E1","toeId":"9876"}"""))
+        repo.savePendingConfirmation(conf)
+        repo.rejectPendingConfirmation(conf.id)
+        assertTrue(repo.executeConfirmation(conf).summary.contains("未重复执行"))
+        assertEquals(before, repo.getMiceSnapshot().size)
     }
 }

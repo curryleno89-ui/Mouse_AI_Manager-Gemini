@@ -698,6 +698,9 @@ interface ColonyDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPendingConfirmation(pending: PendingConfirmationEntity)
 
+    @Query("SELECT * FROM pending_confirmations WHERE id = :id")
+    suspend fun getPendingConfirmationById(id: String): PendingConfirmationEntity?
+
     @Query("UPDATE pending_confirmations SET status = :status WHERE id = :id")
     suspend fun updatePendingStatus(id: String, status: String)
 

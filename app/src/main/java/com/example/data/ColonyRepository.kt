@@ -17,6 +17,7 @@ class ColonyRepository(
     private val genotypingDao: GenotypingDao? = null
 ) {
     private val idMutex = Mutex()
+    private val confirmationMutex = Mutex()
 
     val genotyping: GenotypingRepositorySupport? = genotypingDao?.let {
         GenotypingRepositorySupport(dao, it)
@@ -615,8 +616,13 @@ class ColonyRepository(
         dao.deleteLitter(litterId)
     }
 
-    suspend fun weanLitterDetailed(litter: Litter, pups: List<PupWeanSpec>) {
-        if (pups.isEmpty()) return
+    suspend fun weanLitterDetailed(
+        litter: Litter,
+        pups: List<PupWeanSpec>,
+        eventType: String = ActionType.WEAN_LITTER,
+        operatorPrompt: String = ""
+    ): AuditLog? {
+        if (pups.isEmpty()) return null
         val ids = allocateNextMouseIds(pups.size)
         val now = nowIso()
         val normLitterId = normalizeLitterId(litter.id)
@@ -643,12 +649,13 @@ class ColonyRepository(
         val totalWeaned = dao.getMice().count { normalizeLitterId(it.litterId) == normLitterId }
         val adjustedBirth = maxOf(currentLitter.birthCount, totalWeaned + currentLitter.deadCount)
         dao.upsertLitter(currentLitter.copy(birthCount = adjustedBirth))
-        recordAudit(
-            ActionType.WEAN_LITTER,
+        return recordAudit(
+            eventType,
             created.map { it.id },
-            targetCage = litter.cageId,
+            targetCage = pups.map { it.targetCage }.distinct().singleOrNull() ?: litter.cageId,
             targetLitter = normLitterId,
-            details = "窝 L$normLitterId 离乳编号 ${created.size} 只幼鼠"
+            details = "窝 L$normLitterId ${if (eventType == ActionType.NUMBER_LITTER) "编号建档" else "离乳编号"} ${created.size} 只幼鼠",
+            operatorPrompt = operatorPrompt
         )
     }
 
@@ -852,14 +859,69 @@ class ColonyRepository(
         dao.updatePendingStatus(id, "rejected")
     }
 
-    suspend fun executeConfirmation(conf: PendingConfirmation): ExecutionResult {
+    // Serializes confirmations in this repository instance and prevents retries of
+    // an already processed persisted confirmation (including interrupted writes).
+    suspend fun executeConfirmation(conf: PendingConfirmation): ExecutionResult = confirmationMutex.withLock {
+        executeConfirmationLocked(conf)
+    }
+
+    private suspend fun executeConfirmationLocked(conf: PendingConfirmation): ExecutionResult {
         if (conf.hasClarificationNeeded || conf.actions.any { it.needsClarification }) {
             return ExecutionResult(
                 summary = "存在待澄清的重号或歧义指令，未执行写入操作",
                 logs = emptyList()
             )
         }
+        if (conf.id.isBlank() || conf.actions.isEmpty()) {
+            return ExecutionResult(summary = "确认单为空，未执行任何操作")
+        }
+        val stored = dao.getPendingConfirmationById(conf.id)
+        if (conf.status != "pending" || (stored != null && stored.status != "pending")) {
+            return ExecutionResult(summary = "该确认单已处理或已取消，未重复执行")
+        }
+        if (stored != null && (stored.hasClarificationNeeded || stored.toDomain().actions != conf.actions)) {
+            return ExecutionResult(summary = "确认单内容已更新或仍待澄清，请重新打开确认单，未执行")
+        }
+
+        // Do not silently execute only the supported portion of a mixed command.
+        val supported = setOf(
+            ActionType.CREATE_MOUSE, ActionType.BATCH_CAGE_ENTRY,
+            ActionType.UPDATE_MOUSE, ActionType.UPDATE_MOUSE_NOTES,
+            ActionType.DELETE_MOUSE, ActionType.TRANSFER_CAGE,
+            ActionType.MARK_DEATH, ActionType.UNMARK_DEATH, ActionType.ADD_LITTER,
+            ActionType.UPDATE_LITTER, ActionType.UNMARK_LITTER_DEATH,
+            ActionType.NUMBER_LITTER, ActionType.WEAN_LITTER, ActionType.GENOTYPE_ENTRY,
+            ActionType.TISSUE_SAMPLING, ActionType.DELETE_CAGE, ActionType.BATCH_TRANSFER_ZONE
+        )
+        val unsupported = conf.actions.filter { it.type !in supported }
+        if (unsupported.isNotEmpty()) {
+            return ExecutionResult(
+                summary = "包含尚未支持的操作（${unsupported.joinToString("、") { it.type }}），整张确认单未执行，请使用对应管理页面"
+            )
+        }
+        if (conf.actions.any { runCatching { JSONObject(it.payloadJson) }.isFailure }) {
+            return ExecutionResult(summary = "确认单含无效操作数据，未执行")
+        }
+        // Mark before any mutation. Do not replay a potentially partially committed
+        // confirmation after an exception or process interruption.
+        if (stored == null) {
+            dao.upsertPendingConfirmation(PendingConfirmationEntity.fromDomain(conf.copy(status = "executing")))
+        } else {
+            dao.updatePendingStatus(conf.id, "executing")
+        }
+        return try {
+            applyConfirmedActions(conf)
+        } catch (e: Exception) {
+            // A mutation may already have committed. Never report it as unapplied.
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            runCatching { dao.updatePendingStatus(conf.id, "failed") }
+            throw IllegalStateException("确认单执行中断，可能已有部分操作写入；请先核对数据和审计日志，不要重新提交原指令。", e)
+        }
+    }
+
+    private suspend fun applyConfirmedActions(conf: PendingConfirmation): ExecutionResult {
         val logs = mutableListOf<AuditLog>()
+        val skipped = mutableListOf<String>()
         var applied = 0
         for (action in conf.actions) {
             val p = action.payloadObj()
@@ -1049,9 +1111,85 @@ class ColonyRepository(
                 }
                 ActionType.UPDATE_LITTER -> {
                     val lid = normalizeLitterId(p.optString("litterId", p.optString("id")))
-                    val newRem = if (p.has("remaining")) p.optInt("remaining") else null
-                    adjustLitterCounts(lid, newRem, p.optInt("deadDelta", 0))
+                    val existing = dao.getLitterById(lid)
+                    val quantityKey = listOf("remaining", "newCount", "count").firstOrNull { p.has(it) }
+                    val newRem = quantityKey?.let { p.optInt(it, -1) }
+                    val deadDelta = p.optInt("deadDelta", 0)
+                    val weaned = dao.getMice().count { normalizeLitterId(it.litterId) == lid }
+                    if (existing == null || (newRem != null && newRem < 0) ||
+                        (newRem == null && deadDelta == 0) ||
+                        existing.deadCount.toLong() + deadDelta < 0 ||
+                        (newRem == null && existing.deadCount.toLong() + deadDelta + weaned > existing.birthCount)) {
+                        skipped += "窝 $lid 数量无效或不存在"
+                        continue
+                    }
+                    if (newRem != null && newRem.toLong() + weaned + existing.deadCount + deadDelta > Int.MAX_VALUE) {
+                        skipped += "窝 $lid 数量超出有效范围"
+                        continue
+                    }
+                    adjustLitterCounts(lid, newRem, deadDelta)
                     applied++
+                }
+                ActionType.UNMARK_LITTER_DEATH -> {
+                    val lid = normalizeLitterId(p.optString("litterId"))
+                    val existing = dao.getLitterById(lid)
+                    val weaned = dao.getMice().count { normalizeLitterId(it.litterId) == lid }
+                    // A full-litter undo is allowed only for a litter with no
+                    // remaining unnumbered pups; partial death corrections require an explicit quantity.
+                    val count = if (p.has("count")) p.optInt("count", -1) else existing?.deadCount ?: 0
+                    if (existing == null || count <= 0 || count > existing.deadCount ||
+                        (!p.has("count") && existing.birthCount - weaned - existing.deadCount != 0)) {
+                        skipped += "窝 $lid 无可撤销的整窝死亡记录或需要明确撤销数量"
+                        continue
+                    }
+                    adjustLitterCounts(lid, null, -count)
+                    logs += recordAudit(action.type, emptyList(), existing.cageId, lid, "撤销 $count 只未编号幼鼠死亡记录", conf.originalPrompt)
+                    applied++
+                }
+                ActionType.NUMBER_LITTER, ActionType.WEAN_LITTER -> {
+                    val lid = normalizeLitterId(p.optString("litterId"))
+                    val entity = dao.getLitterById(lid)
+                    val alreadyNumbered = dao.getMice().count { normalizeLitterId(it.litterId) == lid }
+                    if (entity == null) {
+                        skipped += "窝 $lid 不存在"
+                        continue
+                    }
+                    val litter = entity.toDomain(weanedCount = alreadyNumbered).copy(zone = resolveZoneForCage(entity.cageId))
+                    val targetCage = p.optString("targetCage").trim()
+                    val pups: List<PupWeanSpec>
+                    if (action.type == ActionType.NUMBER_LITTER) {
+                        val custom = p.optJSONArray("customIds")
+                        val start = p.optInt("startNumber", -1)
+                        val end = p.optInt("endNumber", -1)
+                        val count = if (custom != null) custom.length().toLong() else end.toLong() - start + 1
+                        if (count <= 0 || count > litter.count ||
+                            (custom == null && (start <= 0 || end < start))) {
+                            skipped += "窝 $lid 编号数量超出当前未编号数量或编号无效"
+                            continue
+                        }
+                        val toes = if (custom != null) (0 until custom.length()).map { custom.optString(it) }
+                            else (start..end).map { it.toString() }
+                        if (toes.any { it.isBlank() }) {
+                            skipped += "窝 $lid 存在未填写的剪趾编号"
+                            continue
+                        }
+                        pups = toes.map { PupWeanSpec(it, MouseGender.UNKNOWN, targetCage.ifBlank { litter.cageId }) }
+                    } else {
+                        val male = p.optInt("maleCount", 0)
+                        val female = p.optInt("femaleCount", 0)
+                        val count = male.toLong() + female.toLong()
+                        if (male < 0 || female < 0 || count <= 0 || count > litter.count || targetCage.isBlank()) {
+                            skipped += "窝 $lid 离乳数量或目标笼位无效"
+                            continue
+                        }
+                        pups = List(male) { PupWeanSpec("", MouseGender.M, targetCage) } +
+                            List(female) { PupWeanSpec("", MouseGender.F, targetCage) }
+                    }
+                    val log = weanLitterDetailed(litter, pups, action.type, conf.originalPrompt)
+                    if (log != null) {
+                        logs += log
+                        applied++
+                    }
                 }
                 ActionType.GENOTYPE_ENTRY -> {
                     val target = resolveSingleTargetMouse(p.optString("mouseId"), p.optString("toeId"))
@@ -1087,14 +1225,22 @@ class ColonyRepository(
                         applied++
                     }
                 }
-                else -> {
-                    logs += recordAudit(action.type, emptyList(), details = action.summary.ifBlank { "执行操作 ${action.type}" }, operatorPrompt = conf.originalPrompt)
-                    applied++
-                }
+                else -> error("Unsupported confirmation action: ${action.type}")
             }
         }
-        dao.updatePendingStatus(conf.id, "executed")
-        return ExecutionResult(summary = "已执行 $applied 项操作并写入数据库", logs = logs)
+        val notApplied = conf.actions.size - applied
+        val status = when {
+            applied == 0 -> "pending"
+            notApplied > 0 -> "partial"
+            else -> "executed"
+        }
+        dao.updatePendingStatus(conf.id, status)
+        val summary = when {
+            applied == 0 -> "未执行任何业务写入，请检查操作目标与参数"
+            notApplied > 0 -> "已执行 $applied 项，另有 $notApplied 项未执行；请核对后仅重新提交未完成操作"
+            else -> "已执行 $applied 项操作并写入数据库"
+        }
+        return ExecutionResult(summary = summary + if (skipped.isEmpty()) "" else "：${skipped.joinToString("；")}", logs = logs)
     }
 
     // ==================== Import / Export / Legacy Migration ====================
