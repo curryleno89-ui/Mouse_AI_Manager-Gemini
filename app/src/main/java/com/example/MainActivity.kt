@@ -438,6 +438,6 @@ fun MouseLabAppShell(viewModel: MainViewModel) {
     }
 
     if (showSettings) {
-        SettingsAndChangelogDialog(onDismiss = { showSettings = false })
+        SettingsAndChangelogDialog(colony = colony, viewModel = viewModel, onDismiss = { showSettings = false })
     }
 }

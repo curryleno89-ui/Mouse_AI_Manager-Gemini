@@ -395,6 +395,11 @@ class AiAssistantRegressionTest {
         val second = confirmation(action(ActionType.REGENOTYPE_RESULT,
             """{"mouseId":"${m.id}","genotype":"Villin-Cre -/-"}"""))
         assertTrue(repo.executeConfirmation(second).summary.contains("未执行"))
+        assertFalse(repo.resolveGenotypeConflictAcceptNew(saved.toDomain(), "过期基因型"))
+        assertTrue(repo.resolveGenotypeConflictAcceptNew(saved.toDomain(), "Villin-Cre +/-"))
+        assertEquals("Villin-Cre -/-", db.colonyDao().getMouseById(m.id)?.genotype)
+        assertEquals("resolved", db.colonyDao().getGenotypeTests().single().comparisonStatus)
+        assertFalse(repo.resolveGenotypeConflictAcceptNew(saved.toDomain(), "Villin-Cre -/-"))
     }
 
     @Test
@@ -444,5 +449,20 @@ class AiAssistantRegressionTest {
         assertTrue(repo.adjustLitterCounts("9899", null, -1))
         assertEquals(2, db.colonyDao().getLitterById("9899")?.birthCount)
         assertEquals(1, db.colonyDao().getMice().count { it.litterId == "9899" })
+    }
+    @Test
+    fun editableDefaultsPreserveInternalSequenceAndRejectUnknownZone() = runTest {
+        repo.ensureSeeded()
+        repo.allocateNextMouseIds(3)
+        val before = db.colonyDao().getSettings()!!
+        val zone = db.colonyDao().getZones().first().name
+        assertTrue(repo.updateDefaultSettings(" 实验员A ", zone))
+        val saved = db.colonyDao().getSettings()!!
+        assertEquals("实验员A", saved.defaultOperator)
+        assertEquals(zone, saved.defaultZone)
+        assertEquals(before.nextMouseSeq, saved.nextMouseSeq)
+        assertEquals(before.pinnedMouseIdsJson, saved.pinnedMouseIdsJson)
+        assertFalse(repo.updateDefaultSettings("无效", "未知分区"))
+        assertEquals(saved, db.colonyDao().getSettings())
     }
 }

@@ -358,6 +358,7 @@ fun MouseDetailDialog(
     var notes by remember(mouse) { mutableStateOf(mouse.notes) }
     var showCagePicker by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var reviewConflict by remember { mutableStateOf<com.example.data.GenotypeTest?>(null) }
 
     val duplicateToeKeys = remember(colony.mice) { computeDuplicateToeKeys(colony.mice) }
     val isDuplicateToe = remember(mouse, duplicateToeKeys) { isDuplicateToeMouse(mouse, duplicateToeKeys) }
@@ -467,7 +468,13 @@ fun MouseDetailDialog(
                             Card(colors = CardDefaults.cardColors(containerColor = SlateSurfaceContainer), border = BorderStroke(1.dp, SlateBorder)) {
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Text("${gt.combinedGenotype} · 建议:${gt.recommendation}", style = MaterialTheme.typography.bodySmall)
-                                    Text("取样:${gt.samplingDate}  鉴定:${gt.testDate.ifBlank { "待出结果" }}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                    Text("取样:${gt.samplingDate.ifBlank { "未记录" }}  鉴定:${gt.testDate.ifBlank { "待出结果" }}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                    if (gt.comparisonStatus == "conflict") {
+                                        Text("复核冲突 · 原档案未修改", color = AmberAccent, style = MaterialTheme.typography.labelSmall)
+                                        OutlinedButton(onClick = { reviewConflict = gt }) { Text("人工处理冲突") }
+                                    } else if (gt.comparisonStatus == "resolved") {
+                                        Text("已人工处理", color = EmeraldAccent, style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                             }
                         }
@@ -523,6 +530,20 @@ fun MouseDetailDialog(
             currentCageId = cageId,
             onSelect = { cageId = it; showCagePicker = false },
             onDismiss = { showCagePicker = false }
+        )
+    }
+
+    reviewConflict?.let { test ->
+        AlertDialog(
+            onDismissRequest = { reviewConflict = null },
+            title = { Text("确认采用复核基因型？") },
+            text = { Text("当前档案：${mouse.genotype}\n复核结果：${test.combinedGenotype}\n请核对完整基因型与小鼠内部 ID ${mouse.id}。确认后只改变基因型，不改变生存状态。") },
+            confirmButton = { Button(onClick = {
+                viewModel.resolveGenotypeConflict(test, mouse.genotype)
+                reviewConflict = null
+                onDismiss()
+            }) { Text("确认采用") } },
+            dismissButton = { TextButton(onClick = { reviewConflict = null }) { Text("保留原档案") } }
         )
     }
 
@@ -792,8 +813,13 @@ private fun ExportActionCard(title: String, subtitle: String, onClick: () -> Uni
 
 // ===== Settings & Changelog Dialog =====
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsAndChangelogDialog(onDismiss: () -> Unit) {
+fun SettingsAndChangelogDialog(colony: ColonySnapshot, viewModel: MainViewModel, onDismiss: () -> Unit) {
+    var operator by remember(colony.settings.defaultOperator) { mutableStateOf(colony.settings.defaultOperator) }
+    var zone by remember(colony.settings.defaultZone) { mutableStateOf(colony.settings.defaultZone) }
+    val zones = colony.zones.map { it.name }.distinct()
+    val canSave = operator.isNotBlank() && zone in zones
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.92f).heightIn(max = 560.dp),
@@ -812,6 +838,17 @@ fun SettingsAndChangelogDialog(onDismiss: () -> Unit) {
                 }
 
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("常用设置", style = MaterialTheme.typography.titleSmall)
+                    OutlinedTextField(value = operator, onValueChange = { operator = it },
+                        label = { Text("默认操作人") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text("默认分区", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        zones.forEach { name -> FilterChip(selected = name == zone, onClick = { zone = name }, label = { Text(name) }) }
+                    }
+                    Text("下一内部流水号：${colony.settings.nextMouseSeq}（自动分配，不可编辑）", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Button(enabled = canSave, onClick = { viewModel.saveDefaultSettings(operator, zone) },
+                        modifier = Modifier.fillMaxWidth()) { Text("保存常用设置") }
+                    HorizontalDivider(color = SlateBorder)
                     Card(colors = CardDefaults.cardColors(containerColor = SlateSurfaceContainer), border = BorderStroke(1.dp, SlateBorder)) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("AI 解析引擎：Firebase AI Logic", style = MaterialTheme.typography.titleSmall, color = EmeraldAccent)

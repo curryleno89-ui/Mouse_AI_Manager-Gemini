@@ -511,9 +511,16 @@ class ColonyRepository(
 
     // ==================== Settings, Zones, Racks, Cages ====================
 
-    suspend fun updateSettings(transform: (SystemSettings) -> SystemSettings) {
+    suspend fun updateSettings(transform: (SystemSettings) -> SystemSettings) = idMutex.withLock {
         val current = dao.getSettings()?.toDomain() ?: SystemSettings()
         dao.upsertSettings(SystemSettingsEntity.fromDomain(transform(current)))
+    }
+
+    suspend fun updateDefaultSettings(operator: String, zone: String): Boolean {
+        val name = operator.trim()
+        if (name.isBlank() || dao.getZones().none { it.name == zone }) return false
+        updateSettings { it.copy(defaultOperator = name, defaultZone = zone) }
+        return true
     }
 
     suspend fun upsertZone(zone: FacilityZone, previousName: String? = null) {
@@ -742,11 +749,18 @@ class ColonyRepository(
         }
     }
 
-    suspend fun resolveGenotypeConflictAcceptNew(test: GenotypeTest) {
-        val mouse = dao.getMouseById(test.mouseId)?.toDomain() ?: return
-        dao.upsertMouse(MouseEntity.fromDomain(mouse.copy(genotype = test.combinedGenotype, updatedAt = nowIso())))
-        dao.upsertGenotypeTest(GenotypeTestEntity.fromDomain(test.copy(comparisonStatus = "resolved")))
-        recordAudit(ActionType.GENOTYPE_ENTRY, listOf(mouse.id), details = "接受新基因型结果：${test.combinedGenotype}")
+    suspend fun resolveGenotypeConflictAcceptNew(test: GenotypeTest, expectedGenotype: String = test.originalGenotype): Boolean {
+        val existing = dao.getGenotypeTests().singleOrNull { it.id == test.id } ?: return false
+        if (existing.toDomain() != test || existing.comparisonStatus != "conflict" ||
+            !isFormalGenotype(existing.combinedGenotype)) return false
+        val mouse = dao.getMouseById(existing.mouseId) ?: return false
+        if (mouse.genotype != expectedGenotype) return false
+        val audit = makeAudit(ActionType.GENOTYPE_ENTRY, listOf(mouse.id),
+            details = "人工确认复核冲突：${mouse.genotype} → ${existing.combinedGenotype}")
+        return dao.commitManualGenotype(listOf(mouse), listOf(existing),
+            listOf(existing.copy(comparisonStatus = "resolved")),
+            listOf(mouse.copy(genotype = existing.combinedGenotype, updatedAt = nowIso())),
+            AuditLogEntity.fromDomain(audit))
     }
 
     suspend fun applyGenotypeSheetImport(

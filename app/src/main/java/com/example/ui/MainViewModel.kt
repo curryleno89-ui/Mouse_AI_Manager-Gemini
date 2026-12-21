@@ -406,9 +406,14 @@ class MainViewModel(
         _bannerNotice.value = "已更新基因鉴定结果"
     }
 
-    fun resolveGenotypeConflict(test: GenotypeTest) = viewModelScope.launch {
-        repository.resolveGenotypeConflictAcceptNew(test)
-        _bannerNotice.value = "已确认 ${test.mouseId} 复核基因型"
+    fun resolveGenotypeConflict(test: GenotypeTest, expectedGenotype: String = test.originalGenotype) = viewModelScope.launch {
+        val saved = repository.resolveGenotypeConflictAcceptNew(test, expectedGenotype)
+        _bannerNotice.value = if (saved) "已确认 ${test.mouseId} 复核基因型" else "未修改：复核记录或当前基因型已变化，请重新核对"
+    }
+
+    fun saveDefaultSettings(operator: String, zone: String) = viewModelScope.launch {
+        val saved = repository.updateDefaultSettings(operator, zone)
+        _bannerNotice.value = if (saved) "已保存默认操作人和分区" else "未保存：请填写操作人并选择现有分区"
     }
 
     fun applyGenotypeSheetImport(

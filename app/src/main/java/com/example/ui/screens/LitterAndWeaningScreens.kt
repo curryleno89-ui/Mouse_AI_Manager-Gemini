@@ -573,24 +573,11 @@ internal fun WeanLitterDetailDialog(
         val parent = colony.mice.find { it.id == litter.damId || it.id == litter.sireId }
         parent?.strain.orEmpty()
     }
-    var pupCount by remember(litter) { mutableIntStateOf(litter.count.coerceIn(1, 16)) }
     var maleCage by remember { mutableStateOf("") }
     var femaleCage by remember { mutableStateOf("") }
-    var showCagePickerTarget by remember { mutableStateOf<Int?>(null) } // -1=maleCage, -2=femaleCage, >=0=row idx
-
-    var rows by remember(litter, pupCount) {
-        mutableStateOf(
-            List(pupCount) {
-                PupDraftRow(
-                    toeId = "",
-                    gender = MouseGender.UNKNOWN,
-                    targetCage = "",
-                    strain = defaultStrain,
-                    genotype = "待鉴定"
-                )
-            }
-        )
-    }
+    var showCagePickerTarget by remember { mutableStateOf<Int?>(null) }
+    fun blankRow() = PupDraftRow(toeId = "", gender = MouseGender.UNKNOWN, targetCage = "", strain = defaultStrain, genotype = "待鉴定")
+    var rows by remember(litter.id) { mutableStateOf(List(litter.count.coerceIn(1, 16)) { blankRow() }) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
@@ -639,9 +626,9 @@ internal fun WeanLitterDetailDialog(
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("本次离乳只数：", style = MaterialTheme.typography.labelMedium)
-                    OutlinedButton(onClick = { if (pupCount > 1) pupCount-- }, modifier = Modifier.heightIn(min = 40.dp)) { Text("-") }
-                    Text("$pupCount", style = MaterialTheme.typography.titleSmall)
-                    OutlinedButton(onClick = { if (pupCount < litter.count) pupCount++ }, modifier = Modifier.heightIn(min = 40.dp)) { Text("+") }
+                    OutlinedButton(onClick = { if (rows.size > 1) rows = rows.dropLast(1) }, modifier = Modifier.heightIn(min = 40.dp)) { Text("-") }
+                    Text("${rows.size}", style = MaterialTheme.typography.titleSmall)
+                    OutlinedButton(onClick = { if (rows.size < litter.count) rows = rows + blankRow() }, modifier = Modifier.heightIn(min = 40.dp)) { Text("+") }
                 }
 
                 HorizontalDivider(color = SlateBorder)
