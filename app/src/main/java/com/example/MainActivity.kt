@@ -70,7 +70,8 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels {
         val db = MouseLabDatabase.getInstance(applicationContext)
-        MainViewModel.Factory(ColonyRepository(db.colonyDao(), db.genotypingDao()))
+        MainViewModel.Factory(ColonyRepository(db.colonyDao(), db.genotypingDao(), db,
+            com.example.data.ColonyBackupStore(db, applicationContext.filesDir)))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -1,5 +1,6 @@
 package com.example.data
 
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
@@ -14,7 +15,9 @@ import java.util.UUID
 
 class ColonyRepository(
     private val dao: ColonyDao,
-    private val genotypingDao: GenotypingDao? = null
+    private val genotypingDao: GenotypingDao? = null,
+    private val database: MouseLabDatabase? = null,
+    private val backupStore: ColonyBackupStore? = null
 ) {
     private val idMutex = Mutex()
     private val confirmationMutex = Mutex()
@@ -176,23 +179,41 @@ class ColonyRepository(
     // ==================== Seeding & ID Allocation ====================
 
     suspend fun ensureSeeded() {
+        // A present settings row also marks an intentionally empty database.
+        // Do not silently recreate demo mice after clearing/restoring empty data.
         val hasAny = dao.getZones().isNotEmpty() || dao.getCages().isNotEmpty() || dao.getMice().isNotEmpty()
+        if (dao.getSettings() != null) {
+            if (hasAny) genotyping?.seedIfEmpty() // existing installations migrated from v3
+            return
+        }
         if (!hasAny) {
-            dao.upsertZones(SeedData.defaultZones().map { FacilityZoneEntity.fromDomain(it) })
-            dao.upsertRacks(SeedData.defaultRacks().map { FacilityRackEntity.fromDomain(it) })
-            dao.upsertCages(SeedData.defaultCages().map { CageEntity.fromDomain(it) })
-            dao.upsertMice(SeedData.defaultMice().map { MouseEntity.fromDomain(it) })
-            dao.upsertLitters(SeedData.defaultLitters().map { LitterEntity.fromDomain(it) })
-            dao.upsertPrimerLoci(SeedData.defaultPrimerLoci().map { PrimerLocusEntity.fromDomain(it) })
-            dao.upsertAuditLogs(SeedData.defaultAuditLogs().map { AuditLogEntity.fromDomain(it) })
-            val maxSeedSeq = SeedData.defaultMice().maxOfOrNull { extractInternalMouseSeq(it.id) } ?: 0L
-            dao.upsertSettings(
-                SystemSettingsEntity.fromDomain(SystemSettings(nextMouseSeq = maxSeedSeq + 1L))
-            )
-        } else if (dao.getSettings() == null) {
+            seedDemo(1L, preserveSeedIds = true)
+        } else {
             val maxSeq = dao.getMice().maxOfOrNull { extractInternalMouseSeq(it.id) } ?: 0L
             dao.upsertSettings(SystemSettingsEntity.fromDomain(SystemSettings(nextMouseSeq = maxSeq + 1L)))
+            genotyping?.seedIfEmpty()
         }
+    }
+
+    private suspend fun seedDemo(startSeq: Long, preserveSeedIds: Boolean) {
+        val original = SeedData.defaultMice()
+        val idMap = original.mapIndexed { i, mouse ->
+            mouse.id to if (preserveSeedIds) mouse.id else formatInternalMouseId(LocalDate.now().year, startSeq + i)
+        }.toMap()
+        val mice = original.map { it.copy(id = idMap.getValue(it.id)) }
+        dao.upsertZones(SeedData.defaultZones().map { FacilityZoneEntity.fromDomain(it) })
+        dao.upsertRacks(SeedData.defaultRacks().map { FacilityRackEntity.fromDomain(it) })
+        dao.upsertCages(SeedData.defaultCages().map { CageEntity.fromDomain(it) })
+        dao.upsertMice(mice.map { MouseEntity.fromDomain(it) })
+        dao.upsertLitters(SeedData.defaultLitters().map {
+            LitterEntity.fromDomain(it.copy(sireId = idMap[it.sireId] ?: it.sireId, damId = idMap[it.damId] ?: it.damId))
+        })
+        dao.upsertPrimerLoci(SeedData.defaultPrimerLoci().map { PrimerLocusEntity.fromDomain(it) })
+        dao.upsertAuditLogs(SeedData.defaultAuditLogs().map {
+            AuditLogEntity.fromDomain(it.copy(targetMice = it.targetMice.map { mid -> idMap[mid] ?: mid }))
+        })
+        val max = mice.maxOfOrNull { extractInternalMouseSeq(it.id) } ?: 0L
+        dao.upsertSettings(SystemSettingsEntity.fromDomain(SystemSettings(nextMouseSeq = maxOf(startSeq, max + 1L))))
         genotyping?.seedIfEmpty()
     }
 
@@ -1460,117 +1481,23 @@ class ColonyRepository(
         return BatchImportSummary(imported, updated, skipped)
     }
 
-    suspend fun exportFullBackupJson(): String {
-        val root = JSONObject()
-        root.put("schemaVersion", 5)
-        root.put("exportedAt", nowIso())
+    suspend fun exportFullBackupJson(): String =
+        requireNotNull(backupStore) { "完整备份服务未初始化" }.export()
 
-        val zonesArr = JSONArray()
-        dao.getZones().forEach { z ->
-            zonesArr.put(JSONObject().put("id", z.id).put("name", z.name).put("code", z.code).put("description", z.description).put("color", z.color).put("isDefault", z.isDefault))
+    suspend fun previewFullBackupJson(json: String): ColonyBackupStore.Preview =
+        requireNotNull(backupStore) { "完整备份服务未初始化" }.preview(json)
+
+    suspend fun restoreFullBackupJson(json: String): String = confirmationMutex.withLock {
+        idMutex.withLock {
+            requireNotNull(backupStore) { "完整备份服务未初始化" }.restore(json)
         }
-        root.put("zones", zonesArr)
-
-        val racksArr = JSONArray()
-        dao.getRacks().forEach { r ->
-            racksArr.put(JSONObject().put("id", r.id).put("code", r.code).put("name", r.name).put("zone", r.zone).put("type", r.type).put("capacity", r.capacity).put("description", r.description).put("sortOrder", r.sortOrder))
-        }
-        root.put("racks", racksArr)
-
-        val cagesArr = JSONArray()
-        dao.getCages().forEach { c ->
-            cagesArr.put(JSONObject().put("id", c.id).put("type", c.type).put("zone", c.zone).put("capacity", c.capacity).put("notes", c.notes).put("rackCode", c.rackCode))
-        }
-        root.put("cages", cagesArr)
-
-        val miceArr = JSONArray()
-        dao.getMice().forEach { m ->
-            miceArr.put(
-                JSONObject()
-                    .put("id", m.id).put("toeId", m.toeId).put("gender", m.gender).put("strain", m.strain)
-                    .put("genotype", m.genotype).put("cageId", m.cageId).put("origin", m.origin)
-                    .put("birthDate", m.birthDate).put("litterId", m.litterId).put("status", m.status)
-                    .put("notes", m.notes).put("createdAt", m.createdAt).put("updatedAt", m.updatedAt)
-            )
-        }
-        root.put("mice", miceArr)
-
-        val littersArr = JSONArray()
-        dao.getLitters().forEach { l ->
-            littersArr.put(
-                JSONObject()
-                    .put("id", l.id).put("cageId", l.cageId).put("birthCount", l.birthCount)
-                    .put("birthDate", l.birthDate).put("sireId", l.sireId).put("damId", l.damId)
-                    .put("deadCount", l.deadCount).put("notes", l.notes)
-            )
-        }
-        root.put("litters", littersArr)
-
-        val testsArr = JSONArray()
-        dao.getGenotypeTests().forEach { t ->
-            testsArr.put(
-                JSONObject()
-                    .put("id", t.id).put("mouseId", t.mouseId).put("locus1", t.locus1).put("locus2", t.locus2)
-                    .put("combinedGenotype", t.combinedGenotype).put("phase", t.phase).put("samplingDate", t.samplingDate)
-                    .put("testDate", t.testDate).put("recommendation", t.recommendation).put("originalGenotype", t.originalGenotype)
-                    .put("comparisonStatus", t.comparisonStatus).put("operator", t.operator).put("notes", t.notes)
-            )
-        }
-        root.put("genotypeTests", testsArr)
-
-        return root.toString(2)
     }
 
-    suspend fun restoreFullBackupJson(json: String): String {
-        val root = JSONObject(json)
-        val miceArr = root.optJSONArray("mice") ?: JSONArray()
-        val cagesArr = root.optJSONArray("cages") ?: JSONArray()
-        val zonesArr = root.optJSONArray("zones") ?: JSONArray()
-        val racksArr = root.optJSONArray("racks") ?: JSONArray()
-        val littersArr = root.optJSONArray("litters") ?: JSONArray()
+    suspend fun listProtectionSnapshots(): List<String> =
+        requireNotNull(backupStore).listProtectionSnapshots()
 
-        if (zonesArr.length() > 0) {
-            dao.upsertZones((0 until zonesArr.length()).mapNotNull { i ->
-                val o = zonesArr.optJSONObject(i) ?: return@mapNotNull null
-                FacilityZoneEntity(o.optString("id"), o.optString("name"), o.optString("code"), o.optString("description"), o.optString("color", "#4F46E5"), o.optBoolean("isDefault", false))
-            })
-        }
-        if (racksArr.length() > 0) {
-            dao.upsertRacks((0 until racksArr.length()).mapNotNull { i ->
-                val o = racksArr.optJSONObject(i) ?: return@mapNotNull null
-                FacilityRackEntity(o.optString("id"), o.optString("code"), o.optString("name"), o.optString("zone"), o.optString("type", "标准笼架"), o.optInt("capacity", 40), o.optString("description"), o.optInt("sortOrder", i))
-            })
-        }
-        if (cagesArr.length() > 0) {
-            dao.upsertCages((0 until cagesArr.length()).mapNotNull { i ->
-                val o = cagesArr.optJSONObject(i) ?: return@mapNotNull null
-                CageEntity(o.optString("id"), o.optString("type", CageType.NORMAL), o.optString("zone", "104副楼二楼鼠房"), o.optInt("capacity", 5), o.optString("notes"), o.optString("rackCode"))
-            })
-        }
-        val miceEnts = (0 until miceArr.length()).mapNotNull { i ->
-            val o = miceArr.optJSONObject(i) ?: return@mapNotNull null
-            val rawId = o.optString("id")
-            if (rawId.isBlank()) return@mapNotNull null
-            MouseEntity(
-                id = rawId, toeId = o.optString("toeId"), gender = o.optString("gender", MouseGender.UNKNOWN),
-                strain = o.optString("strain"), genotype = o.optString("genotype", "待鉴定"),
-                cageId = o.optString("cageId", "待分笼"), origin = o.optString("origin", MouseOrigin.BORN_HERE),
-                birthDate = o.optString("birthDate"), litterId = o.optString("litterId"),
-                status = MouseStatus.normalize(o.optString("status", MouseStatus.ALIVE)),
-                notes = o.optString("notes"), createdAt = o.optString("createdAt"), updatedAt = o.optString("updatedAt")
-            )
-        }
-        if (miceEnts.isNotEmpty()) dao.upsertMice(miceEnts)
-        if (littersArr.length() > 0) {
-            dao.upsertLitters((0 until littersArr.length()).mapNotNull { i ->
-                val o = littersArr.optJSONObject(i) ?: return@mapNotNull null
-                LitterEntity(o.optString("id"), o.optString("cageId"), o.optInt("birthCount", 0), o.optString("birthDate"), o.optString("sireId"), o.optString("damId"), o.optInt("deadCount", 0), o.optString("notes"))
-            })
-        }
-        val maxSeq = miceEnts.maxOfOrNull { extractInternalMouseSeq(it.id) } ?: 0L
-        updateSettings { it.copy(nextMouseSeq = maxOf(it.nextMouseSeq, maxSeq + 1L)) }
-        return "已恢复备份：${miceEnts.size} 只小鼠，${cagesArr.length()} 个笼位"
-    }
+    suspend fun readProtectionSnapshot(name: String): String =
+        requireNotNull(backupStore).readProtectionSnapshot(name)
 
     suspend fun migrateLegacyJsonBackup(legacyJson: String, applyToDatabase: Boolean): LegacyMigrationReport {
         val root = JSONObject(legacyJson)
@@ -1694,30 +1621,40 @@ class ColonyRepository(
         )
     }
 
-    suspend fun clearAllColonyData(resetToSeed: Boolean) {
-        dao.clearMice()
-        dao.clearLitters()
-        dao.clearCages()
-        dao.clearRacks()
-        dao.clearZones()
-        dao.clearGenotypeTests()
-        dao.clearTissueSamplings()
-        dao.clearCageChangeSheets()
-        dao.clearPendingConfirmations()
-        dao.clearAuditLogs()
-        dao.clearPrimerLoci()
-        genotypingDao?.let { gd ->
-            gd.clearConfirmations()
-            gd.clearInterpretations()
-            gd.clearMappings()
-            gd.clearGels()
-            gd.clearTasks()
-            gd.clearSamples()
-            gd.clearBatches()
-            gd.clearVersions()
-            gd.clearGenes()
+    suspend fun clearAllColonyData(resetToSeed: Boolean) = confirmationMutex.withLock {
+        idMutex.withLock {
+            val db = requireNotNull(database) { "清空操作需要已初始化的数据库保护服务" }
+            val backup = requireNotNull(backupStore) { "清空操作需要保护快照" }
+            db.withTransaction {
+                backup.saveProtectionSnapshot()
+                val highWater = maxOf(dao.getSettings()?.nextMouseSeq ?: 1L,
+                    (dao.getMice().maxOfOrNull { extractInternalMouseSeq(it.id) } ?: 0L) + 1L)
+                require(highWater <= Long.MAX_VALUE - SeedData.defaultMice().size - 1)
+                dao.clearMice()
+                dao.clearLitters()
+                dao.clearCages()
+                dao.clearRacks()
+                dao.clearZones()
+                dao.clearGenotypeTests()
+                dao.clearTissueSamplings()
+                dao.clearCageChangeSheets()
+                dao.clearPendingConfirmations()
+                dao.clearAuditLogs()
+                dao.clearPrimerLoci()
+                requireNotNull(genotypingDao).let { gd ->
+                    gd.clearConfirmations()
+                    gd.clearInterpretations()
+                    gd.clearMappings()
+                    gd.clearGels()
+                    gd.clearTasks()
+                    gd.clearSamples()
+                    gd.clearBatches()
+                    gd.clearVersions()
+                    gd.clearGenes()
+                }
+                dao.upsertSettings(SystemSettingsEntity.fromDomain(SystemSettings(nextMouseSeq = highWater)))
+                if (resetToSeed) seedDemo(highWater, preserveSeedIds = false)
+            }
         }
-        dao.upsertSettings(SystemSettingsEntity.fromDomain(SystemSettings(nextMouseSeq = 1L)))
-        if (resetToSeed) ensureSeeded()
     }
 }

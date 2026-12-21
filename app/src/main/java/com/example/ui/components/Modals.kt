@@ -92,6 +92,10 @@ import com.example.ui.theme.SlateSurfaceContainer
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import com.example.data.ColonyBackupStore
 
 // ===== New Mouse / Register Litter / Fast Batch Modal =====
 
@@ -604,13 +608,26 @@ fun DataCenterDialog(
         pendingExportContent = null
     }
 
+    var restoreCandidate by remember { mutableStateOf<Pair<String, ColonyBackupStore.Preview>?>(null) }
+    var localSnapshots by remember { mutableStateOf<List<String>?>(null) }
+    var backupBusy by remember { mutableStateOf(false) }
+    var confirmSeed by remember { mutableStateOf(false) }
     val createJsonLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
         val content = pendingExportContent
         if (uri != null && content != null) {
-            writeTextToUri(context, uri, content)
-            viewModel.showNotice("全量 JSON 备份已导出")
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+                            ?: error("无法打开目标文件")
+                    }
+                    viewModel.showNotice("全量 JSON 备份已导出")
+                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    viewModel.showNotice("导出失败：${e.localizedMessage}")
+                }
+            }
         }
         pendingExportContent = null
     }
@@ -627,13 +644,26 @@ fun DataCenterDialog(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            val txt = readTextFromUri(context, uri)
             scope.launch {
+                backupBusy = true
                 try {
-                    viewModel.restoreFullBackupJson(txt)
-                } catch (e: Exception) {
-                    viewModel.showNotice("恢复失败：${e.localizedMessage}")
-                }
+                    val txt = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                            val buffer = CharArray(8192)
+                            val content = StringBuilder()
+                            while (true) {
+                                val count = reader.read(buffer)
+                                if (count < 0) break
+                                require(content.length + count <= ColonyBackupStore.MAX_JSON_CHARS) { "备份文件过大" }
+                                content.append(buffer, 0, count)
+                            }
+                            content.toString()
+                        } ?: error("无法读取备份文件")
+                    }
+                    restoreCandidate = txt to viewModel.previewFullBackupJson(txt)
+                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    viewModel.showNotice("备份校验失败：${e.localizedMessage}")
+                } finally { backupBusy = false }
             }
         }
     }
@@ -738,34 +768,47 @@ fun DataCenterDialog(
                         }
 
                         else -> {
-                            ExportActionCard("导出全量 JSON 备份镜像", "完整包含小鼠、笼位、窝号、分区、笼架与基因记录") {
+                            ExportActionCard("导出全量 JSON 备份镜像", "21 张业务表及胶图原件（胶图合计 ≤ 24 MiB，本地文件）") {
                                 scope.launch {
-                                    pendingExportContent = viewModel.exportFullBackupJson()
-                                    createJsonLauncher.launch("MouseLab_FullBackup_${todayIso()}.json")
+                                    if (backupBusy) return@launch
+                                    backupBusy = true
+                                    try {
+                                        pendingExportContent = viewModel.exportFullBackupJson()
+                                        createJsonLauncher.launch("MouseLab_FullBackup_${todayIso()}.json")
+                                    } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                                        viewModel.showNotice("备份失败：${e.localizedMessage}")
+                                    } finally { backupBusy = false }
                                 }
                             }
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = SlateSurfaceContainer),
                                 border = BorderStroke(1.dp, AmberAccent.copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth().clickable { openRestoreJsonLauncher.launch(arrayOf("application/json", "*/*")) }
+                                modifier = Modifier.fillMaxWidth().clickable(enabled = !backupBusy) { openRestoreJsonLauncher.launch(arrayOf("application/json", "*/*")) }
                             ) {
                                 Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Rounded.Restore, contentDescription = null, tint = AmberAccent)
                                     Spacer(Modifier.width(12.dp))
                                     Column {
-                                        Text("从 JSON 备份恢复覆盖", style = MaterialTheme.typography.titleSmall, color = AmberAccent)
-                                        Text("读取历史 JSON 备份并原子替换当前本地数据库", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                        Text("校验并恢复 JSON 备份", style = MaterialTheme.typography.titleSmall, color = AmberAccent)
+                                        Text("预览后确认。新格式替换；旧六表格式仅补充无冲突记录。恢复前自动保存保护快照。", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                     }
                                 }
                             }
+                            OutlinedButton(onClick = {
+                                scope.launch {
+                                    try { localSnapshots = viewModel.listProtectionSnapshots() }
+                                    catch (e: Exception) { viewModel.showNotice("读取保护快照失败：${e.localizedMessage}") }
+                                }
+                            }, enabled = !backupBusy, modifier = Modifier.fillMaxWidth()) { Text("本机保护快照（最多 30 份）") }
+                            if (backupBusy) Text("正在校验或备份，请等待", color = TextSecondary)
                             HorizontalDivider(color = SlateBorder)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
-                                    onClick = { viewModel.clearAllData(resetToSeed = true); onDismiss() },
+                                    onClick = { confirmSeed = true }, enabled = !backupBusy,
                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                 ) { Text("恢复示例数据") }
                                 OutlinedButton(
-                                    onClick = { confirmClear = true },
+                                    onClick = { confirmClear = true }, enabled = !backupBusy,
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseError),
                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                 ) { Text("清空群体库") }
@@ -777,11 +820,56 @@ fun DataCenterDialog(
         }
     }
 
+    localSnapshots?.let { names ->
+        AlertDialog(onDismissRequest = { localSnapshots = null },
+            title = { Text("本机保护快照") },
+            text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                if (names.isEmpty()) Text("暂无快照")
+                names.forEach { name ->
+                    TextButton(onClick = {
+                        localSnapshots = null
+                        scope.launch {
+                            backupBusy = true
+                            try {
+                                val txt = viewModel.readProtectionSnapshot(name)
+                                restoreCandidate = txt to viewModel.previewFullBackupJson(txt)
+                            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                                viewModel.showNotice("保护快照读取失败：${e.localizedMessage}")
+                            } finally { backupBusy = false }
+                        }
+                    }) { Text(name, style = MaterialTheme.typography.bodySmall) }
+                }
+            } },
+            confirmButton = { TextButton(onClick = { localSnapshots = null }) { Text("关闭") } })
+    }
+    restoreCandidate?.let { (json, preview) ->
+        AlertDialog(onDismissRequest = { if (!backupBusy) restoreCandidate = null },
+            title = { Text(if (preview.replacesDatabase) "确认全量恢复？" else "确认合并旧备份？") },
+            text = { Text(preview.summary) },
+            confirmButton = { Button(enabled = !backupBusy, onClick = {
+                backupBusy = true
+                // Run in this UI scope; cancellation rolls back database transaction.
+                scope.launch {
+                    try { viewModel.restoreFullBackupJson(json); restoreCandidate = null }
+                    catch (e: CancellationException) { throw e } catch (e: Exception) {
+                        viewModel.showNotice("恢复失败：${e.localizedMessage}")
+                    } finally { backupBusy = false }
+                }
+            }) { Text("确认恢复") } },
+            dismissButton = { TextButton(enabled = !backupBusy, onClick = { restoreCandidate = null }) { Text("取消") } })
+    }
+    if (confirmSeed) {
+        AlertDialog(onDismissRequest = { confirmSeed = false },
+            title = { Text("确认用示例数据替换现有数据？") },
+            text = { Text("会清除全部业务记录，先生成本机保护快照，并为示例小鼠分配新内部编号。") },
+            confirmButton = { Button(onClick = { viewModel.clearAllData(true); confirmSeed = false; onDismiss() }) { Text("确认替换") } },
+            dismissButton = { TextButton(onClick = { confirmSeed = false }) { Text("取消") } })
+    }
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("确认清空所有业务档案？") },
-            text = { Text("将清除全部小鼠、笼位、窝号及鉴定记录（保留园区与笼架结构）。建议先导出 JSON 备份。") },
+            text = { Text("将清除全部业务记录（含园区、笼架、鉴定和审计），保留内部编号高水位，先生成本机保护快照。建议另存外部备份。") },
             confirmButton = {
                 Button(
                     onClick = { viewModel.clearAllData(resetToSeed = false); confirmClear = false; onDismiss() },

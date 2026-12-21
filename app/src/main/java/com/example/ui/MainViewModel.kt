@@ -643,15 +643,31 @@ class MainViewModel(
 
     suspend fun exportFullBackupJson(): String = repository.exportFullBackupJson()
 
+    suspend fun previewFullBackupJson(json: String) = repository.previewFullBackupJson(json)
+    suspend fun listProtectionSnapshots() = repository.listProtectionSnapshots()
+    suspend fun readProtectionSnapshot(name: String) = repository.readProtectionSnapshot(name)
+
     suspend fun restoreFullBackupJson(json: String): String {
         val msg = repository.restoreFullBackupJson(json)
+        _activeGenotypingBatchId.value = null
+        _activePcrTaskId.value = null
+        _executionResult.value = null
+        _litterStartInfo.value = repository.getLitterStartInfo()
         _bannerNotice.value = msg
         return msg
     }
 
     fun clearAllData(resetToSeed: Boolean) = viewModelScope.launch {
-        repository.clearAllColonyData(resetToSeed)
-        _bannerNotice.value = if (resetToSeed) "已恢复默认示例群体数据" else "已清空全部业务档案"
+        try {
+            repository.clearAllColonyData(resetToSeed)
+            _activeGenotypingBatchId.value = null
+            _activePcrTaskId.value = null
+            _executionResult.value = null
+            _litterStartInfo.value = repository.getLitterStartInfo()
+            _bannerNotice.value = if (resetToSeed) "已恢复默认示例群体数据（旧数据已备份）" else "已清空全部业务档案（旧数据已备份）"
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            _bannerNotice.value = "清空失败：${e.localizedMessage}"
+        }
     }
 
     class Factory(private val repository: ColonyRepository) : ViewModelProvider.Factory {
