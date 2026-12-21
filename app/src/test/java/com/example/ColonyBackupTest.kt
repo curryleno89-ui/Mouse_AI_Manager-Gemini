@@ -44,7 +44,7 @@ class ColonyBackupTest {
         val original = repo.getMiceSnapshot().first()
         db.colonyDao().upsertGenotypeTest(GenotypeTestEntity.fromDomain(GenotypeTest(id = "test", mouseId = original.id)))
         db.colonyDao().upsertTissueSampling(TissueSamplingEntity.fromDomain(TissueSampling(id = "tissue", mouseIds = listOf(original.id), tissueSite = "colon")))
-        val (batch, _) = repo.genotyping!!.createBatchWithSamples("backup batch", listOf(original.id), listOf("gene_erbb4_flox"), emptyList())
+        val (batch, _) = repo.genotyping!!.createBatchWithSamples(name = "backup batch", selectedMouseIds = listOf(original.id), selectedGeneIds = listOf("gene_erbb4_flox"))
         val dir = File(root, "genotyping_gels").apply { mkdirs() }
         val bytes = byteArrayOf(1, 2, 3, 4, 5)
         val file = File(dir, "original.jpg").apply { writeBytes(bytes) }
