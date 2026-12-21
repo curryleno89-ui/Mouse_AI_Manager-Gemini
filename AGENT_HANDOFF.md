@@ -20,12 +20,12 @@
 ## 2. 当前开发状态
 
 - **当前版本**：`versionName = "2.0"`，`versionCode = 1`；Room SQLite Schema **v5**
-- **当前开发阶段**：ChatGPT 已接管，基于 Gemini 同步到 `main` 的提交 `03676c6` 建立 `maintenance/chatgpt-stable-2026-12-21`。已恢复自动化测试和离线验证 APK 构建，正在修复 AI 确认链路。旧 `fix/phase1-data-layer-recovery-2026-12-18` 分支保留历史参考，不直接合并。
+- **当前开发阶段**：ChatGPT 已接管，基于 Gemini 同步到 `main` 的提交 `03676c6` 建立 `maintenance/chatgpt-stable-2026-12-21`。已恢复自动化测试和离线验证 APK 构建，分批改进 AI 确认链路与基因鉴定。旧 `fix/phase1-data-layer-recovery-2026-12-18` 分支保留历史参考，不直接合并。
 - **平台/端侧真实完成度**：
 
 | 维度 | 当前状态 | 真实情况说明（基于源码核实） |
 | --- | --- | --- |
-| **Android APP** | **已实现（核心可用）** | Kotlin + Jetpack Compose + Material 3，10 个路由页面，35 个主源码文件（24,600+ 行），已通过 `compileDebugKotlin`、`testDebugUnitTest`（51/51）与 `assembleDebug`（24 MB APK）。 |
+| **Android APP** | **已实现（核心可用）** | Kotlin + Jetpack Compose + Material 3，10 个路由页面，35 个主源码文件（24,600+ 行），已通过 `compileDebugKotlin`、`testDebugUnitTest`与 `assembleDebug`（最新实测见第 11 节）。 |
 | **Windows 客户端** | 未开始 | 仓库中无任何桌面端代码或工程文件。 |
 | **iOS APP** | 未开始 | 仓库中无任何 Swift/iOS 或跨平台 KMP/Flutter 代码。 |
 | **Web 管理端** | 未开始 | 仓库中无任何 Web 前端代码。 |
@@ -33,7 +33,7 @@
 | **数据库** | **已实现（Room SQLite v5）** | 本地 SQLite 文件 `mouselab_ai.db`，21 张业务表 + `index_mice_toeId` 非唯一索引，`MIGRATION_1_2`~`MIGRATION_4_5` 齐全，`identity_hash = a1e243444ccd7a3421408c9faf335173`。 |
 | **多设备数据同步** | 未开始 | 无 Firestore/Cloud DB/WebDAV/自建同步代码；仅支持手动导出/导入 JSON 备份与 CSV 表格。 |
 | **云服务器部署** | 未开始 | 无 Dockerfile、部署脚本或云服务配置。 |
-| **GitHub Actions CI** | **已在维护分支恢复** | `.github/workflows/android-ci.yml` 使用 JDK 21、SDK 36，全部单元测试通过后才打包并上传离线验证 APK。基线提交 `391b3a7` 的测试及构建步骤已成功（run `50828402410`）。AI 确认链路补丁 `dacc992` 的 CI 全量单测、APK 构建及产物上传均成功；PCR 补丁 `d2be2da`（run 50831551544）59 项测试全部通过、APK 上传成功，已安全快进 `main`。 |
+| **GitHub Actions CI** | **已恢复并验证** | `.github/workflows/android-ci.yml` 使用 JDK 21、SDK 36，全部单元测试通过后才打包并上传离线验证 APK。基线提交 `391b3a7` 的测试及构建步骤已成功（run `50828402410`）。AI 确认链路补丁 `dacc992` 的 CI 全量单测、APK 构建及产物上传均成功；PCR 补丁 `d2be2da`（run 50831551544）59 项测试全部通过、APK 上传成功，已安全快进 `main`；第三批 `3085e8a` 的 CI 63 项全部通过，打包及上传成功。 |
 
 - **最近实际完成的任务**：
   1. 从现有 APK 字节码（`.build-outputs/app-debug.apk`）完整重建了此前因 `.gitignore` 误配置 `data/` 而丢失的 `app/src/main/java/com/example/data/` 全部 **8 个 Kotlin 文件**。
@@ -44,10 +44,10 @@
 - **当前正在处理的任务**：已完成 GitHub 同步及接管。正在 `maintenance/chatgpt-stable-2026-12-21` 修复核心业务；构建验证通过后再合入 `main`。
 - **尚未完成的任务**：详见第 10 节 P0–P3 任务清单。
 - **已知缺陷与技术债务（全部基于真实源码与构建日志）**：
-  1. **AI 确认链路修复中**：本次代码增加未实现动作整单预检、已处理确认单防重放、非法/空确认单阻断、部分执行状态及明确的失败状态；接通 `NUMBER_LITTER`、`WEAN_LITTER`、`UNMARK_LITTER_DEATH`，修正 `UPDATE_LITTER` 对 `remaining/newCount/count` 的兼容。新增 6 项回归测试，维护分支 CI 全量单测步骤已通过。仍未实现的 5 种动作（`BATCH_GENOTYPE`、`REGENOTYPE_SAMPLE`、`REGENOTYPE_RESULT`、`START_BREEDING`、`END_BREEDING`）明确拒绝整个确认单而不是写虚假成功日志。既有的多操作全事务、鼠目标歧义及无效目标校验仍需继续完善。
+  1. **AI 确认链路修复中**：本次代码增加未实现动作整单预检、已处理确认单防重放、非法/空确认单阻断、部分执行状态及明确的失败状态；接通 `NUMBER_LITTER`、`WEAN_LITTER`、`UNMARK_LITTER_DEATH`，修正 `UPDATE_LITTER` 对 `remaining/newCount/count` 的兼容。新增 6 项回归测试，维护分支 CI 全量单测、构建和产物上传均已通过。仍未实现的 5 种动作（`BATCH_GENOTYPE`、`REGENOTYPE_SAMPLE`、`REGENOTYPE_RESULT`、`START_BREEDING`、`END_BREEDING`）明确拒绝整个确认单而不是写虚假成功日志。仍需完善多操作整单事务、部分成功后的恢复 UI；鼠目标消歧和无效批量目标校验已在第三批完成。
   2. **种子基因数量与旧文档不一致**：`SeedData.kt` 当前实际只预置了 **2 个基因**（`gene_erbb4_flox` / `ErbB4-flox` 与 `gene_villin_cre` / `Villin-Cre`），并非旧版文档所写的 6 个（`F5-KO`、`Bmal1-KO`、`Rosa26-tdTomato`、`Lgr5-CreERT2` 当前源码中并不存在）。
   3. **签名与真实 Firebase 配置待正式交付时确认**：Gemini 本地工作区曾有 Firebase 配置与调试签名文件。核查 `main@03676c6` 的完整 Git 树，`app/google-services.json`、`debug.keystore`、`debug.keystore.base64` 均未纳入仓库；当前 CI 使用临时签名和占位配置，仅用于离线测试，不可替代原签名的升级包。正式安装更新需取得原签名/合法 Firebase 配置，使用 CI Secrets 或本地安全构建，严禁提交真实秘密。
-  4. **历史遗留冗余文件**：`docs/AGENT_HANDOFF.md` 是过期副本；`MouseLab_Full_UI_Audit_Report.md`、`MouseLab_Round02-01_UI_Audit_Report.md`、`UI_UX_AUDIT.md`、`UI_UX_ROUND01_IMPLEMENTATION_PLAN.md` 为历史审计文档；`DATABASE_MIGRATION.md` 标题仍写着 `v4`（正文包含 v5）。
+  4. **历史遗留冗余文件**：`docs/AGENT_HANDOFF.md` 已重定向到根目录；`MouseLab_Full_UI_Audit_Report.md`、`MouseLab_Round02-01_UI_Audit_Report.md`、`UI_UX_AUDIT.md`、`UI_UX_ROUND01_IMPLEMENTATION_PLAN.md` 为历史审计文档；`DATABASE_MIGRATION.md` 标题仍写着 `v4`（正文包含 v5）。
   5. **编译警告（非阻断）**：`compileDebugKotlin` 当前存在 9 条警告（集中在 `MouseAiParser.kt:794` 冗余 Elvis、`CommonComponents.kt:663` 与 `CageChangeSheetScreen.kt:211` 废弃图标 API、`CageMapAndBoardScreens.kt` 第 704/904/935/945/1500/1781 行的冗余判空/恒假条件/冗余 Elvis）。
   6. **个人实验资料与物资管理模块不存在**：当前仓库中无任何试剂库存、抗体台账、个人样本盒或耗材管理的代码/表结构（与部分历史需求描述不同，需按新功能排期）。
   7. **大文件偏多**：`CageMapAndBoardScreens.kt`（2408 行）、`CommonComponents.kt`（1459 行）、`GenotypingGeneEditorDialog.kt`（1460 行）、`ColonyRepository.kt`（1431 行）、`MouseAiParser.kt`（1397 行）等文件超过 1000 行，后续新增功能时建议逐步拆分。
@@ -214,7 +214,7 @@
 - `app/google-services.json`、`debug.keystore`、`debug.keystore.base64` 是否迁出公开仓库改用 GitHub Actions Secrets 注入。
 - 个人实验物资管理模块与多端云同步方案（Firebase Firestore vs 自建后端）的架构选型。
 - 是否补齐 `SeedData.kt` 中旧文档提到但实际缺失的 4 个基因预设（`F5-KO`、`Bmal1-KO`、`Rosa26-tdTomato`、`Lgr5-CreERT2`）。
-- 是否在 GitHub 补建标准 Android CI 工作流（`.github/workflows/android-ci.yml`）。
+- GitHub 标准 Android CI 工作流已恢复（`.github/workflows/android-ci.yml`）。
 
 > *注：更早期的历史对话已不可访问，上述分类严格基于本轮可访问的文档、源码与近期对话记录，绝无编造。*
 
@@ -251,7 +251,7 @@
 
 ---
 
-## 9. 当前测试与构建状态（2026-12-21 本轮实测）
+## 9. Gemini 交接基线测试与构建状态（2026-12-21，最新远端验证见第 11 节）
 
 - **Room v5 Schema 校验**：`app/build/generated/ksp/debug/kotlin/com/example/data/MouseLabDatabase_Impl.kt` 中 `identity_hash` = `a1e243444ccd7a3421408c9faf335173`（与原 APK 字节码 **100% 匹配**）。
 - **单元测试命令**：`./gradlew :app:testDebugUnitTest` → **`BUILD SUCCESSFUL in 1m 13s`**
@@ -277,14 +277,14 @@
 ## 10. 下一步开发任务（按优先级）
 
 ### P0（影响核心正确性与 CI/安全）
-1. **同步本工作区到 GitHub 并核查/修复 CI**：通过 AI Studio GitHub 按钮将恢复后的 `app/src/main/java/com/example/data/`、`.gitignore`、`AGENTS.md`、`AGENT_HANDOFF.md`、`README.md`、`CHANGELOG.md` 推送到维护分支，确认 GitHub Actions 执行 `:app:testDebugUnitTest` 与 `:app:assembleDebug` 全绿。涉及：`.github/workflows/*`、根目录文档、`.gitignore`。前置依赖已解除：GitHub 同步完成，CI 已恢复。
-2. **评估并处理 `app/google-services.json` 与 `debug.keystore*` 安全托管**：确认仓库是否私有；若为公开仓库，改为 GitHub Secrets 注入并评估轮换密钥（切勿未经授权重写历史）。前置依赖：用户决策。
+1. **同步本工作区到 GitHub 并核查/修复 CI（已完成）**：GitHub 同步已完成，CI 已恢复且已实测通过单元测试、APK 构建、上传。
+2. **正式签名与在线 AI 配置**：仓库已核实为私有，真实 Firebase 配置与签名文件未提交；离线 CI 使用占位配置/临时签名。正式升级时需安全提供原签名和合法 Firebase 配置（无需上传数据库、无需卸载旧 APP）。
 
 ### P1（核心功能缺失或不完善）
-3. **补齐 `ColonyRepository.executeConfirmation` 剩余动作的真实写库逻辑**：`BATCH_GENOTYPE`、`REGENOTYPE_SAMPLE`、`REGENOTYPE_RESULT`、`START_BREEDING`、`END_BREEDING`，并补充对应回归测试；窝号重命名已新增，待复验。涉及：`ColonyRepository.kt`、`AiAssistantRegressionTest.kt`。验收标准：AI 确认后真实更新 DB 而非仅记审计日志。
+3. **补齐 `ColonyRepository.executeConfirmation` 剩余动作的真实写库逻辑**：`BATCH_GENOTYPE`、`REGENOTYPE_SAMPLE`、`REGENOTYPE_RESULT`、`START_BREEDING`、`END_BREEDING`，并补充对应回归测试；窝号重命名已新增并通过远端全量测试与 APK 构建。涉及：`ColonyRepository.kt`、`AiAssistantRegressionTest.kt`。验收标准：AI 确认后真实更新 DB 而非仅记审计日志。
 4. **开启 Room `exportSchema = true` 并导出 v5 schema JSON**：用于后续版本升级的自动化迁移校验。涉及：`RoomPersistence.kt`、`app/build.gradle.kts`（KSP schema 目录）、`app/schemas/`。
 5. **完善 `SettingsAndChangelogDialog` 为真实可编辑设置**：允许修改并持久化 `defaultOperator`、`defaultZone`、`nextMouseSeq` 只读展示等。涉及：`Modals.kt`、`MainViewModel.kt`、`ColonyRepository.kt`。
-6. **清理/合并重复交接文档与过期标题**：移除或重定向 `docs/AGENT_HANDOFF.md`，更新 `DATABASE_MIGRATION.md` 标题为 v5。
+6. **清理过期标题**：`docs/AGENT_HANDOFF.md` 已重定向；更新 `DATABASE_MIGRATION.md` 标题为 v5。
 
 ### P2（体验与代码健康优化）
 7. **消除 `compileDebugKotlin` 9 条警告**：处理 `MouseAiParser.kt`、`CommonComponents.kt`、`CageChangeSheetScreen.kt`、`CageMapAndBoardScreens.kt` 中的废弃图标、冗余 Elvis 与恒假条件。
@@ -306,8 +306,11 @@
 - 本次业务修改：`ColonyRepository.kt`、`RoomPersistence.kt`（仅增加 DAO 查询，**未改变 v5 schema**）、`AiAssistantRegressionTest.kt`。实现编号建档、离乳分笼、撤销整窝死亡/明确数量死亡；检查幼鼠可用数量，保持内部唯一 ID 与重复剪趾号规则。修复数量指令字段兼容，阻止未实现操作产生虚假成功记录；已处理确认单防重复执行。
 - 新增 6 项测试（预计总数 57，须以 CI 报告为准）。补丁 `dacc992` 的 [GitHub CI run 50829813021](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50829813021) 最终成功，测试、构建、产物上传通过。若中途出现数据库异常，标为 failed 或保留 executing，禁止重复执行；当前并非整单数据库事务，可能部分提交，需要后续完善原子性及恢复 UI。
 - PCR 配液修复：按用户确认的 25/27 孔、每排正负各 1、每十管反应损耗一份（包含对照、向上取整）的口径，Marker 与配液分离；旧计算快照不自动重写，调整样本或规格才升级算法。新增 2 项回归测试并更新旧公式断言；[CI run 50831551544](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50831551544) 最终 success：59 项、0 失败、0 错误、0 跳过，APK 上传成功；已同步到 main。
-- 优先下一步：复验此补丁 → 接通剩余 5 个 AI 动作及继续完善整单原子性 → 完善未编号窝管理 → 设置与个人实验资料模块。非重大技术细节自主推进，不再反复要求阶段审批。
+- 优先下一步：接通剩余 5 个 AI 动作及继续完善整单原子性 → 完善未编号窝管理 → 设置与个人实验资料模块。非重大技术细节自主推进，不再反复要求阶段审批。
 
-- PCR 第二批提交同时增强 CI：输出 XML 汇总的真实测试数、失败数、错误数、跳过数；没有执行测试则阻止构建产物上传。PCR 批实际 CI 汇总为 59 项全部通过；最新稳定离线 APK 见 https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50831551544/artifacts/17452585300 。
+- PCR 第二批提交同时增强 CI：输出 XML 汇总的真实测试数、失败数、错误数、跳过数；没有执行测试则阻止构建产物上传。PCR 批实际 CI 汇总为 59 项全部通过；上一已验收离线 APK 见 https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50831551544/artifacts/17452585300 。
 
-- 第三批修改：去除 AI 找不到内部 ID 时截取数字猜测剪趾号的回退；重号保持所有状态的候选、指定源笼不匹配时禁止猜测；选定的内部 ID 必须在真实候选内；批量鼠操作存在任一无效目标时整个操作不写入，成功时可真正执行多鼠更新/删除/恢复。新增 `RENAME_LITTER` 的 DAO 事务：拒绝目标窝号冲突和孤儿引用误归并，更新当前窝和关联小鼠的 `litterId`，保留全部内部 ID 和历史快照。新增 4 项回归测试，目标总数 63，待 CI 核实。Room v5 实体表/字段/迁移保持不变。
+- 第三批修改：去除 AI 找不到内部 ID 时截取数字猜测剪趾号的回退；重号保持所有状态的候选、指定源笼不匹配时禁止猜测；选定的内部 ID 必须在真实候选内；批量鼠操作存在任一无效目标时整个操作不写入，成功时可真正执行多鼠更新/删除/恢复。新增 `RENAME_LITTER` 的 DAO 事务：拒绝目标窝号冲突和孤儿引用误归并，更新当前窝和关联小鼠的 `litterId`，保留全部内部 ID 和历史快照。新增 4 项回归测试。Room v5 实体表/字段/迁移保持不变。
+
+- 第三批代码验收：`3085e8a`，[GitHub Actions run 50833640260](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50833640260) 最终 success；实际单元测试 **63 项、0 失败、0 错误、0 跳过**，`assembleDebug` 成功，测试报告与 [离线验证 APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50833640260/artifacts/17451928412) 上传成功。下一步安全快进 main 时只纳入此已测试代码和本验收文档（文档提交不改变生产源码）。主分支更新以 GitHub 当前 ref 为准。
+- 开发边界：本次没有修改真实小鼠数据、Room v5 表结构或迁移；未验证真机操作、Android Lint 或在线 Firebase。离线 APK 采用临时签名，不能冒险覆盖既有应用签名；正式升级应保留现有 App 数据，使用原签名与合法 Firebase 配置。剩余 5 个 AI 写库动作、确认单整单事务、未编号窝体验、可编辑设置、物资管理及多端云同步均未完成。
