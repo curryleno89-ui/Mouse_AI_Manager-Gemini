@@ -41,3 +41,10 @@
 - `.gitignore` 使用锚定规则 `/data/`，不会误忽略 `app/src/main/java/com/example/data/` 源码，并排除了本地数据库文件（`*.db`、`*.sqlite*`）、构建产物与 `.env*`（保留 `.env.example`）。
 - **切勿提交真实实验数据库或个人凭据**；公开托管前请自行评估 `app/google-services.json` 与 `debug.keystore*` 的托管策略。
 - 详细数据库演进说明见 [`DATABASE_MIGRATION.md`](DATABASE_MIGRATION.md)，完整交接信息见 [`AGENT_HANDOFF.md`](AGENT_HANDOFF.md)。
+
+
+### GitHub 自动测试及 APK
+
+在维护分支及 main 的 GitHub Actions 中，Android CI 在单元测试和实际测试数检查通过后构建 Debug APK。进入 [Actions](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions)，选择成功运行，在 Artifacts 中下载 `android-ci-offline-debug-apk` ZIP（含 APK）。
+
+**注意：** 当前仓库未保存真实 Firebase 配置与原调试签名；CI 会生成占位配置和临时调试签名，因此该 APK 仅供离线验证，不代表在线 AI 可用，也不保证能覆盖原有安装。若 Android 提示签名不一致，**不要卸载原 APP 或清空数据**；正式升级需使用原签名和合法 Firebase 配置。

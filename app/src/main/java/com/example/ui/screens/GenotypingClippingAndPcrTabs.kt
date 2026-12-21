@@ -533,7 +533,7 @@ fun PcrTasksTab(
                                     color = IndigoLight
                                 )
                                 Text(
-                                    "排数 R=${liveCalc.rowsNeeded} | 阳性对照=${liveCalc.positiveControls} | 阴性对照=${liveCalc.negativeControls} | Ladder=${liveCalc.ladderLanes} | 总反应 N_total=${liveCalc.totalReactions}",
+                                    "排数 ${liveCalc.rowsNeeded} | 阳性 ${liveCalc.positiveControls} | 阴性 ${liveCalc.negativeControls} | 损耗 ${liveCalc.lossReactions} | 总配液 ${liveCalc.totalReactions} 份",
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFont),
                                     color = EmeraldAccent
                                 )
@@ -607,8 +607,18 @@ fun PcrTasksTab(
                         StatusPill("S=${calc.sampleCount}", IndigoPrimary)
                         StatusPill("${calc.gelFormatWells}孔·${calc.rowsNeeded}排", IndigoPrimary)
                         StatusPill("Pos=${calc.positiveControls} / Neg=${calc.negativeControls}", AmberAccent)
-                        StatusPill("Ladder=${calc.ladderLanes}", AmberAccent)
-                        StatusPill("N_total=${calc.totalReactions}", EmeraldAccent)
+                        if (calc.formulaVersion >= 2) {
+                            StatusPill("损耗=${calc.lossReactions}", AmberAccent)
+                        } else {
+                            StatusPill("历史公式 · Ladder=${calc.ladderLanes}", AmberAccent)
+                        }
+                        StatusPill("配液 ${calc.totalReactions} 份", EmeraldAccent)
+                    }
+
+                    if (calc.formulaVersion >= 2) {
+                        Text("Marker 在胶图工作台手动设置，不计入 PCR 配液。", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    } else {
+                        Text("历史任务保留原配液快照；修改样本或凝胶规格时才按新公式重算。", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                     }
 
                     // Toggle format or edit sample set live

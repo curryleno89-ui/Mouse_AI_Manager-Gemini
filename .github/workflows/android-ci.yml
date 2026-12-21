@@ -81,6 +81,27 @@ jobs:
       - name: Run all Android unit tests
         run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
 
+      - name: Verify test counts and publish summary
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+          files = sorted(Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
+          counts = dict(tests=0, failures=0, errors=0, skipped=0)
+          for f in files:
+              suite = ElementTree.parse(f).getroot()
+              for k in counts:
+                  counts[k] += int(suite.attrib.get(k, 0))
+          summary = "Unit test results: {tests} tests, {failures} failures, {errors} errors, {skipped} skipped".format(**counts)
+          print(summary)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
+              output.write(summary + "\n")
+          if not files or counts["tests"] == 0 or counts["tests"] <= counts["skipped"] or counts["failures"] or counts["errors"]:
+              raise SystemExit("No executed tests or test failures detected")
+          PY
+
       - name: Build debug APK after tests pass
         run: ./gradlew --no-daemon --stacktrace :app:assembleDebug
 

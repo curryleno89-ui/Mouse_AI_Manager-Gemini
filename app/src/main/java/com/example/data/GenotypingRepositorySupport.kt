@@ -351,28 +351,42 @@ class GenotypingRepositorySupport(
         val task = genotypingDao.getTaskById(taskId)?.toDomain() ?: return null
         val targetWells = gelFormatWells ?: task.gelFormatWells
         val targetSampleIds = sampleIds ?: task.sampleIds
-        val batchSamples = genotypingDao.getSamplesForBatch(task.batchId).map { it.toDomain() }
-        val selected = batchSamples.filter { targetSampleIds.contains(it.id) }.sortedBy { it.sampleNumber }
-        val newCalc = PcrMixCalculator.calculateSummary(selected.size, targetWells)
+        val layoutChanged = targetWells != task.gelFormatWells ||
+            targetSampleIds.toSet() != task.sampleIds.toSet()
+        // Notes, status, and manual volume overrides must not silently reprice
+        // a historical task, even if the calculation formula has since changed.
+        val selected = if (layoutChanged) {
+            val batchSamples = genotypingDao.getSamplesForBatch(task.batchId).map { it.toDomain() }
+            batchSamples.filter { targetSampleIds.contains(it.id) }.sortedBy { it.sampleNumber }.also {
+                require(it.size == targetSampleIds.toSet().size) { "部分样本已经不存在，请重新选择" }
+            }
+        } else null
+        val newCalc = if (selected != null) {
+            PcrMixCalculator.calculateSummary(selected.size, targetWells).also {
+                require(it.isValid) { it.blockReason }
+            }
+        } else task.calculation
 
         val updatedPrimary = applySnapshotLines(
             overrides = overrides,
             newCalc = newCalc,
             snapshot = task.recipeSnapshot,
-            prefix = ""
+            prefix = "",
+            recalculate = layoutChanged
         )
         val updatedControl = task.controlRecipeSnapshot?.let { ctrl ->
             applySnapshotLines(
                 overrides = overrides,
                 newCalc = newCalc,
                 snapshot = ctrl,
-                prefix = "CONTROL::"
+                prefix = "CONTROL::",
+                recalculate = layoutChanged
             )
         }
 
         val updated = task.copy(
-            sampleIds = selected.map { it.id },
-            sampleNumbers = selected.map { it.sampleNumber },
+            sampleIds = selected?.map { it.id } ?: task.sampleIds,
+            sampleNumbers = selected?.map { it.sampleNumber } ?: task.sampleNumbers,
             gelFormatWells = targetWells,
             calculation = newCalc,
             recipeSnapshot = updatedPrimary,
@@ -389,12 +403,14 @@ class GenotypingRepositorySupport(
         overrides: Map<String, MixOverrideInput>,
         newCalc: PcrCalculationSummary,
         snapshot: PcrRecipeSnapshot,
-        prefix: String
+        prefix: String,
+        recalculate: Boolean
     ): PcrRecipeSnapshot {
         val tubeCount = newCalc.sampleCount + newCalc.positiveControls + newCalc.negativeControls
         val newLines = snapshot.items.map { line ->
-            val mult = if (line.isCommonMasterMix) newCalc.totalReactions else tubeCount
-            val calc = round2(line.singleRxnVolumeUl * mult)
+            val mult = if (!recalculate) line.reactionMultiplier else
+                if (line.isCommonMasterMix) newCalc.totalReactions else tubeCount
+            val calc = if (recalculate) round2(line.singleRxnVolumeUl * mult) else line.calculatedVolumeUl
             val ov = overrides["$prefix${line.name}"]
             if (ov != null) {
                 line.copy(
@@ -406,13 +422,13 @@ class GenotypingRepositorySupport(
                     overriddenBy = ov.overriddenBy,
                     overriddenAt = nowIso()
                 )
-            } else {
+            } else if (recalculate) {
                 line.copy(
                     reactionMultiplier = mult,
                     calculatedVolumeUl = calc,
                     actualVolumeUl = if (line.isOverridden) line.actualVolumeUl else calc
                 )
-            }
+            } else line
         }
         return snapshot.copy(items = newLines)
     }

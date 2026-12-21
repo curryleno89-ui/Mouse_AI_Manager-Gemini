@@ -218,6 +218,8 @@ internal fun calcToJson(c: PcrCalculationSummary): String = JSONObject().apply {
     put("negativeControls", c.negativeControls)
     put("ladderLanes", c.ladderLanes)
     put("totalReactions", c.totalReactions)
+    put("formulaVersion", c.formulaVersion)
+    put("lossReactions", c.lossReactions)
     put("isValid", c.isValid)
     put("blockReason", c.blockReason)
 }.toString()
@@ -236,7 +238,9 @@ internal fun parseCalcJson(raw: String): PcrCalculationSummary {
             ladderLanes = o.optInt("ladderLanes", 0),
             totalReactions = o.optInt("totalReactions", 0),
             isValid = o.optBoolean("isValid", false),
-            blockReason = o.optString("blockReason")
+            blockReason = o.optString("blockReason"),
+            formulaVersion = o.optInt("formulaVersion", 1),
+            lossReactions = o.optInt("lossReactions", 0)
         )
     } catch (_: Exception) {
         PcrCalculationSummary()

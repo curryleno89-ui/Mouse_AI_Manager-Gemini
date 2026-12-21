@@ -23,6 +23,10 @@ import com.example.data.MouseGender
 import com.example.data.MouseLabDatabase
 import com.example.data.MouseStatus
 import com.example.data.PCRLaneMapping
+import com.example.data.PCRTaskEntity
+import com.example.data.parseCalcJson
+import com.example.data.calcToJson
+import com.example.data.GenotypingSheetFormatter
 import com.example.data.ParentalInheritanceEngine
 import com.example.data.PcrMixCalculator
 import com.example.data.PcrProgramFormatter
@@ -176,13 +180,13 @@ class GenotypingModuleTest {
         // Exact formula verification table for 25-well (P=23) and 27-well (P=25)
         val expected25 = listOf(
             1 to listOf(1, 1, 1, 1, 4),
-            10 to listOf(1, 1, 1, 1, 13),
-            20 to listOf(1, 1, 1, 2, 24),
+            10 to listOf(1, 1, 1, 2, 14),
+            20 to listOf(1, 1, 1, 3, 25),
             23 to listOf(1, 1, 1, 3, 28),
             24 to listOf(2, 2, 2, 3, 31),
             25 to listOf(2, 2, 2, 3, 32),
-            30 to listOf(2, 2, 2, 3, 37),
-            50 to listOf(3, 3, 3, 5, 61)
+            30 to listOf(2, 2, 2, 4, 38),
+            50 to listOf(3, 3, 3, 6, 62)
         )
         expected25.forEach { (s, tuple) ->
             val c = PcrMixCalculator.calculateSummary(s, 25)
@@ -191,7 +195,9 @@ class GenotypingModuleTest {
             assertEquals(tuple[0], c.rowsNeeded)
             assertEquals(tuple[1], c.positiveControls)
             assertEquals(tuple[2], c.negativeControls)
-            assertEquals(tuple[3], c.ladderLanes)
+            assertEquals(tuple[3], c.lossReactions)
+            assertEquals(0, c.ladderLanes)
+            assertEquals(2, c.formulaVersion)
             assertEquals(tuple[4], c.totalReactions)
         }
 
@@ -199,14 +205,18 @@ class GenotypingModuleTest {
             1 to listOf(1, 1, 1, 1, 4),
             24 to listOf(1, 1, 1, 3, 29),
             25 to listOf(1, 1, 1, 3, 30),
-            30 to listOf(2, 2, 2, 3, 37),
-            50 to listOf(2, 2, 2, 5, 59)
+            30 to listOf(2, 2, 2, 4, 38),
+            50 to listOf(2, 2, 2, 6, 60)
         )
         expected27.forEach { (s, tuple) ->
             val c = PcrMixCalculator.calculateSummary(s, 27)
             assertTrue(c.isValid)
             assertEquals(25, c.samplesPerRow)
             assertEquals(tuple[0], c.rowsNeeded)
+            assertEquals(tuple[1], c.positiveControls)
+            assertEquals(tuple[2], c.negativeControls)
+            assertEquals(tuple[3], c.lossReactions)
+            assertEquals(0, c.ladderLanes)
             assertEquals(tuple[4], c.totalReactions)
         }
 
@@ -228,7 +238,7 @@ class GenotypingModuleTest {
             sampleIds = samples.map { it.id },
             gelFormatWells = 25
         )
-        // S=24, H=25 -> R=2, Pos=2, Neg=2, L=3, N_total=31
+        // S=24, H=25 -> R=2, Pos=2, Neg=2, loss=3, N_total=31
         assertEquals(31, task.calculation.totalReactions)
         val taqLine = task.recipeSnapshot.items.first { it.name.contains("Taq") }
         val dnaLine = task.recipeSnapshot.items.first { it.name.contains("DNA") }
@@ -671,15 +681,15 @@ class GenotypingModuleTest {
             inferences = emptyList()
         )
         val task = g.createPcrTask(batch.id, "Dual Task", dualGene.id, samples.map { it.id }, 25)
-        // S=10, H=25 -> Pos=1, Neg=1, Ladder=1, N_total=13, indep tubes=12
-        assertEquals(13, task.calculation.totalReactions)
+        // S=10, H=25 -> Pos=1, Neg=1, loss=2, N_total=14, indep tubes=12
+        assertEquals(14, task.calculation.totalReactions)
         val ctrlSnap = task.controlRecipeSnapshot!!
         assertEquals(1, ctrlSnap.programStages.size)
         val ctrlMix = ctrlSnap.items.first { it.name == "WT 内参 Mix" }
         val ctrlWater = ctrlSnap.items.first { PcrRecipeHelper.isWaterName(it.name) }
         val ctrlDna = ctrlSnap.items.first { it.name == "DNA 模板" }
-        assertEquals(130.0, ctrlMix.calculatedVolumeUl, 0.01) // 10.0 * 13
-        assertEquals(83.2, ctrlWater.calculatedVolumeUl, 0.01) // 6.4 * 13
+        assertEquals(140.0, ctrlMix.calculatedVolumeUl, 0.01) // 10.0 * 14
+        assertEquals(89.6, ctrlWater.calculatedVolumeUl, 0.01) // 6.4 * 14
         assertEquals(24.0, ctrlDna.calculatedVolumeUl, 0.01) // 2.0 * 12
 
         // Override only WT Control mix using "CONTROL::" prefix
@@ -691,7 +701,60 @@ class GenotypingModuleTest {
         val updatedCtrlMix = updated.controlRecipeSnapshot!!.items.first { it.name == "WT 内参 Mix" }
         assertFalse(primaryMix.isOverridden)
         assertTrue(updatedCtrlMix.isOverridden)
-        assertEquals(130.0, updatedCtrlMix.calculatedVolumeUl, 0.01)
+        assertEquals(140.0, updatedCtrlMix.calculatedVolumeUl, 0.01)
         assertEquals(136.0, updatedCtrlMix.actualVolumeUl, 0.01)
+    }
+
+    @Test
+    fun pcrLossRoundingBoundaryAndVersionedSnapshotRoundTrip() {
+        val exactlyTen = PcrMixCalculator.calculateSummary(8, 25)
+        val eleven = PcrMixCalculator.calculateSummary(9, 25)
+        assertEquals(1, exactlyTen.lossReactions)
+        assertEquals(11, exactlyTen.totalReactions)
+        assertEquals(2, eleven.lossReactions)
+        assertEquals(13, eleven.totalReactions)
+        assertEquals(eleven, parseCalcJson(calcToJson(eleven)))
+        val legacy = parseCalcJson("""{"gelFormatWells":25,"sampleCount":10,"rowsNeeded":1,"positiveControls":1,"negativeControls":1,"ladderLanes":1,"totalReactions":13,"isValid":true}""")
+        assertEquals(1, legacy.formulaVersion)
+        assertEquals(13, legacy.totalReactions)
+        assertEquals(1, legacy.ladderLanes)
+        assertEquals(0, legacy.lossReactions)
+        assertEquals(legacy, parseCalcJson(calcToJson(legacy)))
+    }
+
+    @Test
+    fun historicalPcrTaskIsNotRecalculatedWhenEditingNotesOrOverride() = runBlocking {
+        val g = repo.genotyping!!
+        val mice = (1..10).map { idx ->
+            repo.saveMouse(Mouse("", "H$idx", MouseGender.M, "ErbB4-flox", "待鉴定", "E1"), isNew = true)
+        }
+        val (batch, samples) = g.createBatchWithSamples(
+            name = "Historical PCR", selectedMouseIds = mice.map { it.id },
+            selectedGeneIds = listOf("gene_erbb4_flox"), inferences = emptyList()
+        )
+        val task = g.createPcrTask(batch.id, "Historical task", "gene_erbb4_flox", samples.map { it.id }, 25)
+        val legacyCalc = task.calculation.copy(formulaVersion = 1, lossReactions = 0, ladderLanes = 1, totalReactions = 13)
+        val oldItems = task.recipeSnapshot.items.map { line ->
+            val mult = if (line.isCommonMasterMix) 13 else 12
+            val vol = line.singleRxnVolumeUl * mult
+            line.copy(reactionMultiplier = mult, calculatedVolumeUl = vol, actualVolumeUl = vol)
+        }
+        val legacy = task.copy(calculation = legacyCalc, recipeSnapshot = task.recipeSnapshot.copy(items = oldItems))
+        db.genotypingDao().upsertTask(PCRTaskEntity.fromDomain(legacy))
+        val after = g.recalculateOrOverridePcrTask(legacy.id, notes = "保存历史记录")!!
+        assertEquals(legacyCalc, after.calculation)
+        assertEquals(oldItems, after.recipeSnapshot.items)
+        val line = oldItems.first { it.isCommonMasterMix }
+        val overridden = g.recalculateOrOverridePcrTask(legacy.id,
+            overrides = mapOf(line.name to MixOverrideInput(line.calculatedVolumeUl + 2, "手工补量", "实验员")))!!
+        assertEquals(1, overridden.calculation.formulaVersion)
+        assertEquals(13, overridden.calculation.totalReactions)
+        assertEquals(line.calculatedVolumeUl, overridden.recipeSnapshot.items.first { it.name == line.name }.calculatedVolumeUl, 0.001)
+        assertTrue(GenotypingSheetFormatter.buildPcrMixCsv(batch, overridden, samples).contains("历史公式v1"))
+        // Explicitly changing the layout upgrades the calculation to the new formula.
+        val recalculated = g.recalculateOrOverridePcrTask(legacy.id, gelFormatWells = 27)!!
+        assertEquals(2, recalculated.calculation.formulaVersion)
+        assertEquals(14, recalculated.calculation.totalReactions)
+        assertEquals(2, recalculated.calculation.lossReactions)
     }
 }

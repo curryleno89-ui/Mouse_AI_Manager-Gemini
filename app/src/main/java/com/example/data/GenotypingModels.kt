@@ -4,7 +4,6 @@ import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
-import kotlin.math.ceil
 import kotlin.math.roundToLong
 
 // ==================== Genotyping Constants & Enums ====================
@@ -458,7 +457,11 @@ data class PcrCalculationSummary(
     val ladderLanes: Int = 0,
     val totalReactions: Int = 0,
     val isValid: Boolean = false,
-    val blockReason: String = ""
+    val blockReason: String = "",
+    // v1 historical snapshots treated Marker lanes as extra reaction portions.
+    // v2 uses independent loss compensation; Marker positions are manual.
+    val formulaVersion: Int = 1,
+    val lossReactions: Int = 0
 )
 
 @Immutable
@@ -976,12 +979,22 @@ object PcrMixCalculator {
                 blockReason = "至少需要选择 1 个样本才可计算 PCR 配液"
             )
         }
-        val rowsNeeded = ceil(sampleCount.toDouble() / samplesPerRow.toDouble()).toInt().coerceAtLeast(1)
+        val rows = (sampleCount.toLong() + samplesPerRow - 1) / samplesPerRow
+        val rowsNeeded = rows.toInt()
         val positiveControls = rowsNeeded
         val negativeControls = rowsNeeded
-        val pcrReactions = sampleCount + positiveControls + negativeControls
-        val ladderLanes = ceil(pcrReactions.toDouble() / 12.0).toInt().coerceAtLeast(1)
-        val totalReactions = pcrReactions + ladderLanes
+        val pcrReactions = sampleCount.toLong() + positiveControls + negativeControls
+        // One additional common-mix portion per 10 reaction tubes (including controls),
+        // rounded up. DNA templates and Marker do not receive these extra portions.
+        val lossReactions = (pcrReactions + 9) / 10
+        val totalReactions = pcrReactions + lossReactions
+        if (totalReactions > Int.MAX_VALUE) {
+            return PcrCalculationSummary(
+                gelFormatWells = gelFormatWells, sampleCount = sampleCount,
+                samplesPerRow = samplesPerRow, formulaVersion = 2,
+                blockReason = "反应数量超出有效计算范围"
+            )
+        }
         return PcrCalculationSummary(
             gelFormatWells = gelFormatWells,
             sampleCount = sampleCount,
@@ -989,10 +1002,12 @@ object PcrMixCalculator {
             rowsNeeded = rowsNeeded,
             positiveControls = positiveControls,
             negativeControls = negativeControls,
-            ladderLanes = ladderLanes,
-            totalReactions = totalReactions,
+            ladderLanes = 0,
+            totalReactions = totalReactions.toInt(),
             isValid = true,
-            blockReason = ""
+            blockReason = "",
+            formulaVersion = 2,
+            lossReactions = lossReactions.toInt()
         )
     }
 
@@ -1323,7 +1338,12 @@ object GenotypingSheetFormatter {
         val calc = task.calculation
         val sb = StringBuilder("\uFEFF")
         sb.appendLine("批次,${csvCell(batch.batchCode)},PCR任务,${csvCell(task.name)},基因,${csvCell(task.geneName)},检测类型,${csvCell(task.assayType)},版本,${csvCell(task.assayVersionLabel)}")
-        sb.appendLine("凝胶规格,${task.gelFormatWells}孔,S=${calc.sampleCount},Pos=${calc.positiveControls},Neg=${calc.negativeControls},Ladder=${calc.ladderLanes},N_total=${calc.totalReactions}")
+        val extra = if (calc.formulaVersion >= 2) {
+            "损耗=${calc.lossReactions},Marker=手动设置不计配液"
+        } else {
+            "历史公式v1,Ladder=${calc.ladderLanes}"
+        }
+        sb.appendLine("凝胶规格,${task.gelFormatWells}孔,S=${calc.sampleCount},排数=${calc.rowsNeeded},Pos=${calc.positiveControls},Neg=${calc.negativeControls},$extra,N_total=${calc.totalReactions}")
         sb.appendLine("体系名称,组分名称,体系分类,单管用量,乘数,计算总量,实际配置量,单位,调整原因")
         fun appendSnapshotLines(systemLabel: String, snapshot: PcrRecipeSnapshot) {
             for (l in snapshot.items) {

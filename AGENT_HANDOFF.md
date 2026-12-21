@@ -33,7 +33,7 @@
 | **数据库** | **已实现（Room SQLite v5）** | 本地 SQLite 文件 `mouselab_ai.db`，21 张业务表 + `index_mice_toeId` 非唯一索引，`MIGRATION_1_2`~`MIGRATION_4_5` 齐全，`identity_hash = a1e243444ccd7a3421408c9faf335173`。 |
 | **多设备数据同步** | 未开始 | 无 Firestore/Cloud DB/WebDAV/自建同步代码；仅支持手动导出/导入 JSON 备份与 CSV 表格。 |
 | **云服务器部署** | 未开始 | 无 Dockerfile、部署脚本或云服务配置。 |
-| **GitHub Actions CI** | **已在维护分支恢复** | `.github/workflows/android-ci.yml` 使用 JDK 21、SDK 36，全部单元测试通过后才打包并上传离线验证 APK。基线提交 `391b3a7` 的测试及构建步骤已成功（run `50828402410`）。新增业务代码尚待新的 CI 复验。 |
+| **GitHub Actions CI** | **已在维护分支恢复** | `.github/workflows/android-ci.yml` 使用 JDK 21、SDK 36，全部单元测试通过后才打包并上传离线验证 APK。基线提交 `391b3a7` 的测试及构建步骤已成功（run `50828402410`）。AI 确认链路补丁 `dacc992` 的 CI（run 50829813021）全量单测、APK 构建及产物上传均成功。 |
 
 - **最近实际完成的任务**：
   1. 从现有 APK 字节码（`.build-outputs/app-debug.apk`）完整重建了此前因 `.gitignore` 误配置 `data/` 而丢失的 `app/src/main/java/com/example/data/` 全部 **8 个 Kotlin 文件**。
@@ -44,12 +44,9 @@
 - **当前正在处理的任务**：已完成 GitHub 同步及接管。正在 `maintenance/chatgpt-stable-2026-12-21` 修复核心业务；构建验证通过后再合入 `main`。
 - **尚未完成的任务**：详见第 10 节 P0–P3 任务清单。
 - **已知缺陷与技术债务（全部基于真实源码与构建日志）**：
-  1. **AI 确认链路修复中**：本次代码增加未实现动作整单预检、已处理确认单防重放、非法/空确认单阻断、部分执行状态及明确的失败状态；接通 `NUMBER_LITTER`、`WEAN_LITTER`、`UNMARK_LITTER_DEATH`，修正 `UPDATE_LITTER` 对 `remaining/newCount/count` 的兼容。新增 6 项回归测试，待 CI 实测。仍未实现的 6 种动作（`RENAME_LITTER`、`BATCH_GENOTYPE`、`REGENOTYPE_SAMPLE`、`REGENOTYPE_RESULT`、`START_BREEDING`、`END_BREEDING`）明确拒绝整个确认单而不是写虚假成功日志。既有的多操作全事务、鼠目标歧义及无效目标校验仍需继续完善。
+  1. **AI 确认链路修复中**：本次代码增加未实现动作整单预检、已处理确认单防重放、非法/空确认单阻断、部分执行状态及明确的失败状态；接通 `NUMBER_LITTER`、`WEAN_LITTER`、`UNMARK_LITTER_DEATH`，修正 `UPDATE_LITTER` 对 `remaining/newCount/count` 的兼容。新增 6 项回归测试，维护分支 CI 全量单测步骤已通过。仍未实现的 6 种动作（`RENAME_LITTER`、`BATCH_GENOTYPE`、`REGENOTYPE_SAMPLE`、`REGENOTYPE_RESULT`、`START_BREEDING`、`END_BREEDING`）明确拒绝整个确认单而不是写虚假成功日志。既有的多操作全事务、鼠目标歧义及无效目标校验仍需继续完善。
   2. **种子基因数量与旧文档不一致**：`SeedData.kt` 当前实际只预置了 **2 个基因**（`gene_erbb4_flox` / `ErbB4-flox` 与 `gene_villin_cre` / `Villin-Cre`），并非旧版文档所写的 6 个（`F5-KO`、`Bmal1-KO`、`Rosa26-tdTomato`、`Lgr5-CreERT2` 当前源码中并不存在）。
-  3. **工作区包含疑似真实 Firebase 配置与调试签名文件**：
-     - `app/google-services.json` 存在，且含真实 Firebase `project_id: gen-lang-client-0350505563` 与非空 `api_key`（本次未输出明文值）。
-     - `debug.keystore` 与 `debug.keystore.base64` 位于根目录。
-     - **请勿擅自重写历史或盲目删除**（AI Studio 依赖它们完成自动构建）；如需在公开 GitHub 仓库长期托管，建议由用户在 GitHub 侧评估将 `google-services.json` 改为 CI Secret 注入或设为私有仓库。
+  3. **签名与真实 Firebase 配置待正式交付时确认**：Gemini 本地工作区曾有 Firebase 配置与调试签名文件。核查 `main@03676c6` 的完整 Git 树，`app/google-services.json`、`debug.keystore`、`debug.keystore.base64` 均未纳入仓库；当前 CI 使用临时签名和占位配置，仅用于离线测试，不可替代原签名的升级包。正式安装更新需取得原签名/合法 Firebase 配置，使用 CI Secrets 或本地安全构建，严禁提交真实秘密。
   4. **历史遗留冗余文件**：`docs/AGENT_HANDOFF.md` 是过期副本；`MouseLab_Full_UI_Audit_Report.md`、`MouseLab_Round02-01_UI_Audit_Report.md`、`UI_UX_AUDIT.md`、`UI_UX_ROUND01_IMPLEMENTATION_PLAN.md` 为历史审计文档；`DATABASE_MIGRATION.md` 标题仍写着 `v4`（正文包含 v5）。
   5. **编译警告（非阻断）**：`compileDebugKotlin` 当前存在 9 条警告（集中在 `MouseAiParser.kt:794` 冗余 Elvis、`CommonComponents.kt:663` 与 `CageChangeSheetScreen.kt:211` 废弃图标 API、`CageMapAndBoardScreens.kt` 第 704/904/935/945/1500/1781 行的冗余判空/恒假条件/冗余 Elvis）。
   6. **个人实验资料与物资管理模块不存在**：当前仓库中无任何试剂库存、抗体台账、个人样本盒或耗材管理的代码/表结构（与部分历史需求描述不同，需按新功能排期）。
@@ -155,9 +152,11 @@
   - `samplesPerRow (P) = gelFormatWells - 2`（25 孔→23，27 孔→25）
   - `rowsNeeded (R) = ceil(S / P)`（至少 1）
   - `positiveControls = R`，`negativeControls = R`
-  - `ladderLanes (L) = ceil((S + 2R) / 12)`（至少 1）
-  - `totalReactions = S + 2R + L`
-  - 公共 Master Mix 乘数为 `totalReactions`，单管独立添加试剂（如 `DNA 模板`）乘数为 `S + 2R`。手工覆盖实配量时永久保留 `calculatedVolumeUl` 与覆盖原因；双体系（目标基因 + WT 内参）使用 `"CONTROL::"` 前缀隔离覆盖键。
+  - 新公式 v2：`T = S + 2R`（真实反应管数，含阳性/阴性对照）
+  - `lossReactions = ceil(T / 10)`（每 10 管反应增加 1 份公共混合液损耗，向上取整）
+  - `totalReactions = T + lossReactions`；Marker 泳道手动配置，默认不预留或计入配液。
+  - 公共 Master Mix 乘数为 `totalReactions`，单管独立添加试剂（如 `DNA 模板`）乘数为 `T`。手工覆盖实配量时保留 `calculatedVolumeUl` 与覆盖原因；双体系（目标基因 + WT 内参）使用 `"CONTROL::"` 前缀隔离覆盖键。
+  - 历史 v1 使用 Marker 估算量作为额外配液份数，保留原 JSON 快照与数值；仅在实验员明确更改样本或凝胶规格时重算为 v2，编辑备注、状态、实际配液量不会自动重算。新增的 `formulaVersion` 与 `lossReactions` 是计算 JSON 字段，不变更 Room v5 表结构。
 - **确认回写安全门**：`saveInterpretations` 仅存版本化判读记录，**绝不修改 `Mouse.genotype`**；只有 `confirmBatchResults` 在人工确认后才回写 `Mouse.genotype`；若 `!acceptConflicts` 且选中小鼠中存在任意冲突，则整批拦截不写库并返回 `conflictWarnings: List<GenotypeConfirmation>`；部分完成仅写入已测位点，不把未测位点误标为阴性。
 
 ### 5.5 数据库版本与迁移规则
@@ -177,8 +176,8 @@
 | 小鼠管理 | 已实现 | `MouseDashboardScreen.kt`, `Modals.kt`, `ColonyRepository.kt` | 支持双编号、重号全量检索、批处理与详单编辑。 |
 | 笼位管理 | 已实现 | `CageMapAndBoardScreens.kt`, `Models.kt` | 支持三视图、缩放与拖笼；单文件 2408 行且含 6 条编译警告，后续建议拆分。 |
 | 配繁管理 | 部分实现 | `LitterAndWeaningScreens.kt`, `CageMapAndBoardScreens.kt`, `ColonyRepository.kt` | 笼型/状态支持配繁标记与父母本记录；但 AI `START_BREEDING`/`END_BREEDING` 未实现真实写库逻辑。 |
-| 出生窝管理 | 已实现 | `LitterAndWeaningScreens.kt`, `ColonyRepository.kt` | 支持出生/死亡调整与衍生统计；AI `UNMARK_LITTER_DEATH` 已实现待复验；`RENAME_LITTER` 仍待补齐。 |
-| 未编号幼鼠管理 | 已实现 | `Models.kt`, `LitterAndWeaningScreens.kt`, `ColonyRepository.kt` | 通过 `Litter.count` 衍生计算与逐只离乳编号管理；AI `NUMBER_LITTER`/`WEAN_LITTER` 已接通实质写库，待 CI 复验。 |
+| 出生窝管理 | 已实现 | `LitterAndWeaningScreens.kt`, `ColonyRepository.kt` | 支持出生/死亡调整与衍生统计；AI `UNMARK_LITTER_DEATH` 已实现（CI 单元测试已通过）；`RENAME_LITTER` 仍待补齐。 |
+| 未编号幼鼠管理 | 已实现 | `Models.kt`, `LitterAndWeaningScreens.kt`, `ColonyRepository.kt` | 通过 `Litter.count` 衍生计算与逐只离乳编号管理；AI `NUMBER_LITTER`/`WEAN_LITTER` 已接通实质写库，CI 单元测试已通过。 |
 | 每周换笼记录 | 已实现 | `CageChangeSheetScreen.kt`, `ColonyRepository.kt` | 支持生成快照单、草稿保存与提交。 |
 | 基因库 | 已实现 | `GenotypingLibraryAndBatchTabs.kt`, `GenotypingGeneEditorDialog.kt`, `GenotypingModels.kt` | 支持 4 类检测类型、多引物、结构化 PCR 程序、可选 bp 规则、双体系与不可变版本；但 `SeedData.kt` 当前仅预置 2 个基因（非旧文档所述 6 个）。 |
 | 基因鉴定 | 已实现 | `GenotypingScreen.kt`, `GenotypingClippingAndPcrTabs.kt`, `GenotypingConfirmationAndHistoryTabs.kt`, `GenotypingRepositorySupport.kt` | 6 阶段流程齐全，含冲突拦截与部分完成保护；AI `BATCH_GENOTYPE`/`REGENOTYPE_*` 未接通实质写库。 |
@@ -305,6 +304,8 @@
 - 开发基线：`main@03676c6`；维护分支：`maintenance/chatgpt-stable-2026-12-21`。
 - 基线 CI：`391b3a7`（[run 50828402410](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50828402410)），已确认最终结论 success；单元测试、assembleDebug、测试报告及离线 APK 上传全部成功。本次未使用真实 Firebase 配置或原签名。
 - 本次业务修改：`ColonyRepository.kt`、`RoomPersistence.kt`（仅增加 DAO 查询，**未改变 v5 schema**）、`AiAssistantRegressionTest.kt`。实现编号建档、离乳分笼、撤销整窝死亡/明确数量死亡；检查幼鼠可用数量，保持内部唯一 ID 与重复剪趾号规则。修复数量指令字段兼容，阻止未实现操作产生虚假成功记录；已处理确认单防重复执行。
-- 新增 6 项测试（预计总数 57，须以 CI 为准）。当前补丁尚未独立复验。若中途出现数据库异常，标为 failed 或保留 executing，禁止重复执行；当前并非整单数据库事务，可能部分提交，需要后续完善原子性及恢复 UI。
-- 新发现待修正的用户需求：PCR 损耗应与 Marker 独立，每 10 个反应样增加 1 份损耗（向上取整）；现代码将 ladderLanes 按每 12 个反应计算并计入配液，需按设计修正、保留历史任务快照。
-- 优先下一步：复验此补丁 → 接通剩余 6 个 AI 动作及严格的歧义/目标校验 → 修正 PCR 配液 → 完善未编号窝管理。非重大技术细节自主推进，不再反复要求阶段审批。
+- 新增 6 项测试（预计总数 57，须以 CI 报告为准）。补丁 `dacc992` 的 [GitHub CI run 50829813021](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50829813021) 最终成功，测试、构建、产物上传通过。若中途出现数据库异常，标为 failed 或保留 executing，禁止重复执行；当前并非整单数据库事务，可能部分提交，需要后续完善原子性及恢复 UI。
+- PCR 配液修复：按用户确认的 25/27 孔、每排正负各 1、每十管反应损耗一份（包含对照、向上取整）的口径，Marker 与配液分离；旧计算快照不自动重写，调整样本或规格才升级算法。新增 2 项回归测试并更新旧公式断言；待 CI 验证。
+- 优先下一步：复验此补丁 → 接通剩余 6 个 AI 动作及严格的歧义/目标校验 → 完善未编号窝管理 → 设置与个人实验资料模块。非重大技术细节自主推进，不再反复要求阶段审批。
+
+- PCR 第二批提交同时增强 CI：输出 XML 汇总的真实测试数、失败数、错误数、跳过数；没有执行测试则阻止构建产物上传。此批目标测试数 59，以实际 CI 汇总为准。
