@@ -18,7 +18,7 @@ The automatable counterpart is the Gemini API. The planned orchestrator will cal
 
 | Role | Responsibility | Must not do |
 |---|---|---|
-| Product/architecture reviewer (OpenAI API) | Clarify requirements, inspect diffs, identify design/data risks, decide whether acceptance criteria are met | Write directly to `main`; approve its own implementation |
+| Product/architecture reviewer (ChatGPT in the current workflow; optional OpenAI API later) | Clarify requirements, inspect diffs, identify design/data risks, decide whether acceptance criteria are met | Write directly to `main`; approve its own implementation |
 | Implementation agent (Gemini API) | Inspect scoped source, implement the task on an isolated branch, add/update tests, respond to review findings | Merge PRs; weaken/delete tests to obtain a green run |
 | GitHub Actions | Run deterministic checks, preserve logs/artifacts, publish results | Treat an API response as proof that code works |
 | Repository owner | Review and merge the final PR | Relay prompts, code, or logs between agents |
