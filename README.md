@@ -1,33 +1,43 @@
-# MouseLab AI (科研小鼠群体智能管理系统 · Android 原生版)
+# MouseLab AI（科研小鼠群体智能管理系统 · Android 原生版）
 
-面向神经科学与转基因小鼠群体的原生 Android 移动管理端（Kotlin + Jetpack Compose + Material 3 + Room SQLite）。
+面向科研实验室与转基因小鼠群体的原生 Android 移动管理端（Kotlin + Jetpack Compose + Material 3 + Room SQLite v5）。
 
-## 双编号体系（Dual-ID Architecture）
-系统底层已全面升级为 **内部唯一 ID + 业务剪趾编号** 双编号体系：
-- **内部唯一 ID (`mouseId` / `Mouse.id`)**：格式为 `M-YYYY-NNNNNN`（如 `M-2026-000001`），由系统在创建时通过并发安全的单调计数器（`Mutex` + `system_settings.nextMouseSeq`）自动生成；创建后永久不可修改，删除后永不复用；作为数据库主键、外键、Compose Key、AI 精确执行目标与审计定位基准。
-- **剪趾编号 (`toeId` / `Mouse.toeId`)**：普通业务字符串字段（无 `UNIQUE` 约束），允许同笼/同窝/跨笼重号、允许为空（未编号小鼠）、支持随时修改、支持数字与字母组合及前导零保留。当存在重号时，界面与确认单自动展示笼号、窝号、性别与内部 ID 辅助区分。
+> **AI Agent 接手开发**：请先阅读根目录 [`AGENTS.md`](AGENTS.md) 与 [`AGENT_HANDOFF.md`](AGENT_HANDOFF.md)。
 
-## 核心功能
-- **工作台与待补全清单**：实时统计在养小鼠、配繁笼对、待离乳窝与待鉴定记录，自动识别缺性别/基因型/窝号/未分笼小鼠并支持批量快捷补齐（不因剪趾编号为空拦截保存）。
-- **自然语言科研指令引擎（Firebase AI Logic）**：接入 `gemini-4-hydrogen` / `gemini-3.5-flash-lite` 流式结构化解析与离线规则引擎兜底，所有写操作均需人工二次复核确认（Human-in-the-loop）。当指令涉及重号剪趾编号且无法唯一确定个体时，强制弹出候选消歧芯片并阻断执行，直到用户选定具体内部 `mouseId`。
-- **群体大盘与个体档案**：支持按剪趾号、内部 ID、品系、基因型、性别、健康状态多维筛选（搜重号返回全部匹配个体），支持批量换笼、批量改基因型、批量死亡/处死、恢复存活与剪趾号修改。
-- **笼位管理（物理笼架行列对齐画布）**：按真实物理行列对齐展示（支持笼图/矩阵/紧凑三视图、照片级双指自由缩放、长按或拖动模式自由拖笼换位/跨架迁移、自由新建/修改架号），并在重号鼠条目旁自动标注“重号”与内部 ID 尾号。
-- **窝号繁育与断奶助手**：出生-已离乳-死亡衍生计数、PND 21 天离乳倒计时进度条、逐只幼鼠离乳建卡与连续剪趾编号推算。
-- **基因鉴定全流程工作流（6 大环节）**：
-  - **基因库与结构化检测方案编辑器**：内置 `ErbB4-flox`、`Villin-Cre`、`F5-KO`、`Bmal1-KO`、`Rosa26-tdTomato`、`Lgr5-CreERT2`；支持 **4 类可选检测类型**（常规 PCR（单条带）、多重 PCR（双条带）、目标基因 + 内参 PCR 双体系、其他自定义）、**多引物组管理**、**PCR 仪器式分阶段/分步骤/循环扩增程序编辑器与从已有基因复制程序**、**bp 可选预期条带 & 自定义条带组合判读规则**（未命中组合自动归为 `异常组合/待复核`）、以及**新建基因 20 μL 单管反应体系 `ddH₂O` 自动补齐与体积守恒校验**。每次编辑均生成不可变新版本，历史 PCR 任务完整保留当时方案快照。
-  - **新建鉴定批次 & 亲本遗传推断**：自动生成唯一批次号（`PCR-YYYY-NNN`），支持按笼架/笼号/窝号/亲本/剪趾号/内部 ID 多维选鼠；`ParentalInheritanceEngine` 严格独立推断每位点（绝不将 `Villin-Cre` 与 `ErbB4-flox` 混淆），仅做推荐与理论预期提示，不篡改小鼠当前基因型。
-  - **剪尾清单 & 批次单调样本号**：每批样本号 `1..N` 唯一且删除不重排、追加单调递增，支持带 BOM CSV 导出。
-  - **PCR 检测任务 & 25/27 孔配液计算（支持双体系）**：基于样本数 $S$ 与孔板规格 $H \in \{25, 27\}$ 自动计算排数 $R$、阳/阴性对照、Ladder 与总反应数；对于「目标基因 + 内参 PCR」自动生成目标基因与 WT 内参两套独立配液明细与程序预览；分离公共混合体系与单管独立试剂，并保留原始自动计算用量与手工微调原因留痕。
-  - **胶图人工判读工作台（严禁 AI 自动判读条带）**：零权限 Photo Picker 选图并复制至私有目录，支持机台预设、双指缩放与上下/左右位置微调、统一双行叠层（样本号 + 剪趾号）持久化、泳道映射、模式 A（分型桶）与模式 B（点选泳道及可选人工勾选条带组合辅助）双向同步录入、异常状态（`条带弱/待复核`、`未检测`、`检测失败`，不自动淘汰）及版本化修订历史。
-  - **结果汇总、冲突拦截与人工确认归档**：未确认不回写 `Mouse.genotype`；部分完成仅更新已测位点；与原基因型冲突时强制拦截并弹出覆盖确认；按内部 `mouseId` 精确写入并同步旧版分型记录与审计日志。
-- **周换笼核对单与数据中心**：一键生成物理笼架周换笼快照单并同步回库；支持双编号 UTF-8 BOM CSV 导出/导入、全量 JSON 备份恢复与历史单编号数据无损迁移校验。
-- **园区屏障与安全审计**：支持 `Cage.zone` 单点事实源分区划归与基于内部 `mouseId` 的全量审计日志追溯。
+## 当前平台范围
+- **已实现**：Android 原生应用（手机与平板自适应，`minSdk = 26`，`targetSdk = 36`，`versionName = 2.0`）。
+- **尚未开发**：Windows 客户端、iOS APP、Web 管理端、自建后端服务、多设备云端同步。
 
-## 自动化测试与验证
-项目内置 Robolectric + Room SQLite 本地单元与集成测试（共 26 项测试）：
-- `app/src/test/java/com/example/DualIdSystemTest.kt`（12 项）：双编号保存、并发分配唯一性、独立改号/删除/换笼不串改、空剪趾号保存、重号全量检索、重启持久化、Excel/CSV 批量重号导入、AI 重号消歧阻断、Room v2→v3 迁移及 JSON 历史备份迁移异常报告。
-- `app/src/test/java/com/example/GenotypingModuleTest.kt`（11 项）：亲本独立位点推断与纯 `Villin-Cre` 隔离、批次单调样本号与同 `toeId` 隔离、25/27 孔 PCR 配液与版本快照留痕、胶图参数重启持久化/校验/版本修订、部分完成与冲突拦截确认、Room v3→v4 无损迁移校验，以及检测类型归一化迁移、结构化 PCR 程序序列化与复制、可选条带与自定义组合规则判读、20 μL `ddH₂O` 自动补齐守恒与历史配方保护、双体系控制组独立计算。
-- `app/src/test/java/com/example/StartupTabletTest.kt`（3 项）：平板横屏/竖屏启动及旧版 v4 数据库无损迁移至 v5 启动验证。
+## 核心特性
+- **双编号体系（Dual-ID）**：
+  - 内部唯一 ID `Mouse.id`（`M-YYYY-NNNNNN`）：不可变、永不复用，作为主键、外键与 AI 精确操作目标。
+  - 业务剪趾号 `Mouse.toeId`：普通非唯一索引字段，允许为空、重复、前导零与修改；搜索返回全部匹配个体。
+- **物理笼架对齐画布与周换笼核对单**：支持笼图/矩阵/紧凑三视图、双指缩放、拖笼换位、跨架迁移及快照单导出。
+- **窝号繁育与断奶助手**：`Litter.weanedCount` 与 `Litter.count` 基于小鼠表动态派生，支持 PND21 倒计时与逐只离乳编号。
+- **基因鉴定全流程（6 阶段工作流，Room v5）**：
+  - 基因库与 7 分页结构化方案编辑器（预置 `ErbB4-flox`、`Villin-Cre` 2 个基因，支持 4 类检测类型、多引物、分阶段 PCR 程序、可选 bp 条带规则、20 μL `ddH₂O` 自动补齐及目标/WT 内参双体系）。
+  - 独立遗传位点亲本推断、批次单调样本号、剪尾清单 CSV 导出。
+  - 25/27 孔 PCR 配液自动计算与手工覆盖留痕（支持双体系 `CONTROL::` 隔离）。
+  - **胶图人工判读工作台**（严禁 AI 自动识别条带）：零权限 Photo Picker 选图并存至应用私有目录，参数持久化、泳道映射、模式 A/B 同步与修订历史。
+  - 汇总确认与冲突拦截：未确认不写档案，存在冲突整批拦截并需人工显式确认。
+- **AI 自然语言辅助指令**：通过 Firebase AI Logic 调用 `gemini-4-hydrogen`（`ThinkingLevel.LOW`）与降级模型 `gemini-3.5-flash-lite`（`ThinkingLevel.MINIMAL`），附离线规则引擎兜底与重号消歧阻断，所有写操作均需人工确认（注：部分次要 `ActionType` 的实际写库逻辑仍在 P1 待补齐清单中，详见 `AGENT_HANDOFF.md`）。
+- **数据中心与本地安全**：支持 UTF-8 BOM CSV 导出/导入、全量 JSON 备份恢复与历史单编号备份迁移演练；仅申请 `INTERNET` 权限。
+
+## 环境要求
+- JDK 21
+- Android SDK（`compileSdk 36`，`targetSdk 36`，`minSdk 26`）
+- Gradle 9.3.1（使用项目内置 `./gradlew`，AGP 9.1.1）
+
+## 构建与测试
 ```bash
+# 运行全部本地单元测试（Robolectric SDK 36 + 磁盘 Room SQLite，共 51 项）
 ./gradlew :app:testDebugUnitTest
+
+# 构建 Debug APK（输出路径：app/build/outputs/apk/debug/app-debug.apk）
+./gradlew :app:assembleDebug
 ```
+
+## 安全与仓库注意
+- `.gitignore` 使用锚定规则 `/data/`，不会误忽略 `app/src/main/java/com/example/data/` 源码，并排除了本地数据库文件（`*.db`、`*.sqlite*`）、构建产物与 `.env*`（保留 `.env.example`）。
+- **切勿提交真实实验数据库或个人凭据**；公开托管前请自行评估 `app/google-services.json` 与 `debug.keystore*` 的托管策略。
+- 详细数据库演进说明见 [`DATABASE_MIGRATION.md`](DATABASE_MIGRATION.md)，完整交接信息见 [`AGENT_HANDOFF.md`](AGENT_HANDOFF.md)。

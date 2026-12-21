@@ -1,60 +1,298 @@
-# AGENT_HANDOFF.md — MouseLab AI（双编号体系、笼位管理 & 基因鉴定模块正式交接文档）
+# AGENT_HANDOFF.md — MouseLab AI（鼠房管理系统）长期开发交接文档
 
-## 1. 当前交付状态总览
-已完成：
-1. **小鼠内部唯一 ID (`mouseId`) 与业务剪趾编号 (`toeId`) 双编号体系**；
-2. **笼位管理物理行列对齐与照片式自由缩放拖笼**；
-3. **基因鉴定模块完整重构与结构化方案编辑器升级（Room SQLite v5 `MIGRATION_4_5`，6 阶段连续工作流）**；
-4. **全量本地自动化测试（26/26 通过）**。
+> **文档状态**：唯一权威交接文档（更新日期：`2026-12-21`，基于当前工作区真实源码与实测结果核实）。  
+> **注意**：`docs/AGENT_HANDOFF.md` 为旧版历史副本（仍写着 26/26 测试和 6 个预设基因等过期数据），请勿以 `docs/AGENT_HANDOFF.md` 为准。后续在 GitHub 维护时建议删除或替换为跳转说明。
 
-- **编译验证**：`compile_applet` 通过。
-- **单元测试验证**：`./gradlew :app:testDebugUnitTest` 共 26 项测试全部通过（`DualIdSystemTest` 12 项 + `GenotypingModuleTest` 11 项 + `StartupTabletTest` 3 项，Robolectric SDK 36 + 磁盘 SQLite 实例）。
-- **主入口与核心包**：`com.example`（`data/`、`ai/`、`ui/`）。
+---
 
-## 2. 双编号体系核心约束（后续开发必须遵守）
+## 1. 项目简介
 
-1. **`Mouse.id`（内部唯一 ID）**：
-   - 格式：`M-YYYY-NNNNNN`（例如 `M-2026-000001`）。
-   - 生成：`ColonyRepository.allocateNextMouseIds()` 使用 `idAllocMutex` + `system_settings.nextMouseSeq` 并发安全生成。
-   - 不可变性与不复用：`saveMouse(isNew = false)` 强制保持原有 `id`；`deleteMicePermanently` 与 `clearAllColonyData` 绝不回退 `nextMouseSeq`。
-   - 所有数据库主键、外键（`GenotypingSample.mouseId`、`GenotypeTest.mouseId`、`TissueSampling.mouseIds`、`Litter.sireId`/`damId`、`AuditLog.targetMice`）、Compose `LazyColumn key`、编辑/删除/调笼动作均必须使用 `Mouse.id`。
-2. **`Mouse.toeId`（业务剪趾编号）**：
-   - 数据库 `mice.toeId` 为普通索引列（`Index(value = ["toeId"])`，**无 `UNIQUE` 约束**）。
-   - 允许为空 `""`、允许同笼/同窝/跨笼重号、允许随时修改。
-   - UI 主展示优先显示 `mousePrimaryLabel(mouse)` / `mouseToeDisplay(mouse)`，并在存在重号时自动渲染「重号」徽标及窝号/笼号/内部 ID 尾号辅助区分；详单弹窗提供只读内部 ID 展示与独立可编辑剪趾号输入框。
-3. **搜索与导入兼容**：
-   - `ColonyRepository.searchMiceByToeId` 与前端搜索均返回全部匹配 `toeId` 的个体，绝不默认截断为第一只。
-   - `ImportValidator.validateImportBatch` 允许同批次及跨库剪趾号重复，`batchImportMice` 仅为缺失/未指定内部 ID 的记录自动分配新内部 ID。
-   - 历史批量分型块导入（`applyGenotypeSheetImport`）和手工取样登记使用 `resolveMouseReferencesFromList`：唯一匹配才落库，遇到重号直接跳过并上报到 `ambiguousToeIds`，禁止猜测。
-4. **AI Agent 重号消歧机制**：
-   - `MouseAiParser` 解析阶段不再把裸数字补全为 `M-YYYY-` 伪造 ID，创建操作优先写入 `toeIds`/`toeId`。
-   - 命中多只小鼠时置 `needsClarification = true` 并阻断自动执行，人工点选具体 `mouseId` 候选后精确执行。
+- **项目名称**：MouseLab AI（科研小鼠群体智能管理系统，`com.aistudio.mouselab.krxpzm`）
+- **项目用途**：面向科研实验室（尤其是神经科学与转基因小鼠课题组）的本地离线优先小鼠群体全生命周期管理系统，覆盖小鼠档案、物理笼架可视化、窝号繁育与断奶、基因库/PCR 配液/胶图人工判读、周换笼核对单、数据导入导出/备份以及 AI 自然语言指令辅助录入。
+- **最终开发目标**：构建稳定、安全、零数据丢失、可追溯的科研小鼠管理平台，并长期逐步扩展为多端协同系统（**目前仅实现了 Android 原生单机应用**）。
+- **目标使用平台**：
+  - 当前已实现：Android 原生（手机与平板自适应，`minSdk = 26`，`targetSdk = 36`，`compileSdk = 36`）
+  - 未来规划（尚未开发）：Windows 客户端、iOS APP、Web 管理端、独立后端服务与多设备云端同步。
+- **典型使用场景**：实验员在屏障鼠房内或实验台旁，使用平板/手机进行建档、查重号、拖笼换位、登记出生窝与 PND21 离乳、生成剪尾清单与 25/27 孔 PCR 配液单、拍摄并人工判读电泳胶图、审核并回写小鼠基因型、导出 UTF-8 BOM CSV 或 JSON 全量备份。
 
-## 3. 基因鉴定模块架构与核心红线
+---
 
-1. **严格禁止 AI 自动识别/判读胶图条带**：条带与基因型判读必须完全由实验员在工作台人工确认，系统仅负责批次编号匹配、配液计算、泳道映射、校验提示与结果归档。
-2. **双基因遗传位点独立隔离**：`ParentalInheritanceEngine` 对每只小鼠逐位点独立推理，纯 `Villin-Cre` 亲本绝不会错误混入或推断 `ErbB4-flox`，理论预期结果也绝不自动篡改 `Mouse.genotype`。
-3. **批次单调样本号**：`GenotypingSample.sampleNumber`（`1..N`）仅在单批次内唯一且单调递增；删除样本不重排已有序号，追加沿用 `nextSampleNumber`。
-4. **25/27 孔配液精确计算与双体系留痕**：`PcrMixCalculator`（$P = H - 2$，$R = \lceil S / P \rceil$，$N_{pos}=R$，$N_{neg}=R$，$L=\lceil (S+2R)/12 \rceil$，$N_{total}=S+2R+L$）区分公共混合体系与单管独立添加试剂（如 `DNA 模板`），手工调整实际用量时永久保留原 `calculatedVolumeUl` 与调整原因；针对「目标基因 + 内参 PCR」自动生成目标基因体系与 WT 内参体系两套独立配液与 `CONTROL::` 前缀独立微调。
-5. **结构化检测方案编辑护栏**：支持 4 类检测类型选择及旧类型兼容迁移、PCR 仪器式多阶段/多步骤/循环程序编辑器及从已有基因复制程序（旧程序无法解析时保留原文并标注待补充，不强制套用通用默认实验程序）、可选 bp 条带与自定义组合规则映射（未命中组合归为 `异常组合/待复核`）、仅在新建基因（或新体系）提供 20 μL 总体系（10 μL Mix + 正反引物各 1 μL + 2 μL DNA + 自动补齐 6 μL `ddH₂O`）及体积守恒拦截，绝不覆盖既有已保存基因的实验配方。
-6. **非基因型异常状态不自动淘汰**：`条带弱/待复核`、`未检测`、`检测失败` 绝不自动淘汰/死亡小鼠。
-7. **确认安全拦截**：未确认判读结果不写入 `Mouse.genotype`；部分完成仅更新已测位点；与原 `Mouse.genotype` 存在冲突时强制触发提醒并拦截静默覆盖，必须经实验员显式确认。
-8. **零权限胶图上传**：通过 Android `PickVisualMedia` 选图并拷贝至 `filesDir/genotyping_gels/` 私有存储，不申请 `READ_MEDIA_IMAGES` / `READ_EXTERNAL_STORAGE`。
+## 2. 当前开发状态
 
-## 4. 关键文件索引
-- `app/src/main/java/com/example/data/Models.kt`：`Mouse` 双编号字段、格式化与判重工具、`ImportValidator`、`GenotypeSheetParser`、`DataCenterExporter`、`LegacyMigrationReport`。
-- `app/src/main/java/com/example/data/GenotypingModels.kt`：基因库/版本、批次/样本、PCR 任务/配液计算引擎（`PcrMixCalculator`）、亲本独立推断引擎（`ParentalInheritanceEngine`）、胶图校验引擎（`GelInterpretationValidator`）、CSV/基因型合并工具（`GenotypingSheetFormatter`）。
-- `app/src/main/java/com/example/data/GenotypingPersistence.kt`：9 张基因鉴定 Room 实体表与 `GenotypingDao`。
-- `app/src/main/java/com/example/data/GenotypingRepositorySupport.kt`：`GenotypingWorkflowService`（版本化基因库、单调取样号、配液调整与方案快照、胶图参数持久化、版本化判读修订、冲突拦截确认与审计同步）。
-- `app/src/main/java/com/example/data/RoomPersistence.kt`：Room v5 数据库定义、`MIGRATION_1_2`、`MIGRATION_2_3`、`MIGRATION_3_4`、`MIGRATION_4_5`（`ALL_MIGRATIONS`）。
-- `app/src/main/java/com/example/data/ColonyRepository.kt`：聚合 `GenotypingWorkflowService`、并发安全 ID 分配、检索/消歧解析、CRUD、CSV 导入、`migrateLegacyJsonBackup`。
-- `app/src/main/java/com/example/data/SeedData.kt`：初始化演示群体与预设基因库（`ErbB4-flox`、`Villin-Cre` 等 6 个检测项目）。
-- `app/src/main/java/com/example/ai/MouseAiParser.kt`：双编号 Prompt、规则引擎、重号消歧与候选绑定。
-- `app/src/main/java/com/example/ui/MainViewModel.kt`：主状态流与全量基因鉴定异步动作方法。
-- `app/src/main/java/com/example/ui/screens/GenotypingScreen.kt` 及拆分组件（`GenotypingLibraryAndBatchTabs.kt`、`GenotypingGeneEditorDialog.kt`、`GenotypingClippingAndPcrTabs.kt`、`GenotypingGelWorkbenchTab.kt`、`GenotypingConfirmationAndHistoryTabs.kt`）：6 阶段连续工作台 UI 与 7 分页结构化基因方案编辑器。
-- `app/src/test/java/com/example/DualIdSystemTest.kt`（12 项）、`GenotypingModuleTest.kt`（11 项）& `StartupTabletTest.kt`（3 项）：本地 Robolectric + Room SQLite 测试集。
-- `DATABASE_MIGRATION.md`：v1→v2→v3→v4→v5 数据库结构、升级与历史迁移细则。
+- **当前版本**：`versionName = "2.0"`，`versionCode = 1`；Room SQLite Schema **v5**
+- **当前开发阶段**：**核心 Android 单机应用已可编译、通过全部本地单元测试并生成 Debug APK；正处于交接至 ChatGPT 经 GitHub 持续维护的阶段。**
+- **平台/端侧真实完成度**：
 
-## 5. 注意事项与环境限制
-- 本环境无真机/ADB 权限，UI 交互需通过 Streaming Emulator 人工验证或 Robolectric/Compose 单元测试覆盖；所有测试类使用 `@Config(sdk = [36])` 以兼容 Robolectric 4.16.1。`app/build.gradle.kts` 已在 `unitTests.all` 自动检测并指向本地 `/home/appuser/.m2/repository` 离线依赖缓存。
-- 请勿改动 `debug.keystore`、`debug.keystore.base64`、`build.gradle.kts` 中的签名配置，也不要移除 `metadata.json` 中的 `MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API`。
+| 维度 | 当前状态 | 真实情况说明（基于源码核实） |
+| --- | --- | --- |
+| **Android APP** | **已实现（核心可用）** | Kotlin + Jetpack Compose + Material 3，10 个路由页面，35 个主源码文件（24,600+ 行），已通过 `compileDebugKotlin`、`testDebugUnitTest`（51/51）与 `assembleDebug`（24 MB APK）。 |
+| **Windows 客户端** | 未开始 | 仓库中无任何桌面端代码或工程文件。 |
+| **iOS APP** | 未开始 | 仓库中无任何 Swift/iOS 或跨平台 KMP/Flutter 代码。 |
+| **Web 管理端** | 未开始 | 仓库中无任何 Web 前端代码。 |
+| **后端服务** | 未开始（仅客户端直连 Firebase AI Logic） | 无自建 REST/gRPC/Cloud Functions 后端；仅 AI 解析直接通过 `Firebase.ai` SDK 调用 Gemini（离线可降级到本地规则引擎）。 |
+| **数据库** | **已实现（Room SQLite v5）** | 本地 SQLite 文件 `mouselab_ai.db`，21 张业务表 + `index_mice_toeId` 非唯一索引，`MIGRATION_1_2`~`MIGRATION_4_5` 齐全，`identity_hash = a1e243444ccd7a3421408c9faf335173`。 |
+| **多设备数据同步** | 未开始 | 无 Firestore/Cloud DB/WebDAV/自建同步代码；仅支持手动导出/导入 JSON 备份与 CSV 表格。 |
+| **云服务器部署** | 未开始 | 无 Dockerfile、部署脚本或云服务配置。 |
+| **GitHub Actions CI** | **当前工作区缺失** | 当前工作区**不存在 `.github/workflows/`**（此前用户提到 GitHub 仓库中有 CI，说明可能仅存在于远端分支或待同步）。 |
+
+- **最近实际完成的任务**：
+  1. 从现有 APK 字节码（`.build-outputs/app-debug.apk`）完整重建了此前因 `.gitignore` 误配置 `data/` 而丢失的 `app/src/main/java/com/example/data/` 全部 **8 个 Kotlin 文件**。
+  2. 验证 Room v5 生成的 `MouseLabDatabase_Impl.kt` 中 `identity_hash` 与原 APK 完全一致（`a1e243444ccd7a3421408c9faf335173`）。
+  3. 修复了恢复过程中发现的签名与语义偏差（`BATCH_CAGE_ENTRY` 的 `toeIds`/`count` 处理、`confirmBatchResults` 原子冲突拦截、`MIGRATION_2_3` 的 `toeId` 提取与 `pinnedMouseIdsJson` 重映射、`migrateLegacyJsonBackup` 替换逻辑、`PcrProgramFormatter.tryParseLegacyProgram` 严格校验、`OverviewSummaryHelper.capacityWarning` 可空返回、`GenotypingSheetFormatter` CSV 签名等）。
+  4. 本轮重新执行 `./gradlew :app:testDebugUnitTest`（51/51 通过）和 `./gradlew :app:assembleDebug`（成功产出 24 MB `app-debug.apk`）。
+  5. 确认 `.gitignore` 已将 `data/` 改为 `/data/`，并补齐了构建/IDE 缓存忽略项；新建 `AGENTS.md` 与 `CHANGELOG.md`，更新 `AGENT_HANDOFF.md` 与 `README.md`。
+- **当前正在处理的任务**：完成跨 Agent 交接文档整理与 GitHub 同步准备（**本环境无 `.git` 目录，无法直接 `git push`**，需用户通过 AI Studio GitHub 按钮推送）。
+- **尚未完成的任务**：详见第 10 节 P0–P3 任务清单。
+- **已知缺陷与技术债务（全部基于真实源码与构建日志）**：
+  1. **AI `executeConfirmation` 有 9 个 `ActionType` 仅记日志未执行实质写入**：`ColonyRepository.executeConfirmation()` 的 `when (action.type)` 仅实现了 14 种动作（`CREATE_MOUSE`、`BATCH_CAGE_ENTRY`、`UPDATE_MOUSE`、`UPDATE_MOUSE_NOTES`、`DELETE_MOUSE`、`TRANSFER_CAGE`、`MARK_DEATH`、`UNMARK_DEATH`、`ADD_LITTER`、`UPDATE_LITTER`、`GENOTYPE_ENTRY`、`TISSUE_SAMPLING`、`DELETE_CAGE`、`BATCH_TRANSFER_ZONE`）；其余 9 种（`RENAME_LITTER`、`UNMARK_LITTER_DEATH`、`NUMBER_LITTER`、`WEAN_LITTER`、`BATCH_GENOTYPE`、`REGENOTYPE_SAMPLE`、`REGENOTYPE_RESULT`、`START_BREEDING`、`END_BREEDING`）落入 `else` 分支，只写入 `AuditLog` 而未真正修改数据库！
+  2. **种子基因数量与旧文档不一致**：`SeedData.kt` 当前实际只预置了 **2 个基因**（`gene_erbb4_flox` / `ErbB4-flox` 与 `gene_villin_cre` / `Villin-Cre`），并非旧版文档所写的 6 个（`F5-KO`、`Bmal1-KO`、`Rosa26-tdTomato`、`Lgr5-CreERT2` 当前源码中并不存在）。
+  3. **工作区包含疑似真实 Firebase 配置与调试签名文件**：
+     - `app/google-services.json` 存在，且含真实 Firebase `project_id: gen-lang-client-0350505563` 与非空 `api_key`（本次未输出明文值）。
+     - `debug.keystore` 与 `debug.keystore.base64` 位于根目录。
+     - **请勿擅自重写历史或盲目删除**（AI Studio 依赖它们完成自动构建）；如需在公开 GitHub 仓库长期托管，建议由用户在 GitHub 侧评估将 `google-services.json` 改为 CI Secret 注入或设为私有仓库。
+  4. **历史遗留冗余文件**：`docs/AGENT_HANDOFF.md` 是过期副本；`MouseLab_Full_UI_Audit_Report.md`、`MouseLab_Round02-01_UI_Audit_Report.md`、`UI_UX_AUDIT.md`、`UI_UX_ROUND01_IMPLEMENTATION_PLAN.md` 为历史审计文档；`DATABASE_MIGRATION.md` 标题仍写着 `v4`（正文包含 v5）。
+  5. **编译警告（非阻断）**：`compileDebugKotlin` 当前存在 9 条警告（集中在 `MouseAiParser.kt:794` 冗余 Elvis、`CommonComponents.kt:663` 与 `CageChangeSheetScreen.kt:211` 废弃图标 API、`CageMapAndBoardScreens.kt` 第 704/904/935/945/1500/1781 行的冗余判空/恒假条件/冗余 Elvis）。
+  6. **个人实验资料与物资管理模块不存在**：当前仓库中无任何试剂库存、抗体台账、个人样本盒或耗材管理的代码/表结构（与部分历史需求描述不同，需按新功能排期）。
+  7. **大文件偏多**：`CageMapAndBoardScreens.kt`（2408 行）、`CommonComponents.kt`（1459 行）、`GenotypingGeneEditorDialog.kt`（1460 行）、`ColonyRepository.kt`（1431 行）、`MouseAiParser.kt`（1397 行）等文件超过 1000 行，后续新增功能时建议逐步拆分。
+  8. **无真机/模拟器端到端验证**：本云端构建环境无 ADB/Emulator，仅执行了 Robolectric SDK 36 单元测试与 APK 打包，尚未记录真机实测结果。
+  9. **工作区无 `.git` 与 `.github/workflows/`**：本 AI Studio 环境无法查询 GitHub 最新 Commit SHA、分支差异或 GitHub Actions 状态，也无法直接 `git push`。
+  10. **旧版 `Room` 迁移 `exportSchema = false`**：`MouseLabDatabase` 未导出 Room schema JSON 到仓库，未来版本演进建议开启 schema 导出并纳入版本控制以便做严格的 `MigrationTestHelper` 校验。
+
+---
+
+## 3. 技术架构
+
+- **语言与构建**：Kotlin + Gradle Kotlin DSL（Gradle `9.3.1`），AGP `9.1.1`，Compose Compiler `2.4.21`，KSP `2.3.14`，Google Services `4.5.0`，Java `21`。
+- **UI 层（Jetpack Compose + Material 3）**：
+  - `MainActivity.kt`：单 Activity 入口，基于 `AppRoute` 枚举（10 个路由）与 `rememberSaveable` 管理导航，含 `BackHandler` 与平板/手机自适应布局（`AppShellComponents` / `AppShellSidebars` / `AppShellTopBar`）。
+  - `MainViewModel.kt`：统一持有 `StateFlow` 状态（`colony`、`pendingConfirmation`、`aiState`、`executionResult`、`bannerNotice`、`selectedZone`、`activeGenotypingBatchId`、`activePcrTaskId` 等）及所有异步动作方法。
+  - `androidx.navigation:navigation-compose` 已声明在依赖中，但当前主界面采用 `AppRoute` 状态切换（由 `NavigationRouteTest` 覆盖）。
+- **AI 层**：
+  - `AppCheckHelper.kt`：Debug 模式安装 `DebugAppCheckProviderFactory`（可选 Intent Extra 注入调试 token）；Release 模式读取 `recaptcha_site_key` 字符串资源安装 `RecaptchaAppCheckProviderFactory`。
+  - `MouseAiParser.kt`：通过 Firebase AI Logic（`Firebase.ai(backend = GenerativeBackend.googleAI())`）调用主模型 `gemini-4-hydrogen`（`ThinkingLevel.LOW`）与自动降级模型 `gemini-3.5-flash-lite`（`ThinkingLevel.MINIMAL`）进行流式结构化解析，并内置离线规则引擎兜底（`fallbackRuleBasedParser`）与双编号重号消歧（`resolveActionAmbiguities` / `resolvePendingActionCandidate`）。
+- **数据与持久化层（纯本地 Room SQLite v5）**：
+  - `MouseLabDatabase`（`mouselab_ai.db`，`version = 5`，`exportSchema = false`）包含 **21 张表** + `index_mice_toeId` 非唯一索引：
+    - 核心 12 张表（`RoomPersistence.kt`）：`facility_zones`、`facility_racks`、`cages`、`mice`、`litters`、`genotype_tests`、`tissue_samplings`、`cage_change_sheets`、`pending_confirmations`、`audit_logs`、`primer_loci`、`system_settings`
+    - 基因鉴定 9 张表（`GenotypingPersistence.kt`）：`genes`、`gene_assay_versions`、`genotyping_batches`、`genotyping_samples`、`pcr_tasks`、`pcr_gel_images`、`pcr_lane_mappings`、`pcr_interpretations`、`genotype_confirmations`
+  - 数据流：`ColonyDao` 与 `GenotypingDao` 暴露 Room `Flow` → `ColonyRepository` 通过 `combine(...)` 实时计算派生字段（如 `Mouse.zone`、`Litter.weanedCount`）并输出单一快照 `Flow<ColonySnapshot>` → `MainViewModel` → Compose UI。
+  - 基因鉴定业务服务：`GenotypingWorkflowService`（位于 `GenotypingRepositorySupport.kt`）负责版本化基因库、单调样本号、PCR 配液与覆盖、胶图参数持久化、版本化判读修订及冲突拦截确认。
+- **后端与同步机制**：无自建后端、无云端数据库、无实时多端同步。数据导出/迁移完全通过 Android 系统 SAF（文件选择器）读写本地 UTF-8 BOM CSV 与 JSON 文件。
+- **权限清单（`AndroidManifest.xml`）**：仅申请 `android.permission.INTERNET`（用于 Firebase AI Logic），无任何存储/媒体/相机危险权限。选图采用零权限 Android Photo Picker。
+
+---
+
+## 4. 核心文件索引
+
+### 数据层 (`app/src/main/java/com/example/data/`，8 个文件，2026-12-20 恢复)
+
+| 文件路径 | 行数 | 职责与核心类/函数 | 修改注意事项 |
+| --- | --- | --- | --- |
+| `Models.kt` | 1380 | 常量（`MouseGender`、`MouseStatus`、`MouseOrigin`、`CageType`、`LitterStatus`、`ActionType` 23 个值）、领域模型（`Mouse`、`Cage`、`FacilityZone`、`FacilityRack`、`Litter`、`GenotypeTest`、`TissueSampling`、`CageChangeSheet`、`PendingConfirmation`、`AuditLog`、`ColonySnapshot`）、双编号工具（`isInternalMouseId`、`formatInternalMouseId`、`toeKey`、`mousePrimaryLabel`）、`ImportValidator`、`GenotypeSheetParser`、`DataCenterExporter`（含 `buildCageBlocks(includeEmptyCages)`）、`LegacyMigrationReport`。 | 严禁把 `Mouse.id` 和 `Mouse.toeId` 混用；`Litter.count` 与 `Litter.status` 是派生属性。 |
+| `GenotypingModels.kt` | 1362 | `GenotypingStatuses`（含 `ALL_LANE_TYPES: List<Pair<String, String>>`）、`AssayTypeOption`、`PrimerSpec.displaySummary()`、`GeneBandSpec.formattedLabel()`、`GeneAssayVersion`（`bandsSummary`、`allInterpretationOptions`、`effectivePrimers`、`effectiveProgramStages`、`effectiveRecipeItems`、`effectiveControlRecipeItems`、`evaluateBandCombination`）、`PcrProgramFormatter`（`toPreviewRows`、`toReadableText`、`tryParseLegacyProgram`）、`PcrRecipeHelper`、`PcrMixCalculator`、`ParentalInheritanceEngine`、`GelInterpretationValidator`、`GenotypingSheetFormatter`（`buildTailClippingCsv`、`buildPcrMixCsv`）。 | `PcrMixCalculator.buildMixLines` 对公共 Mix 用 `totalReactions`，对单管独立试剂用 `sampleCount + pos + neg`；`tryParseLegacyProgram` 返回 `(stages, parsedOk)`，失败时必须返回 `(emptyList(), false)`。 |
+| `GenotypingPersistence.kt` | 1064 | 基因鉴定 9 张 Room `@Entity` 与 `GenotypingDao`。`GeneAssayVersionEntity` 将扩展结构化配置打包在 `structuredConfigJson`；`PCRTaskEntity` 将 `assayType` 与 `controlRecipeSnapshot` 打包在 `recipeSnapshotJson`；`PCRInterpretationEntity` 使用列名 `gelImageId` / `isNonGenotype`。 | **严禁随意改列名或拆列**，否则破坏 Room v5 `identity_hash`。 |
+| `GenotypingRepositorySupport.kt` | 671 | `GenotypingWorkflowService`（基因/版本保存、批次单调样本号、PCR 任务快照、双体系 `CONTROL::` 覆盖、胶图参数持久化、版本化判读修订、`buildConfirmationPreviews`、`confirmBatchResults` 原子冲突拦截）。 | `addGelImage` 必须返回非空 `PCRGelImage`；`confirmBatchResults` 在 `!acceptConflicts` 且存在冲突时必须整批拦截不写库；部分完成时 `confirmedCount` 与 `partialCount` 须同时递增。 |
+| `RoomPersistence.kt` | 1218 | 核心 12 张 Room `@Entity`、`ColonyDao`、`MouseLabDatabase`（v5，`MIGRATION_1_2`~`MIGRATION_4_5`、`getInstance`、`closeAndResetInstance`）。 | 改表必须新增 Migration 并核对 `identity_hash`；`MIGRATION_2_3` 已对 `pinnedMouseIdsJson` 做 `idMap` 重映射。 |
+| `ColonyRepository.kt` | 1431 | 核心数据仓库：`colonyFlow` 聚合、并发安全 `allocateNextMouseIds`（`idAllocMutex`）、CRUD、重号检索与消歧、`executeConfirmation`、CSV 批量导入、`applyGenotypeSheetImport`、`exportFullBackupJson` / `restoreFromBackupJson`、`migrateLegacyJsonBackup`、`clearAllColonyData`。 | `nextMouseSeq` 严禁在删除或清空后回退；**注意 `executeConfirmation` 有 9 个 `ActionType` 尚未实现实质写库逻辑**。 |
+| `OverviewSummaryHelper.kt` | 329 | 工作台汇总纯函数（`computeOverviewKpiSummary`、`computeZoneOverviewSummary`、`computePendingClipCount`、`computeAnomalies`、`computeHomeTodoSummary`）。 | `ZoneOverviewSummary.capacityWarning` 为 `String?`，容量完整时必须返回 `null`。 |
+| `SeedData.kt` | 486 | 初始分区（2 个）、笼架（4 个）、演示小鼠/笼位/窝记录、以及 **2 个预设基因**（`ErbB4-flox`、`Villin-Cre` 及其 `v1.0` 结构化方案与双体系配置）。 | 使用 `MouseGender.M`/`F`、`MouseOrigin.BORN_HERE`。 |
+
+### AI 与入口层
+
+| 文件路径 | 行数 | 职责 |
+| --- | --- | --- |
+| `app/src/main/java/com/example/MainActivity.kt` | 443 | 单 Activity、初始化 `configureAppCheck`、实例化 DB/Repo/Parser/ViewModel、10 个 `AppRoute` 切换、`BackHandler`、全局弹窗挂载。 |
+| `app/src/main/java/com/example/ai/AppCheckHelper.kt` | 69 | Firebase App Check Debug / Release 初始化。 |
+| `app/src/main/java/com/example/ai/MouseAiParser.kt` | 1397 | Firebase AI Logic（`gemini-4-hydrogen` / `gemini-3.5-flash-lite`）调用、离线规则引擎、重号消歧与候选绑定。 |
+| `app/src/main/java/com/example/ui/MainViewModel.kt` | 657 | 全局状态流管理与所有 UI 操作的协程入口。 |
+
+### 主要 UI 页面与组件 (`app/src/main/java/com/example/ui/`)
+
+- `screens/OverviewAndIncompleteScreens.kt` (431)、`OverviewDashboardComponents.kt` (734)：工作台与待补全清单
+- `screens/MouseDashboardScreen.kt` (404)：群体大盘与多维筛选/批处理
+- `screens/CageMapAndBoardScreens.kt` (2408)：物理笼架对齐画布、三视图、缩放与拖笼（**体量最大，后续宜拆分**）
+- `screens/LitterAndWeaningScreens.kt` (748)：窝号管理与 PND21 断奶助手
+- `screens/GenotypingScreen.kt` (305) 及拆分文件：`GenotypingLibraryAndBatchTabs.kt` (739)、`GenotypingGeneEditorDialog.kt` (1460，7 分页结构化方案编辑器)、`GenotypingClippingAndPcrTabs.kt` (848)、`GenotypingGelWorkbenchTab.kt` (1286)、`GenotypingConfirmationAndHistoryTabs.kt` (455)
+- `screens/CageChangeSheetScreen.kt` (429)：每周换笼记录快照单
+- `screens/ZoneManagerAndAuditScreen.kt` (516)：园区屏障管理与变动审计日志
+- `components/Modals.kt` (847)：新建中心（建卡/新窝/连号批录）、小鼠详单编辑（含重号提示）、数据中心（CSV/JSON 导入导出/迁移）、系统配置与版本日志弹窗
+- `components/AiAssistantComponents.kt` (379)、`AppShellComponents.kt` (290)、`AppShellSidebars.kt` (271)、`AppShellTopBar.kt` (300)、`CommonComponents.kt` (1459)、`DesignSystemComponents.kt` (575)
+- `theme/Color.kt` (43)、`Theme.kt` (67)、`Type.kt` (98)
+
+### 自动化测试 (`app/src/test/java/com/example/`，9 个文件，51 项测试)
+
+- `AiAssistantRegressionTest.kt` (3)：路由上下文、Gemini 失败降级规则引擎、确认写入与拒绝不写入
+- `DualIdSystemTest.kt` (12)：双编号存储、并发分配、改号/删除/换笼隔离、空剪趾号、重号全量检索、重启持久化、CSV 重号导入、AI 消歧、Room v2→v3 迁移、JSON 历史迁移
+- `GenotypingModuleTest.kt` (11)：亲本独立位点推断、批次单调样本号、25/27 孔配液与快照、胶图参数持久化与校验、冲突拦截与部分完成、Room v3→v4 迁移、4 类检测类型、结构化 PCR 程序、可选 bp 条带组合、20 μL `ddH₂O` 守恒、双体系计算
+- `NavigationRouteTest.kt` (9)、`OverviewCapacityTest.kt` (6)、`OverviewExceptionTest.kt` (2)、`OverviewTodoTest.kt` (3)、`OverviewZoneTest.kt` (2)、`StartupTabletTest.kt` (3)
+
+---
+
+## 5. 数据模型及业务规则（原始数据 vs 派生数据）
+
+### 5.1 核心双编号规则
+- **`Mouse.id`（原始主键，不可变、不复用）**：格式 `M-YYYY-NNNNNN`，由 `ColonyRepository.allocateNextMouseIds()` 在 `idAllocMutex` 保护下读取 `max(system_settings.nextMouseSeq, maxSerial + 1)` 分配并立即持久化；删除/清空绝不回退 `nextMouseSeq`。所有外键（`GenotypingSample.mouseId`、`GenotypeTest.mouseId`、`TissueSampling.mouseIdsJson`、`Litter.sireId`/`damId`、`AuditLog.targetMiceJson`、`pinnedMouseIdsJson`）与 Compose `key` 必须使用 `Mouse.id`。
+- **`Mouse.toeId`（原始业务字段，非唯一索引）**：`mice.toeId` 无 `UNIQUE` 约束，允许空字符串、允许同笼/同窝/跨笼重号、允许保留前导零、允许随时修改。搜索返回全部匹配项；导入/历史关联/AI 目标涉及重号时严禁猜测。
+
+### 5.2 关联关系与事实源（SSOT）
+
+| 数据概念 | 原始持久化字段（SSOT） | 派生字段（禁止单独落库形成双权威） | 业务规则 |
+| --- | --- | --- | --- |
+| **小鼠与笼位** | `mice.cageId` | `CageBlock.mice` | 空笼号默认归一为 `"待分笼"`。 |
+| **笼位与鼠房分区** | `cages.zone`（唯一权威来源） | `Mouse.zone`、`Litter.zone` | 在 `ColonyRepository.corePartAFlow` 中通过 `cageId -> cage.zone` 动态解析，**不存冗余 `zone` 列**。 |
+| **小鼠与出生窝** | `mice.litterId` | `Litter.weanedCount` | 按 `normalizeLitterId(litterId)` 统计已有小鼠档案数得到已离乳数。 |
+| **亲本关系** | `litters.sireId` / `litters.damId` | 推荐检测基因（`ParentalInheritanceEngine`） | 仅作推荐与理论预期提示，绝不自动覆盖 `Mouse.genotype`；各位点独立推理，不混淆 `Villin-Cre` 与 `ErbB4-flox`。 |
+| **未编号幼鼠数量** | `litters.birthCount`、`litters.deadCount` + 派生 `weanedCount` | `Litter.count`、`Litter.status` | `count = (birthCount - weanedCount - deadCount).coerceAtLeast(0)`；状态据此派生为 `全窝死亡` / `已离乳` / `部分离乳` / `待离乳`。 |
+| **园区容量与待办** | `facility_racks.capacity`、`cages.rackCode`、`cages.zone` | `ZoneOverviewSummary`、`HomeTodoSummary`、`LabAnomalyItem` | 任一活跃分区缺架、容量 `<= 0` 或存在孤立笼时，`isCapacityComplete = false`、`usageRatio = null` 并展示 `capacityWarning`；完整时 `capacityWarning = null`。 |
+
+### 5.3 核心业务操作的数据变化
+- **死亡 / 处死 / 恢复存活**：修改 `mice.status`（`死亡`/`已处死`/`存活`），死亡原因追加到 `mice.notes`，记录 `AuditLog`；恢复存活时可选指定新 `targetCage`。**非基因型异常（`未检测`/`扩增失败`/`条带模糊/待复核`/`异常组合/待复核`）绝不自动淘汰或标死小鼠**。
+- **离乳与编号（`weanLitterDetailed`）**：为每只幼鼠调用 `saveMouse(isNew = true)` 分配唯一 `Mouse.id`，写入 `litterId` 与可选 `toeId`（允许留空或重号）；随着 `mice` 表中同 `litterId` 计数增加，`Litter.weanedCount` 自动增加、`Litter.count` 自动减少。
+- **转笼（`batchUpdateMice` / `swapOrMoveCage` / `moveCageToRack`）**：更新 `mice.cageId` 或 `cages.rackCode`/`cages.zone`，写入 `AuditLog`；因 `Mouse.zone` 动态派生自 `Cage.zone`，跨区转笼自动生效。
+
+### 5.4 基因鉴定数据模型与规则
+- **批次单调样本号**：`GenotypingSample.sampleNumber`（`1..N`）仅在本批次内唯一且单调递增，删除样本不重排，追加沿用 `GenotypingBatch.nextSampleNumber`。
+- **PCR 25/27 孔配液公式（`PcrMixCalculator`）**：
+  - `samplesPerRow (P) = gelFormatWells - 2`（25 孔→23，27 孔→25）
+  - `rowsNeeded (R) = ceil(S / P)`（至少 1）
+  - `positiveControls = R`，`negativeControls = R`
+  - `ladderLanes (L) = ceil((S + 2R) / 12)`（至少 1）
+  - `totalReactions = S + 2R + L`
+  - 公共 Master Mix 乘数为 `totalReactions`，单管独立添加试剂（如 `DNA 模板`）乘数为 `S + 2R`。手工覆盖实配量时永久保留 `calculatedVolumeUl` 与覆盖原因；双体系（目标基因 + WT 内参）使用 `"CONTROL::"` 前缀隔离覆盖键。
+- **确认回写安全门**：`saveInterpretations` 仅存版本化判读记录，**绝不修改 `Mouse.genotype`**；只有 `confirmBatchResults` 在人工确认后才回写 `Mouse.genotype`；若 `!acceptConflicts` 且选中小鼠中存在任意冲突，则整批拦截不写库并返回 `conflictWarnings: List<GenotypeConfirmation>`；部分完成仅写入已测位点，不把未测位点误标为阴性。
+
+### 5.5 数据库版本与迁移规则
+- `v1 → v2`（`MIGRATION_1_2`）：确保 `facility_racks.sortOrder`、`cages.rackCode`。
+- `v2 → v3`（`MIGRATION_2_3`）：重建 `mice` 增加 `toeId` 与非唯一索引 `index_mice_toeId`；规范内部 ID 保留并从流水号补齐 4 位 `toeId`，旧裸编号晋升为新内部 ID 并保留原值作 `toeId`；同步重映射 `genotype_tests`、`litters`、`tissue_samplings`、`audit_logs` 及 `system_settings.pinnedMouseIdsJson`，并持久化 `nextMouseSeq`。
+- `v3 → v4`（`MIGRATION_3_4`）：增量创建 9 张基因鉴定表（不触碰核心业务数据）。
+- `v4 → v5`（`MIGRATION_4_5`）：幂等使用 `PRAGMA table_info` 检查并补齐 `facility_racks.sortOrder`、`cages.rackCode`、`genes.customAssayTypeName`、`gene_assay_versions.structuredConfigJson` 及 `index_mice_toeId`。
+- **v5 `identity_hash`**：`a1e243444ccd7a3421408c9faf335173`。详见 `DATABASE_MIGRATION.md`（注意其标题仍写 v4）。
+
+---
+
+## 6. 功能模块清单
+
+| 模块 | 状态 | 核心文件 | 剩余问题 / 说明 |
+| --- | --- | --- | --- |
+| 总览工作台 | 已实现 | `OverviewAndIncompleteScreens.kt`, `OverviewDashboardComponents.kt`, `OverviewSummaryHelper.kt` | 完整容量/异常/待办测试全部通过。 |
+| 小鼠管理 | 已实现 | `MouseDashboardScreen.kt`, `Modals.kt`, `ColonyRepository.kt` | 支持双编号、重号全量检索、批处理与详单编辑。 |
+| 笼位管理 | 已实现 | `CageMapAndBoardScreens.kt`, `Models.kt` | 支持三视图、缩放与拖笼；单文件 2408 行且含 6 条编译警告，后续建议拆分。 |
+| 配繁管理 | 部分实现 | `LitterAndWeaningScreens.kt`, `CageMapAndBoardScreens.kt`, `ColonyRepository.kt` | 笼型/状态支持配繁标记与父母本记录；但 AI `START_BREEDING`/`END_BREEDING` 未实现真实写库逻辑。 |
+| 出生窝管理 | 已实现 | `LitterAndWeaningScreens.kt`, `ColonyRepository.kt` | 支持出生/死亡调整与衍生统计；但 AI `RENAME_LITTER`/`UNMARK_LITTER_DEATH` 未实现真实写库逻辑。 |
+| 未编号幼鼠管理 | 已实现 | `Models.kt`, `LitterAndWeaningScreens.kt`, `ColonyRepository.kt` | 通过 `Litter.count` 衍生计算与逐只离乳编号管理；AI `NUMBER_LITTER`/`WEAN_LITTER` 未接通实质写库。 |
+| 每周换笼记录 | 已实现 | `CageChangeSheetScreen.kt`, `ColonyRepository.kt` | 支持生成快照单、草稿保存与提交。 |
+| 基因库 | 已实现 | `GenotypingLibraryAndBatchTabs.kt`, `GenotypingGeneEditorDialog.kt`, `GenotypingModels.kt` | 支持 4 类检测类型、多引物、结构化 PCR 程序、可选 bp 规则、双体系与不可变版本；但 `SeedData.kt` 当前仅预置 2 个基因（非旧文档所述 6 个）。 |
+| 基因鉴定 | 已实现 | `GenotypingScreen.kt`, `GenotypingClippingAndPcrTabs.kt`, `GenotypingConfirmationAndHistoryTabs.kt`, `GenotypingRepositorySupport.kt` | 6 阶段流程齐全，含冲突拦截与部分完成保护；AI `BATCH_GENOTYPE`/`REGENOTYPE_*` 未接通实质写库。 |
+| PCR 实验记录 | 已实现 | `GenotypingClippingAndPcrTabs.kt`, `GenotypingModels.kt`, `GenotypingRepositorySupport.kt` | 支持 25/27 孔计算、双体系 `CONTROL::` 独立覆盖、配液单 CSV 导出与历史快照。 |
+| 胶图判读工作台 | 已实现（本地人工判读） | `GenotypingGelWorkbenchTab.kt`, `GenotypingRepositorySupport.kt` | 零权限选图存私有目录、缩放/微调/叠层持久化、泳道映射、模式 A/B 双向同步与修订历史；严禁 AI 自动识带。 |
+| 数据导入导出 | 已实现 | `Models.kt` (`DataCenterExporter`, `ImportValidator`, `GenotypeSheetParser`), `Modals.kt`, `ColonyRepository.kt` | 支持平铺/分块/鉴定 CSV 导出、双编号导入与歧义上报。 |
+| 个人实验资料与物资管理 | **未开始** | 无 | 当前仓库无任何试剂/抗体/样本盒/耗材库存相关表与页面（历史交接需求中曾提及，但从未在当前 Android 代码中落地）。 |
+| 数据备份恢复 | 已实现（局部待加强） | `ColonyRepository.kt`, `Modals.kt` | 支持 JSON 备份/恢复与 `migrateLegacyJsonBackup`；注意 `migrateLegacyJsonBackup(applyToDatabase = true)` 会先清空现有 `mice` 与 `genotype_tests`（UI 调用前应再次明确提醒先导出备份）。 |
+| AI 辅助操作 | 部分实现 | `MouseAiParser.kt`, `AppCheckHelper.kt`, `AiAssistantComponents.kt`, `ColonyRepository.kt` | Gemini 流式解析、离线规则兜底、重号消歧阻断已实测通过；**但 `executeConfirmation` 尚有 9 个 `ActionType` 未落实真实数据库写入**。 |
+| 用户设置 | 部分实现 | `Modals.kt` (`SettingsAndChangelogDialog`), `RoomPersistence.kt` (`SystemSettingsEntity`) | 现有弹窗偏只读信息展示（AI 说明、存储说明、v2.0 更新亮点），尚未提供可编辑默认操作人/默认园区/外观等表单。 |
+| 多端同步 | **未开始** | 无 | 无云数据库、账号系统或跨设备同步实现。 |
+
+---
+
+## 7. 用户已经确认的需求与设计决策
+
+### 7.1 用户明确确认的需求（不可擅自违背）
+- 鼠房管理是正在持续开发的真实科研业务系统，禁止为了通过编译删除功能或使用假数据/空类掩盖错误。
+- **双编号体系**：内部唯一 `Mouse.id` 与允许重复/为空/修改的业务剪趾号 `Mouse.toeId` 严格分离，搜索、导入、AI 操作遇重号不得猜测。
+- **严禁 AI 自动判读 PCR 胶图条带**；基因型更新必须经实验员人工确认，且冲突时必须显式拦截确认。
+- **严格保持 Room v5 数据库结构与迁移兼容**，不得重置、清空或破坏历史数据。
+- **GitHub 作为跨 AI Agent 唯一的代码中转与版本管理平台**，长期协作遵循 `AGENTS.md`（17 条规则）。
+- `.gitignore` 必须区分项目源码与本地运行数据（使用 `/data/`，不误忽略 `com.example.data`）。
+- 本项目长期希望拓展多端协同与个人实验试剂/抗体/样本/耗材管理（**目前均尚未开始开发**）。
+
+### 7.2 AI 自行作出的技术决定（可按需调整）
+- 2026-12-20 从 `.build-outputs/app-debug.apk` 字节码重建缺失的 8 个 `data/*.kt` 文件，并严格对齐 Room v5 `identity_hash`。
+- 在 `GenotypingModels.kt` 的 `PcrProgramFormatter.tryParseLegacyProgram` 中收紧单步匹配正则并返回 `(stages, parsedOk)`。
+- 在 `RoomPersistence.kt` 增加 `MouseLabDatabase.closeAndResetInstance()` 专供 Robolectric 测试隔离使用。
+- 沿用 `MainActivity` 中的 `AppRoute` 状态切换导航（而非强行迁移为 `NavHost` 字符串路由）。
+- 在 `AGENTS.md` 中明确根目录 `AGENT_HANDOFF.md` 为唯一权威文档。
+
+### 7.3 尚未确认的设计建议（需后续与用户拍板）
+- `app/google-services.json`、`debug.keystore`、`debug.keystore.base64` 是否迁出公开仓库改用 GitHub Actions Secrets 注入。
+- 个人实验物资管理模块与多端云同步方案（Firebase Firestore vs 自建后端）的架构选型。
+- 是否补齐 `SeedData.kt` 中旧文档提到但实际缺失的 4 个基因预设（`F5-KO`、`Bmal1-KO`、`Rosa26-tdTomato`、`Lgr5-CreERT2`）。
+- 是否在 GitHub 补建标准 Android CI 工作流（`.github/workflows/android-ci.yml`）。
+
+> *注：更早期的历史对话已不可访问，上述分类严格基于本轮可访问的文档、源码与近期对话记录，绝无编造。*
+
+---
+
+## 8. 开发环境与启动方法
+
+- **必需工具与版本**：
+  - JDK **21**
+  - Android SDK（`compileSdk = 36`，`targetSdk = 36`，`minSdk = 26`）
+  - Gradle **9.3.1**（通过 `./gradlew` 使用；AGP `9.1.1`）
+- **依赖安装**：Gradle 自动解析 `gradle/libs.versions.toml`（无需单独 `npm install`）。若在离线容器运行，`app/build.gradle.kts` 已自动探测 `/home/appuser/.m2/repository`。
+- **环境变量说明**：
+  - `.env.example` 仅含占位符 `BIND_HOST=`、`PERSISTENCE=`（当前 Android 原生端未引用）。
+  - AI 功能依赖 `app/google-services.json`（Firebase AI Logic），**无需手填 `GEMINI_API_KEY`**；Release 版 App Check 需配置字符串资源 `recaptcha_site_key`。
+  - **不要创建 `local.properties`** 污染容器环境（如在本机 Android Studio 打开则由 IDE 自行管理且已被 `.gitignore` 忽略）。
+- **常用命令**：
+  - 运行全部本地单元测试（Robolectric SDK 36 + 磁盘 SQLite）：
+    ```bash
+    ./gradlew :app:testDebugUnitTest
+    ```
+  - 构建 Debug APK（产物：`app/build/outputs/apk/debug/app-debug.apk`）：
+    ```bash
+    ./gradlew :app:assembleDebug
+    ```
+  - （仅本机连有设备/模拟器时）安装启动：
+    ```bash
+    ./gradlew :app:installDebug
+    ```
+- **GitHub Actions 状态**：当前工作区**未包含 `.github/workflows/`**，无法核实远端 CI 配置。建议在 GitHub 仓库中确认或补建执行 `./gradlew :app:testDebugUnitTest :app:assembleDebug` 的 workflow（并注意在 CI 中不要提交真实密钥）。
+- **已知环境限制**：
+  - AI Studio 云端容器无 Android 模拟器与 ADB，无法跑 `androidTest/`。
+  - 当前 AI Studio 工作区不是 Git 仓库（无 `.git`），无法直接执行 `git status` / `git commit` / `git push`。
+
+---
+
+## 9. 当前测试与构建状态（2026-12-21 本轮实测）
+
+- **Room v5 Schema 校验**：`app/build/generated/ksp/debug/kotlin/com/example/data/MouseLabDatabase_Impl.kt` 中 `identity_hash` = `a1e243444ccd7a3421408c9faf335173`（与原 APK 字节码 **100% 匹配**）。
+- **单元测试命令**：`./gradlew :app:testDebugUnitTest` → **`BUILD SUCCESSFUL in 1m 13s`**
+  - `com.example.AiAssistantRegressionTest`：3/3 通过
+  - `com.example.DualIdSystemTest`：12/12 通过
+  - `com.example.GenotypingModuleTest`：11/11 通过
+  - `com.example.NavigationRouteTest`：9/9 通过
+  - `com.example.OverviewCapacityTest`：6/6 通过
+  - `com.example.OverviewExceptionTest`：2/2 通过
+  - `com.example.OverviewTodoTest`：3/3 通过
+  - `com.example.OverviewZoneTest`：2/2 通过
+  - `com.example.StartupTabletTest`：3/3 通过
+  - **总计：51 tests, 0 failed, 0 errors, 0 skipped**
+- **Debug APK 构建命令**：`./gradlew :app:assembleDebug` → **`BUILD SUCCESSFUL in 4s`**
+  - 产物：`app/build/outputs/apk/debug/app-debug.apk`（**24 MB**，`Dec 21 14:44`）
+- **未运行的验证项目及原因**：
+  - 真机/模拟器 UI 交互与 Firebase 在线 Gemini 调用（云端容器无 ADB/模拟器且离线单元测试未初始化 Firebase App）。
+  - Android Lint（未在本次交接中执行）。
+  - GitHub Actions 远端构建结果（当前容器无 Git/GitHub API 权限）。
+
+---
+
+## 10. 下一步开发任务（按优先级）
+
+### P0（影响核心正确性与 CI/安全）
+1. **同步本工作区到 GitHub 并核查/修复 CI**：通过 AI Studio GitHub 按钮将恢复后的 `app/src/main/java/com/example/data/`、`.gitignore`、`AGENTS.md`、`AGENT_HANDOFF.md`、`README.md`、`CHANGELOG.md` 推送到维护分支，确认 GitHub Actions 执行 `:app:testDebugUnitTest` 与 `:app:assembleDebug` 全绿。涉及：`.github/workflows/*`、根目录文档、`.gitignore`。前置依赖：用户通过 GitHub 面板同步。
+2. **评估并处理 `app/google-services.json` 与 `debug.keystore*` 安全托管**：确认仓库是否私有；若为公开仓库，改为 GitHub Secrets 注入并评估轮换密钥（切勿未经授权重写历史）。前置依赖：用户决策。
+
+### P1（核心功能缺失或不完善）
+3. **补齐 `ColonyRepository.executeConfirmation` 剩余 9 个 `ActionType` 的真实写库逻辑**：`RENAME_LITTER`、`UNMARK_LITTER_DEATH`、`NUMBER_LITTER`、`WEAN_LITTER`、`BATCH_GENOTYPE`、`REGENOTYPE_SAMPLE`、`REGENOTYPE_RESULT`、`START_BREEDING`、`END_BREEDING`，并补充对应回归测试。涉及：`ColonyRepository.kt`、`AiAssistantRegressionTest.kt`。验收标准：AI 确认后真实更新 DB 而非仅记审计日志。
+4. **开启 Room `exportSchema = true` 并导出 v5 schema JSON**：用于后续版本升级的自动化迁移校验。涉及：`RoomPersistence.kt`、`app/build.gradle.kts`（KSP schema 目录）、`app/schemas/`。
+5. **完善 `SettingsAndChangelogDialog` 为真实可编辑设置**：允许修改并持久化 `defaultOperator`、`defaultZone`、`nextMouseSeq` 只读展示等。涉及：`Modals.kt`、`MainViewModel.kt`、`ColonyRepository.kt`。
+6. **清理/合并重复交接文档与过期标题**：移除或重定向 `docs/AGENT_HANDOFF.md`，更新 `DATABASE_MIGRATION.md` 标题为 v5。
+
+### P2（体验与代码健康优化）
+7. **消除 `compileDebugKotlin` 9 条警告**：处理 `MouseAiParser.kt`、`CommonComponents.kt`、`CageChangeSheetScreen.kt`、`CageMapAndBoardScreens.kt` 中的废弃图标、冗余 Elvis 与恒假条件。
+8. **拆分超大源码文件**：优先拆分 `CageMapAndBoardScreens.kt`（2408 行）、`GenotypingGeneEditorDialog.kt`（1460 行）、`CommonComponents.kt`（1459 行），保持单文件 < 600 行。
+9. **确认是否补充 `SeedData.kt` 预设基因**（`F5-KO`、`Bmal1-KO`、`Rosa26-tdTomato`、`Lgr5-CreERT2`）及 `migrateLegacyJsonBackup` UI 覆盖前二次确认提示。
+
+### P3（长期扩展功能）
+10. **个人实验资料与物资管理模块**（试剂、抗体、样本盒、耗材库存及到期提醒）。
+11. **多端数据同步与后端方案设计**（在保护本地离线优先体验的前提下引入云同步与账号体系）。
+12. **跨平台客户端规划**（Windows / Web / iOS）。

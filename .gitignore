@@ -14,3 +14,9 @@ logs/
 *.sqlite
 *.sqlite3
 _archive/
+local.properties
+.gradle/
+.kotlin/
+.build-outputs/
+.aistudio/
+

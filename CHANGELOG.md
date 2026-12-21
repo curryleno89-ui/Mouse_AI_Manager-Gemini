@@ -1,0 +1,30 @@
+# CHANGELOG.md — MouseLab AI 更新日志
+
+> 仅记录当前代码库与验证记录中可核实的实际变更。
+
+## [v2.0 - Handover & Data Recovery] - 2026-12-21
+### Added
+- 新增根目录 `AGENTS.md`（17 条跨 AI Agent 长期协作规范与项目红线）。
+- 新增 `CHANGELOG.md`。
+
+### Fixed & Verified
+- 从现有 Debug APK 字节码完整重建此前因 `.gitignore` 误写 `data/` 而丢失的 `app/src/main/java/com/example/data/` 全部 8 个文件（`Models.kt`、`OverviewSummaryHelper.kt`、`SeedData.kt`、`GenotypingModels.kt`、`GenotypingPersistence.kt`、`GenotypingRepositorySupport.kt`、`RoomPersistence.kt`、`ColonyRepository.kt`）。
+- 确认 Room v5 `MouseLabDatabase_Impl` 生成的 `identity_hash` 与原 APK 完全一致（`a1e243444ccd7a3421408c9faf335173`）。
+- 修复恢复过程中暴露的接口与逻辑差异：
+  - `GenotypingModels.kt`：补齐 `PrimerSpec.displaySummary`、`GeneBandSpec.formattedLabel`、`GeneAssayVersion` 辅助方法；`ALL_LANE_TYPES` 恢复为 `List<Pair<String, String>>`；`BatchConfirmationResult.conflictWarnings` 改为 `List<GenotypeConfirmation>`；`GenotypingSheetFormatter` 签名对齐 UI 调用；`PcrProgramFormatter.toPreviewRows` 与 `tryParseLegacyProgram` 严格匹配测试契约。
+  - `GenotypingRepositorySupport.kt`：重命名非法 `$` 辅助函数；`addGelImage` 改为非空返回；`confirmBatchResults` 遇未接受冲突时整批拦截不写库，部分完成时同步递增 `confirmedCount` 与 `partialCount`。
+  - `ColonyRepository.kt`：`restoreMiceAlive` 支持可空 `targetCage`；`executeConfirmation` 阻断待澄清指令并补齐 `BATCH_CAGE_ENTRY` 对 `toeIds`/`count` 的解析；`migrateLegacyJsonBackup` 在应用落库前替换现有 `mice`/`genotype_tests`。
+  - `RoomPersistence.kt`：`MIGRATION_2_3` 从规范内部 ID 派生 4 位 `toeId` 并重映射 `pinnedMouseIdsJson`；补充 `closeAndResetInstance()` 供测试隔离。
+  - `OverviewSummaryHelper.kt`：`capacityWarning` 改为可空 `String?`，容量完整时返回 `null`。
+  - `Models.kt`：`DataCenterExporter.buildCageBlocks` 参数对齐 `includeEmptyCages: Boolean = true`。
+  - `SeedData.kt`：修正 `MouseGender.MALE` 为 `MouseGender.M`。
+- 验证结果：`./gradlew :app:testDebugUnitTest` 51/51 全部通过；`./gradlew :app:assembleDebug` 成功生成 24 MB `app-debug.apk`。
+
+### Changed (Docs)
+- 全面更新根目录 `AGENT_HANDOFF.md` 与 `README.md`，修正旧版过期数据（如 26→51 项测试、6→2 个实际预设基因、诚实列出 `executeConfirmation` 缺失分支与未开发平台）。
+- 更新 `.gitignore`，保留 `/data/` 与敏感数据库忽略规则，补充本地缓存与构建目录忽略规则。
+
+## [v2.0 - Android Native Baseline]（历史基线，对应 Room v1→v5）
+- 原生 Android Jetpack Compose + Material 3 重构，内置 10 个路由页面。
+- 实现双编号体系（Room `MIGRATION_2_3`）、基因鉴定 9 张表（`MIGRATION_3_4`）及结构化方案配置列幂等补齐（`MIGRATION_4_5`）。
+- 接入 Firebase AI Logic（`gemini-4-hydrogen` / `gemini-3.5-flash-lite`）与离线规则引擎兜底、App Check、零权限 Photo Picker 胶图上传及 CSV/JSON 数据中心。
