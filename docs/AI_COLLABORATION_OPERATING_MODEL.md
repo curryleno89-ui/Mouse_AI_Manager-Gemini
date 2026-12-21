@@ -12,7 +12,7 @@ Run a controlled, repeatable development loop in GitHub so the project owner doe
 
 Google AI Studio's interactive Build Agent is a user-facing workspace. It does not expose a general-purpose public endpoint that lets an external ChatGPT conversation send prompts directly into that live agent session.
 
-The automatable counterpart is the Gemini API. The planned orchestrator will call the Gemini API for implementation and the OpenAI API for independent architecture/code review. These are API model calls, not a remote-control bridge into either product's interactive chat session. AI Studio may remain a human-facing editor and GitHub-synced workspace.
+The automatable counterpart is the Gemini API. The initial orchestrator will call Gemini for implementation; OpenAI API review is optional and deferred until valid API access and credits are available. These are API model calls, not a remote-control bridge into either product's interactive chat session. ChatGPT can continue architecture and acceptance review in the current workflow. AI Studio may remain a human-facing editor and GitHub-synced workspace.
 
 ## Roles
 
@@ -30,9 +30,9 @@ The automatable counterpart is the Gemini API. The planned orchestrator will cal
 3. Gemini receives the issue and relevant repository context, then proposes and implements a focused change.
 4. The orchestrator validates the patch (including path/scope checks), commits only to the task branch, and opens or updates a draft PR.
 5. GitHub Actions runs the repository's real build and test commands. Logs and reports remain attached to the run.
-6. OpenAI reviews the exact PR diff and CI evidence. Findings are posted to the PR as actionable review comments.
-7. Gemini addresses findings on the same task branch. The loop repeats, with a bounded retry count and a complete audit trail.
-8. A PR can be marked ready only when all required checks pass and the independent reviewer finds no blocking issue.
+6. ChatGPT reviews the exact PR diff and CI evidence in the current rollout. OpenAI API review is optional and is not required to run the implementation workflow.
+7. Gemini addresses actionable findings on the same task branch. The loop repeats, with a bounded retry count and a complete audit trail.
+8. A PR can be marked ready only when all required checks pass and blocking review findings are resolved.
 9. **The owner reviews and merges.** No agent or workflow may merge to `main` automatically.
 
 ## Safety gates
@@ -58,11 +58,13 @@ This is not a passing baseline. The current recovery PR must remain draft until 
 
 ## Secrets and permissions required before API automation can run
 
-Configure repository Actions secrets:
-- `OPENAI_API_KEY`: project-scoped OpenAI API key for the reviewer.
+Required repository Actions secret:
 - `GEMINI_API_KEY`: Gemini API key for the implementation agent.
 
-The workflow should request only the minimum token permissions needed to create task branches, commits, and pull requests. Do not store either API key in repository files. A maintainer must enable the workflow after reviewing its permissions and sandbox behavior.
+Optional repository Actions secret, reserved for a later phase:
+- `OPENAI_API_KEY`: project-scoped OpenAI API key for an independent API reviewer. Its absence or lack of API credits must not block Gemini implementation, CI, or pull-request creation.
+
+The workflow should request only the minimum token permissions needed to create task branches, commits, and pull requests. Do not store API keys in repository files. A maintainer must enable the workflow after reviewing its permissions and sandbox behavior.
 
 ## Rollout plan
 
@@ -80,14 +82,14 @@ The workflow should request only the minimum token permissions needed to create 
 - Scoped checkout, patch validation, bounded file access, branch-only writes.
 - Draft PR creation and CI wait.
 
-### A3 — OpenAI independent reviewer
-- Review exact diff plus CI/test evidence.
-- Post findings and acceptance verdict to the PR.
-- Never grant merge permission to the reviewer.
+### A3 — Optional independent API reviewer (deferred)
+- Add OpenAI API review only when valid API access and credits are available.
+- Review exact diff plus CI/test evidence and post actionable findings.
+- Its absence must not disable the Gemini worker. Never grant merge permission to the reviewer.
 
-### A4 — Bounded feedback loop
-- Automatically return blocking findings to Gemini.
-- Maximum 3 fix/review cycles per task, then stop and request owner intervention.
+### A4 — Gemini + CI bounded feedback loop
+- Return CI failures and review findings to Gemini for diagnosis and correction.
+- Maximum 3 fix cycles per task, then stop and request owner intervention.
 - Require all checks green and owner approval before merge.
 
 ## Definition of done
