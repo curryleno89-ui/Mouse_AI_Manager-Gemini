@@ -36,6 +36,21 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
+      # The app's debug signing config expects this file at the repository root.
+      # Generate a disposable Android-style debug key on the runner; never commit it.
+      - name: Generate ephemeral CI debug keystore
+        shell: bash
+        run: |
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
       # Firebase configuration is intentionally not committed. Unit tests and
       # compilation only need the Google Services plugin to generate resources.
       # This placeholder must never be used for a real app install or release.
@@ -69,6 +84,9 @@ jobs:
           }
           JSON
           fi
+
+      - name: Compile Android debug sources
+        run: ./gradlew --no-daemon :app:compileDebugKotlin
 
       - name: Run unit tests
         run: ./gradlew --no-daemon :app:testDebugUnitTest
