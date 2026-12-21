@@ -44,7 +44,7 @@
 - **当前正在处理的任务**：已完成 GitHub 同步及接管。正在 `maintenance/chatgpt-stable-2026-12-21` 修复核心业务；构建验证通过后再合入 `main`。
 - **尚未完成的任务**：详见第 10 节 P0–P3 任务清单。
 - **已知缺陷与技术债务（全部基于真实源码与构建日志）**：
-  1. **AI 确认链路修复中**：本次代码增加未实现动作整单预检、已处理确认单防重放、非法/空确认单阻断、部分执行状态及明确的失败状态；接通 `NUMBER_LITTER`、`WEAN_LITTER`、`UNMARK_LITTER_DEATH`，修正 `UPDATE_LITTER` 对 `remaining/newCount/count` 的兼容。新增 6 项回归测试，维护分支 CI 全量单测、构建和产物上传均已通过。仍未实现的 5 种动作（`BATCH_GENOTYPE`、`REGENOTYPE_SAMPLE`、`REGENOTYPE_RESULT`、`START_BREEDING`、`END_BREEDING`）明确拒绝整个确认单而不是写虚假成功日志。仍需完善多操作整单事务、部分成功后的恢复 UI；鼠目标消歧和无效批量目标校验已在第三批完成。
+  1. **AI 确认链路修复中**：本次代码增加未实现动作整单预检、已处理确认单防重放、非法/空确认单阻断、部分执行状态及明确的失败状态；接通 `NUMBER_LITTER`、`WEAN_LITTER`、`UNMARK_LITTER_DEATH`，修正 `UPDATE_LITTER` 对 `remaining/newCount/count` 的兼容。新增 6 项回归测试，维护分支 CI 全量单测、构建和产物上传均已通过。五种此前缺失的操作已在第四批实现并通过 CI。仍需完善多操作整单事务、部分成功后的恢复 UI；鼠目标消歧和无效批量目标校验已在第三批完成。
   2. **种子基因数量与旧文档不一致**：`SeedData.kt` 当前实际只预置了 **2 个基因**（`gene_erbb4_flox` / `ErbB4-flox` 与 `gene_villin_cre` / `Villin-Cre`），并非旧版文档所写的 6 个（`F5-KO`、`Bmal1-KO`、`Rosa26-tdTomato`、`Lgr5-CreERT2` 当前源码中并不存在）。
   3. **签名与真实 Firebase 配置待正式交付时确认**：Gemini 本地工作区曾有 Firebase 配置与调试签名文件。核查 `main@03676c6` 的完整 Git 树，`app/google-services.json`、`debug.keystore`、`debug.keystore.base64` 均未纳入仓库；当前 CI 使用临时签名和占位配置，仅用于离线测试，不可替代原签名的升级包。正式安装更新需取得原签名/合法 Firebase 配置，使用 CI Secrets 或本地安全构建，严禁提交真实秘密。
   4. **历史遗留冗余文件**：`docs/AGENT_HANDOFF.md` 已重定向到根目录；`MouseLab_Full_UI_Audit_Report.md`、`MouseLab_Round02-01_UI_Audit_Report.md`、`UI_UX_AUDIT.md`、`UI_UX_ROUND01_IMPLEMENTATION_PLAN.md` 为历史审计文档；`DATABASE_MIGRATION.md` 标题仍写着 `v4`（正文包含 v5）。
@@ -89,7 +89,7 @@
 | `GenotypingPersistence.kt` | 1064 | 基因鉴定 9 张 Room `@Entity` 与 `GenotypingDao`。`GeneAssayVersionEntity` 将扩展结构化配置打包在 `structuredConfigJson`；`PCRTaskEntity` 将 `assayType` 与 `controlRecipeSnapshot` 打包在 `recipeSnapshotJson`；`PCRInterpretationEntity` 使用列名 `gelImageId` / `isNonGenotype`。 | **严禁随意改列名或拆列**，否则破坏 Room v5 `identity_hash`。 |
 | `GenotypingRepositorySupport.kt` | 671 | `GenotypingWorkflowService`（基因/版本保存、批次单调样本号、PCR 任务快照、双体系 `CONTROL::` 覆盖、胶图参数持久化、版本化判读修订、`buildConfirmationPreviews`、`confirmBatchResults` 原子冲突拦截）。 | `addGelImage` 必须返回非空 `PCRGelImage`；`confirmBatchResults` 在 `!acceptConflicts` 且存在冲突时必须整批拦截不写库；部分完成时 `confirmedCount` 与 `partialCount` 须同时递增。 |
 | `RoomPersistence.kt` | 1218 | 核心 12 张 Room `@Entity`、`ColonyDao`、`MouseLabDatabase`（v5，`MIGRATION_1_2`~`MIGRATION_4_5`、`getInstance`、`closeAndResetInstance`）。 | 改表必须新增 Migration 并核对 `identity_hash`；`MIGRATION_2_3` 已对 `pinnedMouseIdsJson` 做 `idMap` 重映射。 |
-| `ColonyRepository.kt` | 1431 | 核心数据仓库：`colonyFlow` 聚合、并发安全 `allocateNextMouseIds`（`idAllocMutex`）、CRUD、重号检索与消歧、`executeConfirmation`、CSV 批量导入、`applyGenotypeSheetImport`、`exportFullBackupJson` / `restoreFromBackupJson`、`migrateLegacyJsonBackup`、`clearAllColonyData`。 | `nextMouseSeq` 严禁在删除或清空后回退；**注意 `executeConfirmation` 有 9 个 `ActionType` 尚未实现实质写库逻辑**。 |
+| `ColonyRepository.kt` | 1431 | 核心数据仓库：`colonyFlow` 聚合、并发安全 `allocateNextMouseIds`（`idAllocMutex`）、CRUD、重号检索与消歧、`executeConfirmation`、CSV 批量导入、`applyGenotypeSheetImport`、`exportFullBackupJson` / `restoreFromBackupJson`、`migrateLegacyJsonBackup`、`clearAllColonyData`。 | `nextMouseSeq` 严禁在删除或清空后回退；AI 确认业务分支已扩展；详见最新第 12–13 节。 |
 | `OverviewSummaryHelper.kt` | 329 | 工作台汇总纯函数（`computeOverviewKpiSummary`、`computeZoneOverviewSummary`、`computePendingClipCount`、`computeAnomalies`、`computeHomeTodoSummary`）。 | `ZoneOverviewSummary.capacityWarning` 为 `String?`，容量完整时必须返回 `null`。 |
 | `SeedData.kt` | 486 | 初始分区（2 个）、笼架（4 个）、演示小鼠/笼位/窝记录、以及 **2 个预设基因**（`ErbB4-flox`、`Villin-Cre` 及其 `v1.0` 结构化方案与双体系配置）。 | 使用 `MouseGender.M`/`F`、`MouseOrigin.BORN_HERE`。 |
 
@@ -175,19 +175,19 @@
 | 总览工作台 | 已实现 | `OverviewAndIncompleteScreens.kt`, `OverviewDashboardComponents.kt`, `OverviewSummaryHelper.kt` | 完整容量/异常/待办测试全部通过。 |
 | 小鼠管理 | 已实现 | `MouseDashboardScreen.kt`, `Modals.kt`, `ColonyRepository.kt` | 支持双编号、重号全量检索、批处理与详单编辑。 |
 | 笼位管理 | 已实现 | `CageMapAndBoardScreens.kt`, `Models.kt` | 支持三视图、缩放与拖笼；单文件 2408 行且含 6 条编译警告，后续建议拆分。 |
-| 配繁管理 | 部分实现 | `LitterAndWeaningScreens.kt`, `CageMapAndBoardScreens.kt`, `ColonyRepository.kt` | 笼型/状态支持配繁标记与父母本记录；但 AI `START_BREEDING`/`END_BREEDING` 未实现真实写库逻辑。 |
+| 配繁管理 | 部分实现 | `LitterAndWeaningScreens.kt`, `CageMapAndBoardScreens.kt`, `ColonyRepository.kt` | 笼型/状态支持配繁标记与父母本记录；但 AI `START_BREEDING`/`END_BREEDING` 已实现现有笼的状态变更，不自动调笼。 |
 | 出生窝管理 | 已实现 | `LitterAndWeaningScreens.kt`, `ColonyRepository.kt` | 支持出生/死亡调整与衍生统计；AI `UNMARK_LITTER_DEATH` 已通过复验；`RENAME_LITTER` 已接通事务化重命名待复验。 |
 | 未编号幼鼠管理 | 已实现 | `Models.kt`, `LitterAndWeaningScreens.kt`, `ColonyRepository.kt` | 通过 `Litter.count` 衍生计算与逐只离乳编号管理；AI `NUMBER_LITTER`/`WEAN_LITTER` 已接通实质写库，CI 单元测试已通过。 |
 | 每周换笼记录 | 已实现 | `CageChangeSheetScreen.kt`, `ColonyRepository.kt` | 支持生成快照单、草稿保存与提交。 |
 | 基因库 | 已实现 | `GenotypingLibraryAndBatchTabs.kt`, `GenotypingGeneEditorDialog.kt`, `GenotypingModels.kt` | 支持 4 类检测类型、多引物、结构化 PCR 程序、可选 bp 规则、双体系与不可变版本；但 `SeedData.kt` 当前仅预置 2 个基因（非旧文档所述 6 个）。 |
-| 基因鉴定 | 已实现 | `GenotypingScreen.kt`, `GenotypingClippingAndPcrTabs.kt`, `GenotypingConfirmationAndHistoryTabs.kt`, `GenotypingRepositorySupport.kt` | 6 阶段流程齐全，含冲突拦截与部分完成保护；AI `BATCH_GENOTYPE`/`REGENOTYPE_*` 未接通实质写库。 |
+| 基因鉴定 | 已实现 | `GenotypingScreen.kt`, `GenotypingClippingAndPcrTabs.kt`, `GenotypingConfirmationAndHistoryTabs.kt`, `GenotypingRepositorySupport.kt` | 6 阶段流程齐全，含冲突拦截与部分完成保护；AI 人工结果、复核取样与结果已接通旧鉴定记录表；胶图工作流独立，仍需人工确认。 |
 | PCR 实验记录 | 已实现 | `GenotypingClippingAndPcrTabs.kt`, `GenotypingModels.kt`, `GenotypingRepositorySupport.kt` | 支持 25/27 孔计算、双体系 `CONTROL::` 独立覆盖、配液单 CSV 导出与历史快照。 |
 | 胶图判读工作台 | 已实现（本地人工判读） | `GenotypingGelWorkbenchTab.kt`, `GenotypingRepositorySupport.kt` | 零权限选图存私有目录、缩放/微调/叠层持久化、泳道映射、模式 A/B 双向同步与修订历史；严禁 AI 自动识带。 |
 | 数据导入导出 | 已实现 | `Models.kt` (`DataCenterExporter`, `ImportValidator`, `GenotypeSheetParser`), `Modals.kt`, `ColonyRepository.kt` | 支持平铺/分块/鉴定 CSV 导出、双编号导入与歧义上报。 |
 | 个人实验资料与物资管理 | **未开始** | 无 | 当前仓库无任何试剂/抗体/样本盒/耗材库存相关表与页面（历史交接需求中曾提及，但从未在当前 Android 代码中落地）。 |
 | 数据备份恢复 | 已实现（局部待加强） | `ColonyRepository.kt`, `Modals.kt` | 支持 JSON 备份/恢复与 `migrateLegacyJsonBackup`；注意 `migrateLegacyJsonBackup(applyToDatabase = true)` 会先清空现有 `mice` 与 `genotype_tests`（UI 调用前应再次明确提醒先导出备份）。 |
-| AI 辅助操作 | 部分实现 | `MouseAiParser.kt`, `AppCheckHelper.kt`, `AiAssistantComponents.kt`, `ColonyRepository.kt` | Gemini 流式解析、离线规则兜底、重号消歧阻断已实测通过；**仍有 5 个 `ActionType` 未落实真实数据库写入，现已明确阻断**。 |
-| 用户设置 | 部分实现 | `Modals.kt` (`SettingsAndChangelogDialog`), `RoomPersistence.kt` (`SystemSettingsEntity`) | 现有弹窗偏只读信息展示（AI 说明、存储说明、v2.0 更新亮点），尚未提供可编辑默认操作人/默认园区/外观等表单。 |
+| AI 辅助操作 | 部分实现 | `MouseAiParser.kt`, `AppCheckHelper.kt`, `AiAssistantComponents.kt`, `ColonyRepository.kt` | Gemini 流式解析、离线规则兜底、重号消歧阻断已实测通过；此前缺失的五个动作已接通，第四批 CI 全绿；仍有整单事务、实验取材动作语义、真机和在线 AI 验证待完善。 |
+| 用户设置 | 已实现（常用设置） | `Modals.kt` (`SettingsAndChangelogDialog`), `RoomPersistence.kt` (`SystemSettingsEntity`) | 默认操作人和现有分区可编辑，内部流水号只读；外观等更多偏好尚未开发。 |
 | 多端同步 | **未开始** | 无 | 无云数据库、账号系统或跨设备同步实现。 |
 
 ---
@@ -281,9 +281,9 @@
 2. **正式签名与在线 AI 配置**：仓库已核实为私有，真实 Firebase 配置与签名文件未提交；离线 CI 使用占位配置/临时签名。正式升级时需安全提供原签名和合法 Firebase 配置（无需上传数据库、无需卸载旧 APP）。
 
 ### P1（核心功能缺失或不完善）
-3. **补齐 `ColonyRepository.executeConfirmation` 剩余动作的真实写库逻辑**：`BATCH_GENOTYPE`、`REGENOTYPE_SAMPLE`、`REGENOTYPE_RESULT`、`START_BREEDING`、`END_BREEDING`，并补充对应回归测试；窝号重命名已新增并通过远端全量测试与 APK 构建。涉及：`ColonyRepository.kt`、`AiAssistantRegressionTest.kt`。验收标准：AI 确认后真实更新 DB 而非仅记审计日志。
+3. **补齐 `ColonyRepository.executeConfirmation` 剩余动作的真实写库逻辑（第四批已验收）**：`BATCH_GENOTYPE`、`REGENOTYPE_SAMPLE`、`REGENOTYPE_RESULT`、`START_BREEDING`、`END_BREEDING`，并补充对应回归测试；窝号重命名已新增并通过远端全量测试与 APK 构建。涉及：`ColonyRepository.kt`、`AiAssistantRegressionTest.kt`。验收标准：AI 确认后真实更新 DB 而非仅记审计日志。
 4. **开启 Room `exportSchema = true` 并导出 v5 schema JSON**：用于后续版本升级的自动化迁移校验。涉及：`RoomPersistence.kt`、`app/build.gradle.kts`（KSP schema 目录）、`app/schemas/`。
-5. **完善 `SettingsAndChangelogDialog` 为真实可编辑设置**：允许修改并持久化 `defaultOperator`、`defaultZone`、`nextMouseSeq` 只读展示等。涉及：`Modals.kt`、`MainViewModel.kt`、`ColonyRepository.kt`。
+5. **完善 `SettingsAndChangelogDialog` 为真实可编辑设置（第五批已验收）**：允许修改并持久化 `defaultOperator`、`defaultZone`、`nextMouseSeq` 只读展示等。涉及：`Modals.kt`、`MainViewModel.kt`、`ColonyRepository.kt`。
 6. **清理过期标题**：`docs/AGENT_HANDOFF.md` 已重定向；更新 `DATABASE_MIGRATION.md` 标题为 v5。
 
 ### P2（体验与代码健康优化）
@@ -316,11 +316,16 @@
 - 开发边界：本次没有修改真实小鼠数据、Room v5 表结构或迁移；未验证真机操作、Android Lint 或在线 Firebase。离线 APK 采用临时签名，不能冒险覆盖既有应用签名；正式升级应保留现有 App 数据，使用原签名与合法 Firebase 配置。剩余 5 个 AI 写库动作、确认单整单事务、未编号窝体验、可编辑设置、物资管理及多端云同步均未完成。
 
 
-## 12. 第四批开发（待 CI 验收）
+## 12. 第四批开发（已验收）
 - 接通剩余五种 AI 动作：批量人工基因型、复核取样、复核结果、开始/结束配繁。直接结果有已知基因型冲突则整项拒绝；复核记录可记录冲突、保留原档案；取样与结果对应现有遗传鉴定记录，不自动判读胶图，也不依据处置建议改变生存状态。配繁仅完整现有笼位的状态标记，开始要求已知性别且至少一公一母；结束只恢复配繁状态，不移动小鼠。
 - 新增 DAO 原子提交单项基因型记录、配繁状态与审计；编号建档重新核对剩余数量，禁止自动增大出生总数，主记录与审计原子写入（内部流水号可能有间隙）。整体多动作确认单仍可能部分完成。
-- 未编号窝在笼位入口支持批量死亡/撤销、独立盘点修正、连续编号与逐只录入；不默认猜测公母或剪趾号。新增五项回归测试，预计 68 项，实际以 CI 为准。Room v5 表结构不变。
+- 未编号窝在笼位入口支持批量死亡/撤销、独立盘点修正、连续编号与逐只录入；不默认猜测公母或剪趾号。新增五项回归测试，实际 CI 68/68 项全部通过，0 失败、0 错误、0 跳过。Room v5 表结构不变。
 
-## 13. 第五批开发（待 CI 验收）
-- 可编辑默认操作人/分区，分区须存在；内部流水号只读，设置更新共享 ID 分配互斥锁，不回退编号。复核冲突提供人工二次确认入口，核对实际当前基因型及持久化鉴定记录，结果、档案、审计同一事务提交；拒绝过期/非冲突记录。逐只录入调整数量时保留此前行数据。新增 1 项设置回归测试并增强复核冲突测试。预期 69 项测试，实际以远端 CI 为准。
+## 13. 第五批开发（已验收）
+- 可编辑默认操作人/分区，分区须存在；内部流水号只读，设置更新共享 ID 分配互斥锁，不回退编号。复核冲突提供人工二次确认入口，核对实际当前基因型及持久化鉴定记录，结果、档案、审计同一事务提交；拒绝过期/非冲突记录。逐只录入调整数量时保留此前行数据。新增 1 项设置回归测试并增强复核冲突测试。实际远端 69/69 项测试通过，0 失败、0 错误、0 跳过。
 - 第五批分支：`feature/chatgpt-settings-review-2026-12-21`；在第四批基础上独立进行 CI，未通过前不合入主分支。本次测试同时覆盖冲突拒绝过期值、人工确认成功和防重放。
+
+- 第四批验收：`af669eb`， [CI 50839937047](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50839937047) 成功；68 项测试全部通过，APK 构建与上传成功，已同步 main。离线 APK：https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50839937047/artifacts/17454803246 。
+- 新发现的优先数据保护任务：`exportFullBackupJson` 实际仅导出 zones/racks/cages/mice/litters/genotypeTests，`restoreFullBackupJson` 未恢复 genotypeTests，只做 upsert 合并且非整单事务，未覆盖基因鉴定工作流 9 表及图片、设置、审计等；旧 UI 的“全量”名称不准确。`clearAllColonyData` 还会重置 nextMouseSeq。正式迁移/覆盖恢复前必须修复并加回归测试，暂勿以当前 JSON 作为完整灾备，勿用真实数据验证清空或恢复。另需校正 `TISSUE_SAMPLING` 旧路径把实验取材写成基因鉴定取样的问题。上述均是源码核实的既有问题，本批未改动相关逻辑。
+
+- 第五批验收代码 `75ee9b4`，[CI 50840370784](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50840370784) 最终 success，69 项全部通过，0 失败、0 错误、0 跳过；APK 构建、报告上传、离线安装包上传均成功。[最新离线验证包](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50840370784/artifacts/17455252892)。本轮仅测试数据库，无真实数据库写入；Room v5 schema 未变。主分支将仅纳入成功验收代码与文档。仍未实测真机、在线 Firebase 或原签名升级；不可卸载原 App 来安装临时签名包。
