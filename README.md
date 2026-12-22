@@ -52,3 +52,10 @@
 ### 2.1 独立安装版
 
 在 GitHub Actions 成功运行后下载 `MouseLab-AI-2.1-standalone-offline`（非 debuggable 的签名 release APK）。独立包名 `.v21` 与旧 2.0 并存，全新安装不注入演示鼠群；通过数据中心备份迁移旧数据。详细安装、签名限制及离线能力见 [RELEASE_2.1.md](RELEASE_2.1.md)。
+
+
+### 2.1 最终验收（2026-12-22）
+- 构建提交 `e8afdaeddc60577d2fc8a0fbdd60a2c2283b5eba`，[CI 50965444696](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50965444696)：最终 success；94/94 单测通过（0 失败、0 错误、0 跳过），assembleDebug 与 assembleRelease 均成功。
+- [独立离线 release APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50965444696/artifacts/17509027297)，ZIP 约 16.4 MB，2027-01-21 到期。APK SHA256：`ff75d500daa5ff00bb5b6ef2f7f6091628033f5a7893220c5f9d587cf1092ad5`。apksigner v2 验证通过，非 debuggable，包名 `com.aistudio.mouselab.krxpzm.v21`，versionCode 2，versionName 2.1。
+- Room schema v5（21 表、identity hash `a1e243444ccd7a3421408c9faf335173`）生成并核验，归档在 app/schemas/com.example.data.MouseLabDatabase/5.json。未改真实数据。
+- CI 实际使用临时签名；只能保证该 APK 签名有效，不保证后续构建可覆盖升级。未配置线上 Firebase；真机交互/SAF、Android Lint、实际旧版私有数据迁移仍未实测。首次安装不生成演示鼠群；保留旧版并先备份，再导入。

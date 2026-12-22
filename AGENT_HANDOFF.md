@@ -374,3 +374,10 @@
 - 新安装只初始化基础设置和基因库，不注入演示鼠群；Room 仍为 v5。签名与数据迁移规则见 `RELEASE_2.1.md`。
 - CI 必须验证测试、schema 身份、release 签名、包名、版本与非 debuggable 状态；实际结果以 CI 为准。尚无真机测试、联网 Firebase 验证，不宣称跨平台同步。
 - 后续任务：固定用户控制的独立签名密钥、真机迁移与功能验证、配置 Firebase（可选）；个人科研管理模块待鼠房核心实际落地后再开工。
+
+
+### 2.1 最终验收（2026-12-22）
+- 构建提交 `e8afdaeddc60577d2fc8a0fbdd60a2c2283b5eba`，[CI 50965444696](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50965444696)：最终 success；94/94 单测通过（0 失败、0 错误、0 跳过），assembleDebug 与 assembleRelease 均成功。
+- [独立离线 release APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50965444696/artifacts/17509027297)，ZIP 约 16.4 MB，2027-01-21 到期。APK SHA256：`ff75d500daa5ff00bb5b6ef2f7f6091628033f5a7893220c5f9d587cf1092ad5`。apksigner v2 验证通过，非 debuggable，包名 `com.aistudio.mouselab.krxpzm.v21`，versionCode 2，versionName 2.1。
+- Room schema v5（21 表、identity hash `a1e243444ccd7a3421408c9faf335173`）生成并核验，归档在 app/schemas/com.example.data.MouseLabDatabase/5.json。未改真实数据。
+- CI 实际使用临时签名；只能保证该 APK 签名有效，不保证后续构建可覆盖升级。未配置线上 Firebase；真机交互/SAF、Android Lint、实际旧版私有数据迁移仍未实测。首次安装不生成演示鼠群；保留旧版并先备份，再导入。
