@@ -1075,15 +1075,15 @@ fun SettingsAndChangelogDialog(colony: ColonySnapshot, viewModel: MainViewModel,
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         zones.forEach { name -> FilterChip(selected = name == zone, onClick = { zone = name }, label = { Text(name) }) }
                     }
-                    if (BuildConfig.STANDALONE) Text("独立安装：与 2.0 数据隔离。可从数据中心导入旧版备份，不要卸载旧版。", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    if (BuildConfig.STANDALONE) Text("独立安装：与 2.0、2.1 数据隔离。可从数据中心导入旧版备份，不要卸载旧版。", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     Text("下一内部流水号：${colony.settings.nextMouseSeq}（自动分配，不可编辑）", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     Button(enabled = canSave, onClick = { viewModel.saveDefaultSettings(operator, zone) },
                         modifier = Modifier.fillMaxWidth()) { Text("保存常用设置") }
                     HorizontalDivider(color = SlateBorder)
                     Card(colors = CardDefaults.cardColors(containerColor = SlateSurfaceContainer), border = BorderStroke(1.dp, SlateBorder)) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(if (BuildConfig.OFFLINE_ONLY) "AI 解析引擎：本地离线规则" else "AI 解析引擎：Firebase AI Logic", style = MaterialTheme.typography.titleSmall, color = EmeraldAccent)
-                            Text(if (BuildConfig.OFFLINE_ONLY) "当前安装包未配置在线 Firebase，使用本地规则解析；所有写入仍需人工确认。" else "• 主模型：gemini-4-hydrogen (ThinkingLevel.LOW)\n• 自动降级模型：gemini-3.5-flash-lite (ThinkingLevel.MINIMAL)\n• 离线兜底：本地科研指令规则引擎", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text(if (BuildConfig.OFFLINE_ONLY) "AI 解析引擎：本地离线规则" else if (!BuildConfig.GEMINI_ENABLED) "AI 解析引擎：离线规则 / DeepSeek" else "AI 解析引擎：Firebase AI Logic", style = MaterialTheme.typography.titleSmall, color = EmeraldAccent)
+                            Text(if (BuildConfig.OFFLINE_ONLY) "当前安装包未配置在线 Firebase，使用本地规则解析；所有写入仍需人工确认。" else if (!BuildConfig.GEMINI_ENABLED) "默认离线。DeepSeek 仅在主动选择并输入单次密钥后发送当前指令。" else "• 主模型：gemini-4-hydrogen (ThinkingLevel.LOW)\n• 自动降级模型：gemini-3.5-flash-lite (ThinkingLevel.MINIMAL)\n• 离线兜底：本地科研指令规则引擎", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                     }
                     Card(colors = CardDefaults.cardColors(containerColor = SlateSurfaceContainer), border = BorderStroke(1.dp, SlateBorder)) {
@@ -1095,7 +1095,7 @@ fun SettingsAndChangelogDialog(colony: ColonySnapshot, viewModel: MainViewModel,
                     Card(colors = CardDefaults.cardColors(containerColor = SlateSurfaceContainer), border = BorderStroke(1.dp, SlateBorder)) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("v${BuildConfig.VERSION_NAME} 更新亮点", style = MaterialTheme.typography.titleSmall)
-                            Text("• 独立内部编号，允许重复剪趾号\n• 高危操作事务与自动保护快照，ZIP 全量备份和恢复\n• 人工实验取材、未编号窝管理与 PCR 胶图判读", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text("• 快捷出生登记、跨笼多选与批量预览\n• 分区品系库、重号消歧与人工确认\n• 生长阶段、繁殖分类、基因型与后续实验筛选", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                     }
                 }

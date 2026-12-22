@@ -333,7 +333,7 @@ private fun AiAssistantPanelBody(
                 }
                 Spacer(Modifier.heightIn(min = MouseLabSpacing.xs))
                 Row(horizontalArrangement = Arrangement.spacedBy(MouseLabSpacing.xs)) {
-                    if (aiState.message.startsWith("Gemini") && !BuildConfig.OFFLINE_ONLY) OutlinedButton(
+                    if (aiState.message.startsWith("Gemini") && BuildConfig.GEMINI_ENABLED) OutlinedButton(
                         onClick = onSubmitGemini,
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
@@ -396,7 +396,7 @@ private fun AiAssistantPanelBody(
         if (!BuildConfig.OFFLINE_ONLY) {
             Text("可选在线解析 · 发送当前指令到所选服务", style = MaterialTheme.typography.labelSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(MouseLabSpacing.sm)) {
-                OutlinedButton(onSubmitGemini, enabled = !isBusy && prompt.isNotBlank()) { Text("Gemini") }
+                if (BuildConfig.GEMINI_ENABLED) OutlinedButton(onSubmitGemini, enabled = !isBusy && prompt.isNotBlank()) { Text("Gemini") }
                 OutlinedButton({ showKey = true }, enabled = !isBusy && prompt.isNotBlank()) { Text("DeepSeek") }
             }
         }

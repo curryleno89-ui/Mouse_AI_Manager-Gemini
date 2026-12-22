@@ -155,7 +155,7 @@ class MainViewModel(
         viewModelScope.launch {
             try {
                 val raw = when {
-                    forceRuleEngine || BuildConfig.OFFLINE_ONLY -> aiParser.parseWithRuleEngine(clean)
+                    forceRuleEngine || BuildConfig.OFFLINE_ONLY || (deepSeekKey == null && !BuildConfig.GEMINI_ENABLED) -> aiParser.parseWithRuleEngine(clean)
                     deepSeekKey != null -> {
                         val response = com.example.ai.DeepSeek.complete(clean, deepSeekKey)
                         aiParser.decodeOnline(clean, response, com.example.ai.DeepSeek.MODEL).getOrThrow()
