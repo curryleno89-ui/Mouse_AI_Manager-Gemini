@@ -58,6 +58,35 @@ class ColonyBackupTest {
         assertTrue(changed in Strains.decode(db.colonyDao().getSettings()!!.strainLibraryJson))
     }
 
+    @Test fun cageOverridesGlobalZoneAndMemoryIsSeparated() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val zones = SeedData.defaultZones()
+        val cage = Cage(id = "C1", zone = zones.last().name)
+        val snapshot = ColonySnapshot(zones = zones, cages = listOf(cage))
+        val a = snapshot.entryZone("待分笼", zones.first().name)
+        val b = snapshot.entryZone("@C1", zones.first().name)
+        assertEquals(zones.first(), a)
+        assertEquals(zones.last(), b)
+        val one = com.example.ui.components.entryPreferences(context, a)
+        val two = com.example.ui.components.entryPreferences(context, b)
+        one.edit().putString("nextToe", EntryInput.nextToe("008")).apply()
+        two.edit().putString("nextToe", EntryInput.nextToe("017")).apply()
+        assertEquals("009", one.getString("nextToe", ""))
+        assertEquals("018", two.getString("nextToe", ""))
+    }
+
+    @Test fun staleBoardLinkAndBrokenBackupAreRejected(): Unit = runBlocking {
+        val mouse = repo.saveMouse(Mouse(toeId = "008", genotype = "历史"), true)
+        val item = Strains.defaults.first()
+        val edit = BoardBatchEdit(listOf(mouse), emptyList(), BoardBatchKind.STRAIN, value = item.name, strainId = item.id)
+        repo.saveStrain(item, item.copy(enabled = false))
+        assertTrue(runCatching { repo.applyBoardBatch(edit) }.isFailure)
+        val broken = JSONObject(backup.export())
+        broken.getJSONObject("tables").getJSONArray("mice").getJSONObject(0).put("strainId", "missing")
+        assertTrue(runCatching { repo.restoreFullBackupJson(broken.toString()) }.isFailure)
+        assertEquals("历史", db.colonyDao().getMouseById(mouse.id)?.genotype)
+    }
+
     @Test fun v6JsonImportsUnmappedText(): Unit = runBlocking {
         val old = JSONObject(backup.export()).put("schemaVersion", 6)
         val tables = old.getJSONObject("tables")

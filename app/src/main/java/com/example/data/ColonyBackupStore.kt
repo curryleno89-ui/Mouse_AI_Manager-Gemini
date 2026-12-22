@@ -166,6 +166,14 @@ class ColonyBackupStore(private val database: MouseLabDatabase, private val file
             }
             tables[table] = data
         }
+        if (!legacy && version == 7) {
+            val raw = tables.getValue("system_settings").singleOrNull()?.getString("strainLibraryJson").orEmpty()
+            val ids = Strains.decode(raw).map { it.id }.toSet()
+            require(tables.getValue("mice").all {
+                val ref = it.getString("strainId")
+                ref.isEmpty() || ref in ids
+            }) { "备份含不存在的品系关联" }
+        }
         val attachments = linkedMapOf<String, ByteArray>()
         val zipImages = linkedMapOf<String, ZipImage>()
         if (!legacy) {

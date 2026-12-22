@@ -431,6 +431,14 @@ class ColonyRepository(
             db.withTransaction { saveMouseInternal(mouse, true, ::allocateNextMouseIdsLocked) }
         }
 
+    private suspend fun checkStrainLink(id: String, name: String) {
+        if (id.isEmpty()) return
+        val rows = Strains.decode(dao.getSettings()?.strainLibraryJson.orEmpty())
+        require(rows.any { it.id == id && it.enabled && it.name == name }) {
+            "品系已变更或停用，请重新选择"
+        }
+    }
+
     private suspend fun saveMouseInternal(mouse: Mouse, isNew: Boolean, allocate: suspend (Int) -> List<String>): Mouse {
         val now = nowIso()
         val id = if (isNew) allocate(1).first() else {
@@ -438,6 +446,9 @@ class ColonyRepository(
             require(isInternalMouseId(existingId) && dao.getMouseById(existingId) != null) { "小鼠档案已不存在，不能重新使用内部 ID" }
             existingId
         }
+        val previous = if (isNew) null else dao.getMouseById(id)
+        if (previous == null || previous.strainId != mouse.strainId || previous.strain != mouse.strain)
+            checkStrainLink(mouse.strainId, mouse.strain)
         val rawCage = mouse.cageId.trim().ifBlank { "待分笼" }
         val cage = ensureCageExists(rawCage, mouse.zone)?.id ?: "待分笼"
         val zone = mouse.zone.ifBlank { resolveZoneForCage(cage) }
@@ -505,6 +516,8 @@ class ColonyRepository(
             notes = notes ?: existing.notes,
             updatedAt = nowIso()
         )
+        if (updated.strainId != existing.strainId || updated.strain != existing.strain)
+            checkStrainLink(updated.strainId, updated.strain)
         dao.upsertMouse(MouseEntity.fromDomain(updated))
         recordAudit(
             eventType = ActionType.UPDATE_MOUSE,
@@ -533,6 +546,7 @@ class ColonyRepository(
             }
             BoardBatchKind.GENDER -> batchUpdateMiceInternal(ids, gender = edit.value)
             BoardBatchKind.STRAIN -> {
+                checkStrainLink(edit.strainId, edit.value.trim())
                 dao.upsertMice(edit.mice.map { MouseEntity.fromDomain(it.copy(strain = edit.value.trim(), strainId = edit.strainId, updatedAt = nowIso())) })
                 recordAudit(ActionType.UPDATE_MOUSE, ids, details = "批量修改品系为 " + edit.value.trim())
             }
@@ -1684,6 +1698,7 @@ class ColonyRepository(
         var skipped = 0
         val now = nowIso()
 
+        rows.distinctBy { it.strainId to it.strain }.forEach { checkStrainLink(it.strainId, it.strain) }
         for (row in rows) {
             val normId = normalizeInternalMouseId(row.mouseId)
             val existing = if (normId.isNotEmpty() && isInternalMouseId(normId)) {

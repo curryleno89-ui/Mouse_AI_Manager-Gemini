@@ -87,6 +87,9 @@ jobs:
           JSON
           fi
 
+      - name: Verify strain, backup and migration regressions
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests '*ColonyBackupTest' --tests '*StartupTabletTest' --tests '*GenotypingModuleTest'
+
       - name: Run all Android unit tests
         run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
 
@@ -141,6 +144,7 @@ jobs:
           new_files = list(Path("app/schemas").rglob("7.json"))
           assert len(new_files) == 1
           latest = json.loads(new_files[0].read_text())["database"]
+          assert latest["identityHash"] == "d1719977447998222842778db823e66a"
           assert latest["version"] == 7 and len(latest["entities"]) == 21
           for table, column in [("mice", "strainId"), ("system_settings", "strainLibraryJson")]:
               entity = next(e for e in latest["entities"] if e["tableName"] == table)

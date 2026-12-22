@@ -127,6 +127,7 @@ fun GeneLibraryTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item { com.example.ui.components.StrainLibrary(colony, viewModel) }
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -691,6 +692,9 @@ fun NewGenotypingBatchTab(
                         Text("步骤 4 · 人工确认本批次最终检测基因（可手动增减）", style = MaterialTheme.typography.labelLarge, color = IndigoLight)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             colony.genes.forEach { g ->
+                                val linked = colony.mice.any { m -> m.id in selectedMouseIds &&
+                                    colony.strains.any { it.enabled && it.id == m.strainId && g.id in it.genes }
+                                } && versionsById[g.currentVersionId]?.geneId == g.id
                                 val isSelected = g.id in recommendedGeneIds
                                 FilterChip(
                                     selected = isSelected,
@@ -700,7 +704,7 @@ fun NewGenotypingBatchTab(
                                     } else {
                                         { Icon(Icons.Rounded.Science, contentDescription = null, modifier = Modifier.size(16.dp)) }
                                     },
-                                    label = { Text(g.shortName.ifBlank { g.name }) },
+                                    label = { Text(g.shortName.ifBlank { g.name } + if (linked) " · 品系推荐" else "") },
                                     modifier = Modifier.testTag("confirm_gene_chip_${g.id}")
                                 )
                             }

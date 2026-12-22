@@ -48,6 +48,7 @@ internal fun BoardBatchDialog(
     var kind by remember { mutableStateOf(BoardBatchKind.MOVE) }
     var target by remember { mutableStateOf<Cage?>(null) }
     var value by remember { mutableStateOf("") }
+    var strainId by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<BoardBatchEdit?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -62,7 +63,7 @@ internal fun BoardBatchDialog(
                 if (preview == null) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         BoardBatchKind.entries.forEach { option ->
-                            FilterChip(selected = kind == option, onClick = { kind = option; value = ""; error = null },
+                            FilterChip(selected = kind == option, onClick = { kind = option; value = ""; strainId = ""; error = null },
                                 label = { Text(option.title) })
                         }
                     }
@@ -76,12 +77,12 @@ internal fun BoardBatchDialog(
                             }
                         }
                         BoardBatchKind.STRAIN -> {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                colony.mice.map { it.strain }.filter { it.isNotBlank() }.distinct().sorted().take(20).forEach { strain ->
-                                    FilterChip(selected = value == strain, onClick = { value = strain }, label = { Text(strain) })
-                                }
+                            val zones = colony.zones.filter { z -> frozenCages.any { it.zone == z.name } }
+                            Text("仅修改品系，保留笼位及基因型 · " + mice.size + " 只")
+                            com.example.ui.components.StrainPicker(colony, zones, value, strainId) { name, key ->
+                                value = name
+                                strainId = key
                             }
-                            OutlinedTextField(value, { value = it }, label = { Text("品系") }, singleLine = true)
                         }
                         BoardBatchKind.DEATH -> {
                             Text("仅登记已发生的死亡，可通过档案恢复。不删除小鼠记录。", color = MaterialTheme.colorScheme.error)
@@ -122,7 +123,7 @@ internal fun BoardBatchDialog(
             Button(enabled = !busy, onClick = {
                 val existing = preview
                 if (existing == null) {
-                    val draft = BoardBatchEdit(mice, frozenCages, kind, if (kind == BoardBatchKind.MOVE) target else null, value)
+                    val draft = BoardBatchEdit(mice, frozenCages, kind, if (kind == BoardBatchKind.MOVE) target else null, value, strainId)
                     try { draft.validate(); preview = draft; error = null }
                     catch (e: Exception) { error = e.message ?: "请核对输入" }
                 } else {
