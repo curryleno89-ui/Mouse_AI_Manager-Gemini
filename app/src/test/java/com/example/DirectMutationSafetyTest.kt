@@ -77,11 +77,11 @@ class DirectMutationSafetyTest {
         val mouse = repo.saveMouse(Mouse(toeId = "moving-mouse", cageId = "ZZ1", litterId = "L9871"), true)
         repo.swapOrMoveCage("ZZ1", "ZZ2", zone, "1")
         assertEquals("ZZ2", dao.getMouseById(mouse.id)?.cageId)
-        assertEquals("ZZ2", dao.getLitters().single { it.id == "L9871" }.cageId)
-        assertEquals("ZZ1", dao.getLitters().single { it.id == "L9872" }.cageId)
+        assertEquals("ZZ2", dao.getLitters().single { it.id == "9871" }.cageId)
+        assertEquals("ZZ1", dao.getLitters().single { it.id == "9872" }.cageId)
         repo.swapOrMoveCage("ZZ2", "ZZ3", zone, "1")
         assertEquals("ZZ3", dao.getMouseById(mouse.id)?.cageId)
-        assertEquals("ZZ3", dao.getLitters().single { it.id == "L9871" }.cageId)
+        assertEquals("ZZ3", dao.getLitters().single { it.id == "9871" }.cageId)
         assertNull(dao.getCageById("ZZ2"))
     }
 
