@@ -49,6 +49,9 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import java.io.File
+import java.util.UUID
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -612,28 +615,34 @@ fun DataCenterDialog(
         pendingExportContent = null
     }
 
-    var restoreCandidate by remember { mutableStateOf<Pair<String, ColonyBackupStore.Preview>?>(null) }
+    var restoreCandidate by remember { mutableStateOf<Pair<File, ColonyBackupStore.Preview>?>(null) }
     var localSnapshots by remember { mutableStateOf<List<String>?>(null) }
     var backupBusy by remember { mutableStateOf(false) }
     var confirmSeed by remember { mutableStateOf(false) }
-    val createJsonLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
+    val stagedRestore = restoreCandidate?.first
+    DisposableEffect(stagedRestore) {
+        onDispose { if (stagedRestore?.parentFile == context.cacheDir) stagedRestore?.delete() }
+    }
+    val createZipLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
     ) { uri: Uri? ->
-        val content = pendingExportContent
-        if (uri != null && content != null) {
+        if (uri != null) {
             scope.launch {
+                backupBusy = true
+                val file = File(context.cacheDir, "backup-export-${UUID.randomUUID()}.zip")
                 try {
+                    viewModel.exportFullBackupZip(file)
                     withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
-                            ?: error("无法打开目标文件")
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            file.inputStream().use { it.copyTo(out, 64 * 1024) }
+                        } ?: error("无法打开目标文件")
                     }
-                    viewModel.showNotice("全量 JSON 备份已导出")
+                    viewModel.showNotice("全量 ZIP 备份已导出")
                 } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                    viewModel.showNotice("导出失败：${e.localizedMessage}")
-                }
+                    viewModel.showNotice("导出失败：${e.localizedMessage}，请勿使用未完成文件")
+                } finally { file.delete(); backupBusy = false }
             }
         }
-        pendingExportContent = null
     }
 
     val openImportFileLauncher = rememberLauncherForActivityResult(
@@ -644,37 +653,43 @@ fun DataCenterDialog(
         }
     }
 
-    val openRestoreJsonLauncher = rememberLauncherForActivityResult(
+    val openRestoreFileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
                 backupBusy = true
+                val file = File(context.cacheDir, "backup-restore-${UUID.randomUUID()}.tmp")
+                var keep = false
                 try {
-                    val txt = withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
-                            val buffer = CharArray(8192)
-                            val content = StringBuilder()
-                            while (true) {
-                                val count = reader.read(buffer)
-                                if (count < 0) break
-                                require(content.length + count <= ColonyBackupStore.MAX_JSON_CHARS) { "备份文件过大" }
-                                content.append(buffer, 0, count)
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            file.outputStream().use { out ->
+                                val buffer = ByteArray(64 * 1024)
+                                var total = 0L
+                                while (true) {
+                                    val n = input.read(buffer)
+                                    if (n < 0) break
+                                    total += n
+                                    require(total <= ColonyBackupStore.MAX_ARCHIVE_BYTES) { "备份文件过大" }
+                                    out.write(buffer, 0, n)
+                                }
                             }
-                            content.toString()
                         } ?: error("无法读取备份文件")
                     }
-                    restoreCandidate = txt to viewModel.previewFullBackupJson(txt)
+                    val preview = viewModel.previewFullBackupFile(file)
+                    restoreCandidate = file to preview
+                    keep = true
                 } catch (e: CancellationException) { throw e } catch (e: Exception) {
                     viewModel.showNotice("备份校验失败：${e.localizedMessage}")
-                } finally { backupBusy = false }
+                } finally { if (!keep) file.delete(); backupBusy = false }
             }
         }
     }
 
     var confirmClear by remember { mutableStateOf(false) }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = { if (!backupBusy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.95f).heightIn(max = 680.dp),
             shape = MaterialTheme.shapes.large,
@@ -684,7 +699,7 @@ fun DataCenterDialog(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("数据中心（导入 / 导出 / 全量备份）", style = MaterialTheme.typography.titleMedium)
-                    IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "关闭数据中心") }
+                    IconButton(onClick = onDismiss, enabled = !backupBusy) { Icon(Icons.Rounded.Close, contentDescription = "关闭数据中心") }
                 }
 
                 PrimaryTabRow(selectedTabIndex = tab) {
@@ -776,28 +791,19 @@ fun DataCenterDialog(
                         }
 
                         else -> {
-                            ExportActionCard("导出全量 JSON 备份镜像", "21 张业务表及胶图原件（胶图合计 ≤ 24 MiB，本地文件）") {
-                                scope.launch {
-                                    if (backupBusy) return@launch
-                                    backupBusy = true
-                                    try {
-                                        pendingExportContent = viewModel.exportFullBackupJson()
-                                        createJsonLauncher.launch("MouseLab_FullBackup_${todayIso()}.json")
-                                    } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                                        viewModel.showNotice("备份失败：${e.localizedMessage}")
-                                    } finally { backupBusy = false }
-                                }
+                            ExportActionCard("导出全量 ZIP 备份", "21 张业务表及胶图原件 · 流式存储") {
+                                if (!backupBusy) createZipLauncher.launch("MouseLab_FullBackup_${todayIso()}.zip")
                             }
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = SlateSurfaceContainer),
                                 border = BorderStroke(1.dp, AmberAccent.copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth().clickable(enabled = !backupBusy) { openRestoreJsonLauncher.launch(arrayOf("application/json", "*/*")) }
+                                modifier = Modifier.fillMaxWidth().clickable(enabled = !backupBusy) { openRestoreFileLauncher.launch(arrayOf("application/zip", "application/json", "*/*")) }
                             ) {
                                 Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Rounded.Restore, contentDescription = null, tint = AmberAccent)
                                     Spacer(Modifier.width(12.dp))
                                     Column {
-                                        Text("校验并恢复 JSON 备份", style = MaterialTheme.typography.titleSmall, color = AmberAccent)
+                                        Text("校验并恢复 ZIP / JSON 备份", style = MaterialTheme.typography.titleSmall, color = AmberAccent)
                                         Text("预览后确认。新格式替换；旧六表格式仅补充无冲突记录。恢复前自动保存保护快照。", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                     }
                                 }
@@ -839,8 +845,8 @@ fun DataCenterDialog(
                         scope.launch {
                             backupBusy = true
                             try {
-                                val txt = viewModel.readProtectionSnapshot(name)
-                                restoreCandidate = txt to viewModel.previewFullBackupJson(txt)
+                                val file = viewModel.protectionSnapshotFile(name)
+                                restoreCandidate = file to viewModel.previewFullBackupFile(file)
                             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                                 viewModel.showNotice("保护快照读取失败：${e.localizedMessage}")
                             } finally { backupBusy = false }
@@ -850,7 +856,7 @@ fun DataCenterDialog(
             } },
             confirmButton = { TextButton(onClick = { localSnapshots = null }) { Text("关闭") } })
     }
-    restoreCandidate?.let { (json, preview) ->
+    restoreCandidate?.let { (file, preview) ->
         AlertDialog(onDismissRequest = { if (!backupBusy) restoreCandidate = null },
             title = { Text(if (preview.replacesDatabase) "确认全量恢复？" else "确认合并旧备份？") },
             text = { Text(preview.summary) },
@@ -858,7 +864,7 @@ fun DataCenterDialog(
                 backupBusy = true
                 // Run in this UI scope; cancellation rolls back database transaction.
                 scope.launch {
-                    try { viewModel.restoreFullBackupJson(json); restoreCandidate = null }
+                    try { viewModel.restoreFullBackupFile(file); restoreCandidate = null }
                     catch (e: CancellationException) { throw e } catch (e: Exception) {
                         viewModel.showNotice("恢复失败：${e.localizedMessage}")
                     } finally { backupBusy = false }

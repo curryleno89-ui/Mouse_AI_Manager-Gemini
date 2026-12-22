@@ -1651,6 +1651,29 @@ class ColonyRepository(
         return BatchImportSummary(imported, updated, skipped)
     }
 
+    suspend fun exportFullBackupZip(file: java.io.File) = requireNotNull(backupStore).exportZip(file)
+    suspend fun previewFullBackupFile(file: java.io.File) = requireNotNull(backupStore).previewFile(file)
+    suspend fun restoreFullBackupFile(file: java.io.File): String = confirmationMutex.withLock {
+        idMutex.withLock { requireNotNull(backupStore).restoreFile(file) }
+    }
+    suspend fun protectionSnapshotFile(name: String) = requireNotNull(backupStore).protectionSnapshotFile(name)
+
+    suspend fun registerTissueSampling(mouseIds: List<String>, tissueSite: String, experiment: String,
+                                      date: String, operator: String, notes: String): TissueSampling = protectedWrite {
+        val site = tissueSite.trim()
+        require(mouseIds.isNotEmpty() && mouseIds.distinct().size == mouseIds.size &&
+            mouseIds.all { dao.getMouseById(it) != null }) { "请重新选择有效小鼠" }
+        require(site.isNotBlank() && site !in setOf("未注明", "未知", "待定", "null")) { "请填写明确的取材部位" }
+        val validDate = date.trim()
+        require(runCatching { java.time.LocalDate.parse(validDate) }.isSuccess) { "日期格式须为 YYYY-MM-DD" }
+        val sampling = TissueSampling(id = "TS-${UUID.randomUUID()}", mouseIds = mouseIds, tissueSite = site,
+            experimentName = experiment.trim(), samplingDate = validDate,
+            operator = operator.trim().ifBlank { dao.getSettings()?.defaultOperator ?: "实验员" }, notes = notes.trim())
+        dao.upsertTissueSampling(TissueSamplingEntity.fromDomain(sampling))
+        recordAudit(ActionType.TISSUE_SAMPLING, mouseIds, details = "人工登记 ${mouseIds.size} 只小鼠实验取材：$site（未更改基因型及存活状态）")
+        sampling
+    }
+
     suspend fun exportFullBackupJson(): String =
         requireNotNull(backupStore) { "完整备份服务未初始化" }.export()
 

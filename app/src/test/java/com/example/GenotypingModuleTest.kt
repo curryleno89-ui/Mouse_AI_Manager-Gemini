@@ -759,4 +759,25 @@ class GenotypingModuleTest {
         assertEquals(14, recalculated.calculation.totalReactions)
         assertEquals(2, recalculated.calculation.lossReactions)
     }
+
+    @Test fun invalidManualInterpretationCannotPartiallyWriteOrChangeMouse() = runBlocking {
+        val service = repo.genotyping!!
+        val first = repo.saveMouse(Mouse(toeId = "r1", cageId = "A1"), true)
+        val second = repo.saveMouse(Mouse(toeId = "r2", cageId = "A1"), true)
+        val (batch, samples) = service.createBatchWithSamples(name = "validation", selectedMouseIds = listOf(first.id, second.id),
+            selectedGeneIds = listOf("gene_erbb4_flox"))
+        val task = service.createPcrTask(batch.id, "subset", "gene_erbb4_flox", listOf(samples.first().id), 25)
+        val before = db.colonyDao().getMice()
+        assertTrue(runCatching {
+            service.saveInterpretations(task.id, listOf(
+                InterpretationEntryInput(samples[0].id, samples[0].sampleNumber, "", null, "F/F", false),
+                InterpretationEntryInput(samples[1].id, samples[1].sampleNumber, "", null, "F/+", false)
+            ))
+        }.isFailure)
+        assertTrue(db.genotypingDao().getInterpretationsForTask(task.id).isEmpty())
+        assertEquals(before, db.colonyDao().getMice())
+        assertTrue(runCatching { service.batchMarkSamplesClipped(listOf(samples.first().id, "missing"), GenotypingStatuses.CLIP_CLIPPED) }.isFailure)
+        assertEquals(GenotypingStatuses.CLIP_UNCLIPPED, db.genotypingDao().getSampleById(samples.first().id)?.clipStatus)
+    }
+
 }

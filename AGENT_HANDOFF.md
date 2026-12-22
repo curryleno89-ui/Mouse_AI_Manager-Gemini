@@ -358,3 +358,10 @@
 - 不改变 Room v5 数据库结构，不触碰真实用户文件。仍需大胶图库流式备份及真机验证。
 
 - 第八批验收代码 `c68cd0b`，[CI 50959407869](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50959407869) 最终 success；测试 2m21s，assembleDebug 成功（59s），[离线 APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50959407869/artifacts/17505816734) 和[测试报告](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50959407869/artifacts/17504414506) 上传成功。正式签名升级和真机 UI 未验证。下一批优先移除胶图总量 24 MiB 限制的流式 ZIP 备份/快照，再完成实验取材人工入口与真机验收。历史 JSON 合并不迁移其余旧表；此前直接 UI 尚存未覆盖的普通鉴定编辑写入。
+
+
+## 17. 2026-12-22 第九批：ZIP 流式备份与人工取材（待 CI 验收）
+- 全量备份/保护快照切换为 v3 ZIP：21 张表及 manifest.json，胶图按独立 ZIP entry 分块流式写入与恢复，SHA-256/长度校验，拒绝未知、重复、路径穿越附件；不将胶图整体加载内存。新 ZIP 胶图合计 2 GiB、单张 256 MiB、最多 19999 附件，元数据仍限制 48 Mi 字符。磁盘不足、缺失胶图或验证不通过阻断写入。快照先写临时再同步重命名，共保留最近 30 份 JSON/ZIP；恢复不删除旧胶图，失败可能留孤立文件。旧 JSON v2/六表仍可恢复，旧 JSON 导出 API 保留。SAF 先生成/复制私有缓存文件以避免持有整包内存。大量快照仍占磁盘，去重/外部备份及真机 SAF 未验证。
+- 小鼠大盘多选 → 实验取材：展示内部 ID/剪趾号/笼号、部位/实验名称/日期/操作人/备注，整单写入 tissue_samplings 与审计，保护快照及事务，不改鼠状态、笼位、基因型或 genotype_tests。历史在审计中浏览，暂不提供编辑删除。
+- 人工判读、泳道映射、批量剪尾状态增加事务及样本/任务/胶图归属预校验、UI 异常反馈；未改 AI 自动判读禁令。暂不全面改造其他普通鉴定编辑。
+- 新增 5 个回归测试；真实 CI 结果待核验。Room v5 schema 不变，不触碰正式数据。

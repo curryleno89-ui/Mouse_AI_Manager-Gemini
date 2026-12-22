@@ -48,6 +48,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import com.example.data.todayIso
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,6 +108,7 @@ fun MouseDashboardScreen(
     var selectedIds by remember { mutableStateOf(emptySet<String>()) }
     var showBatchCagePicker by remember { mutableStateOf(false) }
     var confirmBatchDelete by remember { mutableStateOf(false) }
+    var showTissueSampling by remember { mutableStateOf(false) }
 
     val pinnedSet = remember(colony.settings.pinnedMouseIds) { colony.settings.pinnedMouseIds.toSet() }
     val duplicateToeKeys = remember(colony.mice) { computeDuplicateToeKeys(colony.mice) }
@@ -153,7 +160,10 @@ fun MouseDashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("已选中 ${selectedIds.size} 只", style = MaterialTheme.typography.titleSmall, color = IndigoLight)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = { showTissueSampling = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("实验取材")
+                        }
                         OutlinedButton(onClick = { showBatchCagePicker = true }, modifier = Modifier.heightIn(min = 48.dp)) {
                             Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -383,6 +393,17 @@ fun MouseDashboardScreen(
         )
     }
 
+    if (showTissueSampling) {
+        TissueSamplingDialog(
+            mice = colony.mice.filter { it.id in selectedIds },
+            expectedCount = selectedIds.size,
+            defaultOperator = colony.settings.defaultOperator,
+            viewModel = viewModel,
+            onDismiss = { showTissueSampling = false },
+            onSaved = { showTissueSampling = false; selectedIds = emptySet() }
+        )
+    }
+
     if (confirmBatchDelete) {
         AlertDialog(
             onDismissRequest = { confirmBatchDelete = false },
@@ -401,4 +422,56 @@ fun MouseDashboardScreen(
             dismissButton = { TextButton(onClick = { confirmBatchDelete = false }) { Text("取消") } }
         )
     }
+}
+
+
+@Composable
+private fun TissueSamplingDialog(
+    mice: List<Mouse>, expectedCount: Int, defaultOperator: String, viewModel: MainViewModel,
+    onDismiss: () -> Unit, onSaved: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var site by remember { mutableStateOf("") }
+    var experiment by remember { mutableStateOf("") }
+    var date by remember { mutableStateOf(todayIso()) }
+    var operator by remember { mutableStateOf(defaultOperator) }
+    var notes by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("登记实验取材") },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("已选择 ${mice.size} 只 · 不自动改变存活状态、笼位或基因型")
+                mice.forEach { mouse ->
+                    Text("${mouse.toeId.ifBlank { "未编号" }} · ${mouse.cageId} · ${mouse.id}",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                OutlinedTextField(site, { site = it }, label = { Text("取材部位（必填）") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(experiment, { experiment = it }, label = { Text("实验名称") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(date, { date = it }, label = { Text("取材日期 YYYY-MM-DD") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(operator, { operator = it }, label = { Text("操作人") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(notes, { notes = it }, label = { Text("备注") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                if (error.isNotBlank()) Text(error, color = RoseError)
+                if (mice.size != expectedCount) Text("部分选中小鼠不存在，请取消后重新选择", color = RoseError)
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy && site.isNotBlank() && mice.isNotEmpty() && mice.size == expectedCount,
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            viewModel.registerTissueSampling(mice.map { it.id }, site, experiment, date, operator, notes)
+                            onSaved()
+                        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                            error = e.localizedMessage ?: "取材登记失败"
+                        } finally { busy = false }
+                    }
+                }) { Text(if (busy) "保存中" else "确认登记") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("取消") } }
+    )
 }

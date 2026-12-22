@@ -527,7 +527,7 @@ class MainViewModel(
         repository.genotyping?.updateSampleClipStatus(sampleId, status, notes)
     }
 
-    fun batchMarkSamplesClipped(sampleIds: List<String>, status: String) = viewModelScope.launch {
+    fun batchMarkSamplesClipped(sampleIds: List<String>, status: String) = launchWrite {
         repository.genotyping?.batchMarkSamplesClipped(sampleIds, status)
         _bannerNotice.value = "已批量更新 ${sampleIds.size} 只样本采样状态为「$status」"
     }
@@ -587,7 +587,7 @@ class MainViewModel(
         repository.genotyping?.updateGelViewerState(gel)
     }
 
-    fun saveLaneMappings(gelId: String, mappings: List<PCRLaneMapping>) = viewModelScope.launch {
+    fun saveLaneMappings(gelId: String, mappings: List<PCRLaneMapping>) = launchWrite {
         repository.genotyping?.saveLaneMappings(gelId, mappings)
         _bannerNotice.value = "已保存泳道映射（${mappings.count { it.confirmed }} 孔已确认）"
     }
@@ -601,7 +601,7 @@ class MainViewModel(
         taskId: String,
         entries: List<InterpretationEntryInput>,
         operator: String
-    ) = viewModelScope.launch {
+    ) = launchWrite {
         val saved = repository.genotyping?.saveInterpretations(taskId, entries, operator).orEmpty()
         _bannerNotice.value = "已保存 ${saved.size} 条人工判读记录（暂未覆盖小鼠档案基因型，请在汇总确认后生效）"
     }
@@ -655,6 +655,24 @@ class MainViewModel(
         val summary = repository.batchImportMice(rows, autoPrefix, overwrite)
         _bannerNotice.value = "导入完成：新增 ${summary.importedCount}，更新 ${summary.updatedCount}，跳过 ${summary.skippedCount}"
         return summary
+    }
+
+    suspend fun registerTissueSampling(mouseIds: List<String>, site: String, experiment: String, date: String, operator: String, notes: String) {
+        repository.registerTissueSampling(mouseIds, site, experiment, date, operator, notes)
+        _bannerNotice.value = "已登记 ${mouseIds.size} 只小鼠实验取材"
+    }
+
+    suspend fun exportFullBackupZip(file: java.io.File) = repository.exportFullBackupZip(file)
+    suspend fun previewFullBackupFile(file: java.io.File) = repository.previewFullBackupFile(file)
+    suspend fun protectionSnapshotFile(name: String) = repository.protectionSnapshotFile(name)
+    suspend fun restoreFullBackupFile(file: java.io.File): String {
+        val msg = repository.restoreFullBackupFile(file)
+        _activeGenotypingBatchId.value = null
+        _activePcrTaskId.value = null
+        _executionResult.value = null
+        _litterStartInfo.value = repository.getLitterStartInfo()
+        _bannerNotice.value = msg
+        return msg
     }
 
     suspend fun exportFullBackupJson(): String = repository.exportFullBackupJson()

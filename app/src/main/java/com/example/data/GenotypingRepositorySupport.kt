@@ -257,7 +257,8 @@ class GenotypingRepositorySupport(
         )
     }
 
-    suspend fun batchMarkSamplesClipped(sampleIds: List<String>, status: String) {
+    suspend fun batchMarkSamplesClipped(sampleIds: List<String>, status: String): Unit = requireNotNull(database).withTransaction {
+        require(sampleIds.distinct().size == sampleIds.size && sampleIds.all { genotypingDao.getSampleById(it) != null }) { "样本不存在或重复，未执行批量更新" }
         val now = nowIso()
         val updated = sampleIds.mapNotNull { id ->
             val s = genotypingDao.getSampleById(id)?.toDomain() ?: return@mapNotNull null
@@ -512,7 +513,21 @@ class GenotypingRepositorySupport(
         // Keep original image file; snapshot can restore it.
     }
 
-    suspend fun saveLaneMappings(gelId: String, mappings: List<PCRLaneMapping>) {
+    suspend fun saveLaneMappings(gelId: String, mappings: List<PCRLaneMapping>): Unit =
+        requireNotNull(database).withTransaction {
+        val gelTask = genotypingDao.getBatches().flatMap { genotypingDao.getTasksForBatch(it.id) }
+            .singleOrNull { task -> genotypingDao.getGelImagesForTask(task.id).any { it.id == gelId } }
+            ?.toDomain() ?: error("胶图不存在")
+        val gel = genotypingDao.getGelImagesForTask(gelTask.id).single { it.id == gelId }.toDomain()
+        val samples = genotypingDao.getSamplesForBatch(gelTask.batchId).associateBy { it.id }
+        require(mappings.map { it.id }.distinct().size == mappings.size &&
+            mappings.map { it.laneNumber }.distinct().size == mappings.size &&
+            mappings.all { mapping ->
+                mapping.gelId == gelId && mapping.taskId == gelTask.id &&
+                mapping.laneNumber in 1..(gel.lanesPerRow * gel.rowCount) &&
+                (mapping.sampleId == null || (mapping.sampleId in gelTask.sampleIds &&
+                    samples[mapping.sampleId]?.sampleNumber == mapping.sampleNumber))
+            }) { "泳道编号或样本归属无效，未覆盖原映射" }
         genotypingDao.deleteMappingsForGel(gelId)
         if (mappings.isNotEmpty()) {
             genotypingDao.upsertLaneMappings(mappings.map { PCRLaneMappingEntity.fromDomain(it) })
@@ -523,9 +538,16 @@ class GenotypingRepositorySupport(
         taskId: String,
         entries: List<InterpretationEntryInput>,
         operator: String = "实验员"
-    ): List<PCRInterpretation> {
-        val task = genotypingDao.getTaskById(taskId)?.toDomain() ?: return emptyList()
+    ): List<PCRInterpretation> = requireNotNull(database).withTransaction {
+        val task = genotypingDao.getTaskById(taskId)?.toDomain() ?: error("PCR 任务不存在")
         val samplesById = genotypingDao.getSamplesForBatch(task.batchId).associate { it.id to it.toDomain() }
+        val gels = genotypingDao.getGelImagesForTask(taskId).associateBy { it.id }
+        require(entries.map { it.sampleId }.distinct().size == entries.size &&
+            entries.all { e ->
+                e.sampleId in task.sampleIds && samplesById[e.sampleId]?.sampleNumber == e.sampleNumber &&
+                (e.gelId.isBlank() || e.gelId in gels) &&
+                (e.laneNumber == null || gels[e.gelId]?.let { gel -> e.laneNumber in 1..(gel.lanesPerRow * gel.rowCount) } == true)
+            }) { "判读包含重复样本、非本任务样本或无效胶图/泳道，整批未保存" }
         val existingBySample = genotypingDao.getInterpretationsForTask(taskId)
             .map { it.toDomain() }
             .associateBy { it.sampleId }
@@ -567,7 +589,7 @@ class GenotypingRepositorySupport(
             genotypingDao.upsertInterpretations(saved.map { PCRInterpretationEntity.fromDomain(it) })
             genotypingDao.upsertTask(PCRTaskEntity.fromDomain(task.copy(status = GenotypingStatuses.TASK_COMPLETED, updatedAt = now)))
         }
-        return saved
+        saved
     }
 
     suspend fun buildConfirmationPreviews(batchId: String): List<GenotypeConfirmation> {

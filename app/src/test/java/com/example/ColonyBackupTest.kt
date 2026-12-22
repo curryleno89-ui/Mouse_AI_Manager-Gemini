@@ -138,4 +138,98 @@ class ColonyBackupTest {
         assertTrue(db.colonyDao().getSettings()!!.nextMouseSeq > high)
         assertEquals(2, backup.listProtectionSnapshots().size)
     }
+
+    @Test fun zipLargeGelRoundTripAndProtectionSnapshot() = runBlocking {
+        val dir = File(root, "genotyping_gels").apply { mkdirs() }
+        val source = File(dir, "large.jpg")
+        // Larger than the old 24 MiB aggregate limit, created without a large byte allocation.
+        source.outputStream().use { out ->
+            val block = ByteArray(1024 * 1024) { (it % 251).toByte() }
+            repeat(26) { out.write(block) }
+        }
+        db.genotypingDao().upsertGelImage(PCRGelImageEntity.fromDomain(
+            PCRGelImage(id = "large", taskId = "task", imagePath = source.path)))
+        val archive = File(root, "large.zip")
+        assertTrue(runCatching { backup.export() }.isFailure)
+        backup.exportZip(archive)
+        assertTrue(backup.previewFile(archive).replacesDatabase)
+        val snapshot = backup.saveProtectionSnapshot()
+        assertTrue(snapshot.name.endsWith(".zip"))
+        assertTrue(backup.previewFile(snapshot).replacesDatabase)
+        val high = db.colonyDao().getSettings()!!.nextMouseSeq
+        repo.restoreFullBackupFile(archive)
+        val restored = File(db.genotypingDao().getGelImagesForTask("task").single().imagePath)
+        assertNotEquals(source.path, restored.path)
+        fun hash(file: File): List<Byte> {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buf = ByteArray(65536)
+                while (true) { val n = input.read(buf); if (n < 0) break; digest.update(buf, 0, n) }
+            }
+            return digest.digest().toList()
+        }
+        assertEquals(source.length(), restored.length())
+        assertEquals(hash(source), hash(restored))
+        assertTrue(db.colonyDao().getSettings()!!.nextMouseSeq >= high)
+        assertTrue(backup.listProtectionSnapshots().all { it.endsWith(".zip") })
+    }
+
+    @Test fun zipCorruptionAndUnknownEntryRejectBeforeSnapshotOrWrites() = runBlocking {
+        val image = File(File(root, "genotyping_gels").apply { mkdirs() }, "small.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        db.genotypingDao().upsertGelImage(PCRGelImageEntity.fromDomain(PCRGelImage(id = "small", taskId = "task", imagePath = image.path)))
+        val valid = File(root, "valid.zip")
+        backup.exportZip(valid)
+        val broken = File(root, "bad.zip")
+        java.util.zip.ZipFile(valid).use { zip ->
+            java.util.zip.ZipOutputStream(broken.outputStream()).use { out ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    out.putNextEntry(java.util.zip.ZipEntry(entry.name))
+                    if (entry.name.startsWith("images/")) out.write(byteArrayOf(4, 5, 6))
+                    else zip.getInputStream(entry).use { it.copyTo(out) }
+                    out.closeEntry()
+                }
+            }
+        }
+        val before = db.colonyDao().getMice()
+        assertTrue(runCatching { backup.previewFile(broken) }.isFailure)
+        assertTrue(runCatching { repo.restoreFullBackupFile(broken) }.isFailure)
+        val unsafe = File(root, "unsafe.zip")
+        java.util.zip.ZipOutputStream(unsafe.outputStream()).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("../escape"))
+            zip.write(byteArrayOf(1)); zip.closeEntry()
+        }
+        assertTrue(runCatching { backup.previewFile(unsafe) }.isFailure)
+        assertEquals(before, db.colonyDao().getMice())
+        assertEquals(image.path, db.genotypingDao().getGelImagesForTask("task").single().imagePath)
+        assertTrue(backup.listProtectionSnapshots().isEmpty())
+        assertFalse(File(root.parentFile, "escape").exists())
+    }
+
+    @Test fun olderJsonSnapshotStillListedAndRestorableViaFile() = runBlocking {
+        val old = File(File(root, "backup_snapshots").apply { mkdirs() }, "snapshot-legacy.json")
+        old.writeText(backup.export())
+        assertTrue(old.name in backup.listProtectionSnapshots())
+        assertTrue(backup.previewFile(backup.protectionSnapshotFile(old.name)).replacesDatabase)
+        repo.restoreFullBackupFile(old)
+        assertTrue(old.exists())
+        assertEquals(2, backup.listProtectionSnapshots().size)
+    }
+
+    @Test fun manualTissueSamplingUsesInternalIdsAndKeepsMouseAndGenotypesUnchanged() = runBlocking {
+        val a = repo.saveMouse(Mouse(toeId = "same", cageId = "A1"), true)
+        val b = repo.saveMouse(Mouse(toeId = "same", cageId = "A1"), true)
+        val before = db.colonyDao().getMice()
+        val tests = db.colonyDao().getGenotypeTests()
+        val sampling = repo.registerTissueSampling(listOf(a.id, b.id), "结肠", "切片", "2026-12-22", "实验员", "记录")
+        assertEquals(setOf(a.id, b.id), sampling.mouseIds.toSet())
+        assertEquals(before, db.colonyDao().getMice())
+        assertEquals(tests, db.colonyDao().getGenotypeTests())
+        assertEquals("结肠", db.colonyDao().getTissueSamplings().single().tissueSite)
+        assertTrue(runCatching { repo.registerTissueSampling(listOf(a.id, "missing"), "结肠", "", "2026-12-22", "", "") }.isFailure)
+        assertTrue(runCatching { repo.registerTissueSampling(listOf(a.id), "结肠", "", "2026-02-30", "", "") }.isFailure)
+        assertEquals(1, db.colonyDao().getTissueSamplings().size)
+    }
+
 }
