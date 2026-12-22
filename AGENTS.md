@@ -25,7 +25,7 @@
 ## 二、本项目专属工程红线
 
 - **Room 数据库安全**：
-  - 数据库文件名固定为 `mouselab_ai.db`，当前版本为 **v5**，精确 `identity_hash = a1e243444ccd7a3421408c9faf335173`。
+  - 数据库文件名固定为 `mouselab_ai.db`，2.1 正式版为 **v5**，精确 `identity_hash = a1e243444ccd7a3421408c9faf335173`；2.2 开发分支通过 MIGRATION_5_6 增加 cages.label，v6 以 CI 生成的 schema 为准。
   - **严禁**随意修改现有实体表名、列名、默认值或删除 `MIGRATION_1_2`~`MIGRATION_4_5`。
   - 注意 `app/src/main/java/com/example/data/` 是核心 Kotlin 源码包；`.gitignore` 必须使用锚定规则 `/data/`，严禁写回无锚定的 `data/`。
 - **双编号体系（Dual-ID）**：

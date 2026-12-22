@@ -76,13 +76,16 @@ class DirectMutationSafetyTest {
         repo.upsertLitter(Litter(id = "L9872", cageId = "ZZ2", birthCount = 3, zone = zone))
         val mouse = repo.saveMouse(Mouse(toeId = "moving-mouse", cageId = "ZZ1", litterId = "L9871"), true)
         repo.swapOrMoveCage("ZZ1", "ZZ2", zone, "1")
-        assertEquals("ZZ2", dao.getMouseById(mouse.id)?.cageId)
-        assertEquals("ZZ2", dao.getLitters().single { it.id == "9871" }.cageId)
-        assertEquals("ZZ1", dao.getLitters().single { it.id == "9872" }.cageId)
-        repo.swapOrMoveCage("ZZ2", "ZZ3", zone, "1")
-        assertEquals("ZZ3", dao.getMouseById(mouse.id)?.cageId)
-        assertEquals("ZZ3", dao.getLitters().single { it.id == "9871" }.cageId)
-        assertNull(dao.getCageById("ZZ2"))
+        assertEquals("ZZ1", dao.getMouseById(mouse.id)?.cageId)
+        assertEquals("ZZ1", dao.getLitters().single { it.id == "9871" }.cageId)
+        assertEquals("ZZ2", dao.getLitters().single { it.id == "9872" }.cageId)
+        assertEquals("ZZ2", dao.getCageById("ZZ1")?.label)
+        assertEquals("ZZ1", dao.getCageById("ZZ2")?.label)
+        repo.swapOrMoveCage("ZZ1", "ZZ3", zone, "1")
+        assertEquals("ZZ1", dao.getMouseById(mouse.id)?.cageId)
+        assertEquals("ZZ1", dao.getLitters().single { it.id == "9871" }.cageId)
+        assertEquals("ZZ3", dao.getCageById("ZZ1")?.label)
+        assertNotNull(dao.getCageById("ZZ2"))
     }
 
     @Test fun cannotRemoveOccupiedCageOrReferencedGeneAndSample() = runBlocking {
@@ -119,16 +122,38 @@ class DirectMutationSafetyTest {
     @Test fun cageCreationAndCrossRackCollisionNeverOverwrite() = runBlocking {
         val dao = db.colonyDao()
         val zone = dao.getSettings()!!.defaultZone
-        repo.createCage(Cage(id = "ZZ1", zone = zone, rackCode = "1"))
-        repo.createCage(Cage(id = "ZZ2", zone = zone, rackCode = "2"))
+        val a = repo.createCage(Cage(id = "ZZ1", zone = zone, rackCode = "1"))
+        val b = repo.createCage(Cage(id = "ZZ1", zone = zone, rackCode = "2"))
+        assertNotEquals(a.id, b.id)
+        assertEquals(a.label, b.label)
         val before = dao.getCages()
-        assertTrue(runCatching {
-            repo.createCage(Cage(id = "zz1", zone = zone, rackCode = "2"))
-        }.isFailure)
-        assertTrue(runCatching {
-            repo.swapOrMoveCage("ZZ2", "ZZ1", zone, "2")
-        }.isFailure)
+        assertTrue(runCatching { repo.createCage(Cage(id = "zz1", zone = zone, rackCode = "2")) }.isFailure)
+        assertTrue(runCatching { repo.moveCageToRack(a.id, zone, "2") }.isFailure)
+        assertTrue(runCatching { repo.swapOrMoveCage(b.id, CageIdentity.explicit(a.id), zone, "2") }.isFailure)
         assertEquals(before, dao.getCages())
+        val mouse = repo.saveMouse(Mouse(toeId = "same-slot-a", cageId = CageIdentity.explicit(a.id)), true)
+        val other = repo.saveMouse(Mouse(toeId = "same-slot-b", cageId = CageIdentity.explicit(b.id)), true)
+        assertEquals(a.id, mouse.cageId)
+        assertEquals(b.id, other.cageId)
+        val beforeMice = dao.getMice()
+        assertTrue(runCatching { repo.batchUpdateMice(listOf(mouse.id), targetCage = "ZZ1") }.isFailure)
+        assertEquals(beforeMice, dao.getMice())
+        repo.upsertCage(a.copy(label = "ZZ4"))
+        assertEquals("ZZ4", dao.getCageById(a.id)?.label)
+        assertEquals(a.id, dao.getMouseById(mouse.id)?.cageId)
+        assertEquals(b.id, dao.getMouseById(other.id)?.cageId)
+    }
+
+    @Test fun legacyIdCannotOverrideAmbiguousDisplayLabel() = runBlocking {
+        val dao = db.colonyDao()
+        val zone = dao.getSettings()!!.defaultZone
+        repo.upsertCage(Cage(id = "ZZ8", zone = zone, rackCode = "1"))
+        val b = repo.createCage(Cage(id = "ZZ8", zone = zone, rackCode = "2"))
+        assertTrue(runCatching { repo.saveMouse(Mouse(toeId = "ambiguous", cageId = "ZZ8"), true) }.isFailure)
+        val aMouse = repo.saveMouse(Mouse(toeId = "explicit-a", cageId = "@ZZ8"), true)
+        val bMouse = repo.saveMouse(Mouse(toeId = "explicit-b", cageId = CageIdentity.explicit(b.id)), true)
+        assertEquals("ZZ8", dao.getMouseById(aMouse.id)?.cageId)
+        assertEquals(b.id, dao.getMouseById(bMouse.id)?.cageId)
     }
 
     @Test fun newLitterCannotOverwriteExisting() = runBlocking {

@@ -110,6 +110,7 @@ class GenotypingRepositorySupport(
         val batchId = "batch_${UUID.randomUUID().toString().take(8)}"
         val batchCode = batchCodeInput.trim().ifBlank { allocateNextBatchCode() }
         val allMice = colonyDao.getMice().associateBy { it.id }
+        val cageSnapshots = colonyDao.getCages().associate { it.id to CageIdentity.qualified(it.toDomain()) }
         val inferenceByMouse = inferences.groupBy { it.mouseId }
 
         val samples = mutableListOf<GenotypingSample>()
@@ -126,7 +127,7 @@ class GenotypingRepositorySupport(
                 sampleNumber = nextNum++,
                 mouseId = m.id,
                 toeIdSnapshot = m.toeId,
-                cageIdSnapshot = m.cageId,
+                cageIdSnapshot = cageSnapshots[m.cageId]?.let { "$it [${m.cageId}]" } ?: m.cageId,
                 litterIdSnapshot = m.litterId,
                 genderSnapshot = m.gender,
                 strainSnapshot = m.strain,
@@ -168,6 +169,7 @@ class GenotypingRepositorySupport(
         val maxExistingNum = existingSamples.maxOfOrNull { it.sampleNumber } ?: 0
         var nextNum = maxOf(batch.nextSampleNumber, maxExistingNum + 1)
         val miceById = colonyDao.getMice().associateBy { it.id }
+        val cageSnapshots = colonyDao.getCages().associate { it.id to CageIdentity.qualified(it.toDomain()) }
         val effectiveGenes = geneIds.ifEmpty { batch.selectedGeneIds }.distinct()
 
         val added = mutableListOf<GenotypingSample>()
@@ -179,7 +181,7 @@ class GenotypingRepositorySupport(
                 sampleNumber = nextNum++,
                 mouseId = m.id,
                 toeIdSnapshot = m.toeId,
-                cageIdSnapshot = m.cageId,
+                cageIdSnapshot = cageSnapshots[m.cageId]?.let { "$it [${m.cageId}]" } ?: m.cageId,
                 litterIdSnapshot = m.litterId,
                 genderSnapshot = m.gender,
                 strainSnapshot = m.strain,

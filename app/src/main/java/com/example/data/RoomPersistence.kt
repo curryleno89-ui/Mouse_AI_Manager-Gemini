@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -27,6 +28,7 @@ internal fun recordsToJson(records: List<CageChangeRecord>): String {
         arr.put(
             JSONObject().apply {
                 put("cageId", r.cageId)
+                if (r.cageLabelSnapshot.isNotBlank()) put("cageLabelSnapshot", r.cageLabelSnapshot)
                 put("rackCode", r.rackCode)
                 put("existingSummary", r.existingSummary)
                 put("operation", r.operation)
@@ -61,6 +63,7 @@ internal fun parseRecordsJson(raw: String): List<CageChangeRecord> {
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             CageChangeRecord(
                 cageId = o.optString("cageId"),
+                cageLabelSnapshot = o.optString("cageLabelSnapshot"),
                 rackCode = o.optString("rackCode"),
                 existingSummary = o.optString("existingSummary"),
                 operation = o.optString("operation", "常规换笼"),
@@ -176,12 +179,13 @@ data class CageEntity(
     val zone: String,
     val capacity: Int,
     val notes: String,
-    val rackCode: String
+    val rackCode: String,
+    @ColumnInfo(defaultValue = "''") val label: String = id
 ) {
-    fun toDomain(): Cage = Cage(id, type, zone, capacity, notes, rackCode)
+    fun toDomain(): Cage = Cage(id, type, zone, capacity, notes, rackCode, label.ifBlank { id })
 
     companion object {
-        fun fromDomain(c: Cage): CageEntity = CageEntity(c.id, c.type, c.zone, c.capacity, c.notes, c.rackCode)
+        fun fromDomain(c: Cage): CageEntity = CageEntity(c.id, c.type, c.zone, c.capacity, c.notes, c.rackCode, CageIdentity.display(c))
     }
 }
 
@@ -846,7 +850,7 @@ interface ColonyDao {
         PCRInterpretationEntity::class,
         GenotypeConfirmationEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class MouseLabDatabase : RoomDatabase() {
@@ -1261,11 +1265,19 @@ abstract class MouseLabDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensureColumn(db, "cages", "label", "TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE cages SET label = id WHERE label = ''")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
             MIGRATION_3_4,
-            MIGRATION_4_5
+            MIGRATION_4_5,
+            MIGRATION_5_6
         )
 
         fun getInstance(context: Context): MouseLabDatabase {

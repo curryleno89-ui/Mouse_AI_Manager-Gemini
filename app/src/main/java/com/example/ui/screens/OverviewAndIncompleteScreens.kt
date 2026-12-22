@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.data.CageIdentity
 import com.example.data.ColonySnapshot
 import com.example.data.Mouse
 import com.example.data.MouseGender
@@ -374,7 +375,7 @@ fun IncompleteMiceScreen(
                                     GenderBadge(m.gender)
                                     MouseStatusBadge(m.status)
                                 }
-                                Text("ID:${m.id} · 笼位：${m.cageId} · 品系：${m.strain} · 基因型：${m.genotype}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                Text("ID:${m.id} · 笼位：${CageIdentity.labelFor(colony.cages, m.cageId)} · 品系：${m.strain} · 基因型：${m.genotype}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     missing.forEach { f ->
                                         StatusPill(f.label, AmberAccent)

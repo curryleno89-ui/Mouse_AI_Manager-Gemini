@@ -91,6 +91,7 @@ class ColonyBackupTest {
         val mouse = repo.getMiceSnapshot().first()
         val tables = JSONObject(backup.export()).getJSONObject("tables")
         val legacy = JSONObject().put("schemaVersion", 5)
+        tables.getJSONArray("cages").let { arr -> repeat(arr.length()) { arr.getJSONObject(it).remove("label") } }
         mapOf("zones" to "facility_zones", "racks" to "facility_racks", "cages" to "cages",
             "mice" to "mice", "litters" to "litters", "genotypeTests" to "genotype_tests")
             .forEach { (old, table) -> legacy.put(old, tables.getJSONArray(table)) }
@@ -109,6 +110,7 @@ class ColonyBackupTest {
     @Test fun legacyConflictRollsBackEarlierInsert() = runBlocking {
         val tables = JSONObject(backup.export()).getJSONObject("tables")
         val legacy = JSONObject().put("schemaVersion", 5)
+        tables.getJSONArray("cages").let { arr -> repeat(arr.length()) { arr.getJSONObject(it).remove("label") } }
         mapOf("zones" to "facility_zones", "racks" to "facility_racks", "cages" to "cages",
             "mice" to "mice", "litters" to "litters", "genotypeTests" to "genotype_tests")
             .forEach { (old, table) -> legacy.put(old, tables.getJSONArray(table)) }
@@ -119,6 +121,25 @@ class ColonyBackupTest {
         assertTrue(runCatching { repo.restoreFullBackupJson(legacy.toString()) }.isFailure)
         assertEquals(zones, db.colonyDao().getZones())
         assertEquals(1, backup.listProtectionSnapshots().size)
+    }
+
+    @Test fun v5FullBackupMigratesLabelsAndV6DuplicateCagesRoundTrip() = runBlocking {
+        val dao = db.colonyDao()
+        val old = JSONObject(backup.export()).put("schemaVersion", 5)
+        old.getJSONObject("tables").getJSONArray("cages").let { arr -> repeat(arr.length()) { arr.getJSONObject(it).remove("label") } }
+        val oldCages = dao.getCages()
+        repo.restoreFullBackupJson(old.toString())
+        assertEquals(oldCages, dao.getCages())
+        val zone = dao.getSettings()!!.defaultZone
+        val a = repo.createCage(Cage(id = "ZZ99", zone = zone, rackCode = "1"))
+        val b = repo.createCage(Cage(id = "ZZ99", zone = zone, rackCode = "2"))
+        val mouse = repo.saveMouse(Mouse(toeId = "scope", cageId = CageIdentity.explicit(b.id)), true)
+        val json = backup.export()
+        assertEquals(6, JSONObject(json).getInt("schemaVersion"))
+        repo.restoreFullBackupJson(json)
+        assertEquals(a.label, dao.getCageById(a.id)?.label)
+        assertEquals(b.label, dao.getCageById(b.id)?.label)
+        assertEquals(b.id, dao.getMouseById(mouse.id)?.cageId)
     }
 
     @Test fun clearAndDemoResetPreserveHighWaterAndDoNotAutoSeedEmptyColony() = runBlocking {

@@ -85,6 +85,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.sp
 import com.example.data.Cage
+import com.example.data.CageIdentity
 import com.example.data.CageTreeNode
 import com.example.data.CageType
 import com.example.data.DataCenterExporter
@@ -529,9 +530,9 @@ private fun CageLeafChip(
     onSelect: (String) -> Unit
 ) {
     val cid = leaf.cageId ?: return
-    val isCurrent = cid.equals(currentCageId, ignoreCase = true)
+    val isCurrent = cid.equals(currentCageId.removePrefix("@"), ignoreCase = true)
     Surface(
-        onClick = { onSelect(cid) },
+        onClick = { onSelect(CageIdentity.explicit(cid)) },
         shape = RoundedCornerShape(8.dp),
         color = if (isCurrent) IndigoPrimary.copy(alpha = 0.25f) else SlateSurfaceVariant,
         border = BorderStroke(1.dp, if (isCurrent) IndigoPrimary else SlateBorder),
@@ -1082,7 +1083,7 @@ fun RichCageDetailCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    cage.id,
+                    CageIdentity.display(cage),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = MonoFont,
                         fontWeight = FontWeight.Bold,

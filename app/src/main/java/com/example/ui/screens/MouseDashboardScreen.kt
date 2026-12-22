@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.CageIdentity
 import com.example.data.ColonySnapshot
 import com.example.data.Mouse
 import com.example.data.MouseGender
@@ -129,7 +130,7 @@ fun MouseDashboardScreen(
                 } &&
                 (!incompleteOnly || MouseIncompleteHelper.isIncomplete(m)) &&
                 (q.isEmpty() || m.id.lowercase().contains(q) || m.toeId.lowercase().contains(q) ||
-                    toeMatches(m.toeId, q) || m.cageId.lowercase().contains(q) ||
+                    toeMatches(m.toeId, q) || (m.cageId.lowercase().contains(q) || CageIdentity.labelFor(colony.cages, m.cageId).lowercase().contains(q)) ||
                     m.genotype.lowercase().contains(q) || m.strain.lowercase().contains(q) || m.litterId.lowercase().contains(q))
         }.sortedWith { a, b ->
             val pinCmp = (b.id in pinnedSet).compareTo(a.id in pinnedSet)
@@ -349,7 +350,7 @@ fun MouseDashboardScreen(
                                     if (isDupToe) StatusPill("重号", AmberAccent)
                                     GenderBadge(m.gender)
                                     MouseStatusBadge(m.status)
-                                    StatusPill(m.cageId, EmeraldAccent)
+                                    StatusPill(CageIdentity.labelFor(colony.cages, m.cageId), EmeraldAccent)
                                 }
                                 Text("${m.strain} · ${m.genotype}", style = MaterialTheme.typography.bodySmall)
                                 Text(

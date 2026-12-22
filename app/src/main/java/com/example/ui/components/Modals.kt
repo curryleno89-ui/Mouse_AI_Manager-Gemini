@@ -67,6 +67,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.CageIdentity
 import com.example.data.ColonySnapshot
 import com.example.data.EntryInput
 import java.time.LocalDate
@@ -123,7 +124,7 @@ fun NewMouseDialog(
     val prefs = remember(context) { context.getSharedPreferences("entry_form_defaults", Context.MODE_PRIVATE) }
     fun remembered(key: String, fallback: String = "") = prefs.getString(key, fallback) ?: fallback
     fun rememberedCage(key: String) = presetCage.ifBlank {
-        remembered(key).takeIf { id -> colony.cages.any { it.id == id } } ?: "待分笼"
+        remembered(key).takeIf { id -> colony.cages.any { it.id == id.removePrefix("@") } } ?: "待分笼"
     }
     var busy by remember { mutableStateOf(false) }
     val strainOptions = remember(colony.mice) { colony.mice.map { it.strain }.filter { it.isNotBlank() }.distinct().sorted() }
@@ -241,6 +242,7 @@ fun NewMouseDialog(
                                     value = cageId,
                                     onValueChange = { cageId = it.uppercase() },
                                     label = { Text("所在笼号") },
+                                    supportingText = { Text(CageIdentity.labelFor(colony.cages, cageId)) },
                                     modifier = Modifier.weight(1f),
                                     singleLine = true
                                 )
@@ -270,7 +272,10 @@ fun NewMouseDialog(
 
                         1 -> {
                             OutlinedTextField(value = litId, onValueChange = { litId = it }, label = { Text("窝号（留空自动顺延生成）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                            OutlinedTextField(value = litCage, onValueChange = { litCage = it.uppercase() }, label = { Text("所在繁育笼") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedTextField(value = litCage, onValueChange = { litCage = it.uppercase() }, label = { Text("所在繁育笼") }, supportingText = { Text(CageIdentity.labelFor(colony.cages, litCage)) }, modifier = Modifier.weight(1f), singleLine = true)
+                                OutlinedButton(onClick = { showCagePicker = true }) { Text("选择笼位") }
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilterChip(selected = !quickBirth, onClick = { quickBirth = false }, label = { Text("出生日期") })
                                 FilterChip(selected = quickBirth, onClick = { quickBirth = true }, label = { Text("数量·P日龄·记录日期") })
@@ -307,7 +312,10 @@ fun NewMouseDialog(
                             if (batchRange) OutlinedTextField(batchEnd, { batchEnd = it }, label = { Text("结束剪趾号") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                             else QuantityField(batchCount, { batchCount = it }, "连续只数", min = 1, max = 50, modifier = Modifier.fillMaxWidth())
                             Text(batchPreview?.let { "预计 ${it.size} 只 · ${it.first().ifBlank { "未编号" }} 至 ${it.last().ifBlank { "未编号" }}" } ?: "请输入有效号段（最多50只）", color = if (batchPreview == null) RoseError else EmeraldAccent)
-                            OutlinedTextField(value = batchCage, onValueChange = { batchCage = it.uppercase() }, label = { Text("目标笼号（或 待分笼）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedTextField(value = batchCage, onValueChange = { batchCage = it.uppercase() }, label = { Text("目标笼号（或 待分笼）") }, supportingText = { Text(CageIdentity.labelFor(colony.cages, batchCage)) }, modifier = Modifier.weight(1f), singleLine = true)
+                                OutlinedButton(onClick = { showCagePicker = true }) { Text("选择笼位") }
+                            }
                             EntryChoice(batchStrain, { if (it != batchStrain) batchGenotype = "待鉴定"; batchStrain = it }, "默认品系", strainOptions)
                             EntryChoice(batchGenotype, { batchGenotype = it }, "默认基因型", listOf("待鉴定") + colony.mice.filter { it.strain == batchStrain }.map { it.genotype }.distinct())
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -396,8 +404,8 @@ fun NewMouseDialog(
             mice = colony.mice,
             zones = colony.zones,
             racks = colony.racks,
-            currentCageId = cageId,
-            onSelect = { cageId = it; showCagePicker = false },
+            currentCageId = when(tab) { 1 -> litCage; 2 -> batchCage; else -> cageId },
+            onSelect = { when(tab) { 1 -> litCage = it; 2 -> batchCage = it; else -> cageId = it }; showCagePicker = false },
             onDismiss = { showCagePicker = false }
         )
     }
@@ -417,7 +425,7 @@ fun MouseDetailDialog(
     var gender by remember(mouse) { mutableStateOf(mouse.gender) }
     var strain by remember(mouse) { mutableStateOf(mouse.strain) }
     var genotype by remember(mouse) { mutableStateOf(mouse.genotype) }
-    var cageId by remember(mouse) { mutableStateOf(mouse.cageId) }
+    var cageId by remember(mouse) { mutableStateOf(CageIdentity.explicit(mouse.cageId)) }
     var birthDate by remember(mouse) { mutableStateOf(mouse.birthDate) }
     var litterId by remember(mouse) { mutableStateOf(mouse.litterId) }
     var status by remember(mouse) { mutableStateOf(mouse.status) }

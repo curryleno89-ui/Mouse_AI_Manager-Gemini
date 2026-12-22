@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.ColonyRepository
+import com.example.data.CageIdentity
 import com.example.data.ColonySnapshot
 import com.example.data.Litter
 import com.example.data.LitterStatus
@@ -133,7 +134,7 @@ fun LitterManagerScreen(
             }
             val matchQuery = q.isEmpty() ||
                 l.id.lowercase().contains(q) ||
-                l.cageId.lowercase().contains(q) ||
+                (l.cageId.lowercase().contains(q) || CageIdentity.labelFor(colony.cages, l.cageId).lowercase().contains(q)) ||
                 l.sireId.lowercase().contains(q) ||
                 l.damId.lowercase().contains(q)
             matchStatus && matchQuery
@@ -235,7 +236,7 @@ fun LitterManagerScreen(
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(litterLabel(litter.id), style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoFont), color = IndigoLight)
-                                StatusPill(litter.cageId, IndigoPrimary)
+                                StatusPill(CageIdentity.labelFor(colony.cages, litter.cageId), IndigoPrimary)
                                 StatusPill(litter.status, statusColor)
                             }
                             Row {
@@ -344,7 +345,7 @@ fun LitterManagerScreen(
     }
 
     editingLitter?.let { lit ->
-        var cage by remember(lit) { mutableStateOf(lit.cageId) }
+        var cage by remember(lit) { mutableStateOf(CageIdentity.explicit(lit.cageId)) }
         var birthDate by remember(lit) { mutableStateOf(lit.birthDate) }
         var birthCount by remember(lit) { mutableStateOf(lit.birthCount.toString()) }
         var deadCount by remember(lit) { mutableStateOf(lit.deadCount.toString()) }
@@ -519,7 +520,7 @@ fun WeaningAssistantScreen(
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(litterLabel(lit.id), style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoFont), color = IndigoLight)
-                                StatusPill(lit.cageId, IndigoPrimary)
+                                StatusPill(CageIdentity.labelFor(colony.cages, lit.cageId), IndigoPrimary)
                                 StatusPill("待离乳 ${lit.count} 只", urgencyColor)
                             }
                             Button(

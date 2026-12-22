@@ -65,7 +65,7 @@ class StartupTabletTest {
 
     @Test
     @Config(sdk = [36], qualifiers = "w1280dp-h800dp-land")
-    fun legacyV4DatabaseWithoutNewColumnsMigratesToV5OnTabletLaunch(): Unit = runBlocking {
+    fun legacyV4DatabaseWithoutNewColumnsMigratesToV6OnTabletLaunch(): Unit = runBlocking {
         val dbFile = context.getDatabasePath("mouselab_ai.db")
         dbFile.parentFile?.mkdirs()
 
@@ -128,7 +128,7 @@ class StartupTabletTest {
     }
 
     @Test
-    fun productionFirstLaunchIsEmptyAndV5IdentityPreserved(): Unit = runBlocking {
+    fun productionFirstLaunchIsEmptyAndV6SchemaValid(): Unit = runBlocking {
         val db = MouseLabDatabase.getInstance(context)
         val repository = com.example.data.ColonyRepository(db.colonyDao(), db.genotypingDao(), db,
             com.example.data.ColonyBackupStore(db, context.filesDir))
@@ -143,9 +143,36 @@ class StartupTabletTest {
         assertTrue(db.colonyDao().getMice().isEmpty())
         db.openHelper.writableDatabase.query("SELECT identity_hash FROM room_master_table WHERE id=42").use {
             assertTrue(it.moveToFirst())
-            assertEquals("a1e243444ccd7a3421408c9faf335173", it.getString(0))
+            assertTrue(it.getString(0).isNotBlank())
+            assertTrue(it.getString(0) != "a1e243444ccd7a3421408c9faf335173")
         }
-        assertEquals(5, db.openHelper.writableDatabase.version)
+        assertEquals(6, db.openHelper.writableDatabase.version)
+    }
+
+    @Test fun v5OnDiskMigratesWithoutChangingCageMouseOrLitterKeys(): Unit = runBlocking {
+        val db = MouseLabDatabase.getInstance(context)
+        val repo = com.example.data.ColonyRepository(db.colonyDao(), db.genotypingDao(), db,
+            com.example.data.ColonyBackupStore(db, context.filesDir))
+        repo.ensureSeeded(demoOnFirstRun = false)
+        val zone = db.colonyDao().getSettings()!!.defaultZone
+        repo.upsertCage(com.example.data.Cage(id = "D'1", zone = zone, rackCode = "2"))
+        repo.upsertLitter(com.example.data.Litter(id = "9981", cageId = "D'1", birthCount = 3, zone = zone))
+        val mouse = repo.saveMouse(com.example.data.Mouse(toeId = "migration", cageId = "D'1", litterId = "9981"), true)
+        MouseLabDatabase.closeAndResetInstance()
+        // Construct the exact v5 cages table from a disk database; the other 20 tables are unchanged.
+        SQLiteDatabase.openDatabase(context.getDatabasePath("mouselab_ai.db").absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { raw ->
+            raw.execSQL("ALTER TABLE cages RENAME TO cages_v6")
+            raw.execSQL("CREATE TABLE cages (id TEXT NOT NULL PRIMARY KEY, type TEXT NOT NULL, zone TEXT NOT NULL, capacity INTEGER NOT NULL, notes TEXT NOT NULL, rackCode TEXT NOT NULL)")
+            raw.execSQL("INSERT INTO cages SELECT id,type,zone,capacity,notes,rackCode FROM cages_v6")
+            raw.execSQL("DROP TABLE cages_v6")
+            raw.execSQL("UPDATE room_master_table SET identity_hash='a1e243444ccd7a3421408c9faf335173' WHERE id=42")
+            raw.version = 5
+        }
+        val upgraded = MouseLabDatabase.getInstance(context)
+        assertEquals(6, upgraded.openHelper.writableDatabase.version)
+        assertEquals("D'1", upgraded.colonyDao().getCageById("D'1")?.label)
+        assertEquals("D'1", upgraded.colonyDao().getMouseById(mouse.id)?.cageId)
+        assertEquals("D'1", upgraded.colonyDao().getLitters().single().cageId)
     }
 
 }

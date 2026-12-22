@@ -103,6 +103,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import com.example.data.Cage
+import com.example.data.CageIdentity
 import com.example.data.CageLayoutHelper
 import com.example.data.CageType
 import com.example.data.ColonyRepository
@@ -160,12 +161,12 @@ private fun collectRacksForZone(colony: ColonySnapshot, zoneName: String): List<
 }
 
 private fun sortCagesWithCustomOrder(cages: List<Cage>, savedOrder: List<String>): List<Cage> {
-    if (savedOrder.isEmpty()) return cages.sortedWith { a, b -> naturalCompare(a.id, b.id) }
+    if (savedOrder.isEmpty()) return cages.sortedWith { a, b -> naturalCompare(CageIdentity.display(a), CageIdentity.display(b)) }
     val rank = savedOrder.mapIndexed { idx, id -> id.uppercase() to idx }.toMap()
     return cages.sortedWith { a, b ->
         val ia = rank[a.id.uppercase()] ?: Int.MAX_VALUE
         val ib = rank[b.id.uppercase()] ?: Int.MAX_VALUE
-        if (ia != ib) ia.compareTo(ib) else naturalCompare(a.id, b.id)
+        if (ia != ib) ia.compareTo(ib) else naturalCompare(CageIdentity.display(a), CageIdentity.display(b))
     }
 }
 
@@ -452,9 +453,9 @@ private fun suggestNextCageIdInColumn(
 ): String {
     val prefixed = CageLayoutHelper.getRoomLayout(roomName)?.prefixed == true
     val usedRows = existingCages
-        .filter { it.zone == roomName }
+        .filter { it.zone == roomName && CageIdentity.rack(it).equals(rackNo, true) }
         .mapNotNull { c ->
-            val (col, row) = parseCageColumnAndRow(c.id)
+            val (col, row) = parseCageColumnAndRow(CageIdentity.display(c))
             if (col.equals(columnKey, ignoreCase = true)) row else null
         }
         .toSet()
@@ -468,7 +469,7 @@ private fun buildAlignedRackMatrix(
     rackNo: String,
     rackCages: List<Cage>
 ): AlignedRackMatrix {
-    val parsed = rackCages.map { c -> c to parseCageColumnAndRow(c.id) }
+    val parsed = rackCages.map { c -> c to parseCageColumnAndRow(CageIdentity.display(c)) }
     val knownLetters = CageLayoutHelper.rackGroupLetters(roomName, rackNo)
     val orderedCols = mutableListOf<String>()
 
@@ -667,7 +668,7 @@ fun CageBoardScreen(
         }?.key
         hoverTargetSlot = if (hoverTargetRack == null) {
             dragItemBounds.entries.firstOrNull { (id, rect) ->
-                !id.equals(draggingCageId, ignoreCase = true) && rect.contains(rootPos)
+                !id.equals(draggingCageId?.let(CageIdentity::explicit), ignoreCase = true) && rect.contains(rootPos)
             }?.key
         } else null
     }
@@ -955,7 +956,7 @@ fun CageBoardScreen(
                             if (src != null) {
                                 if (targetRack != null && !targetRack.equals(activeRackNo, ignoreCase = true)) {
                                     viewModel.moveCageToRack(src, activeRoom, targetRack)
-                                } else if (targetSlot != null && !src.equals(targetSlot, ignoreCase = true)) {
+                                } else if (targetSlot != null && !CageIdentity.explicit(src).equals(targetSlot, ignoreCase = true)) {
                                     viewModel.swapOrMoveCage(src, targetSlot, activeRoom, activeRackNo)
                                 }
                             }
@@ -1130,8 +1131,8 @@ fun CageBoardScreen(
                                             ) {
                                                 alignedMatrix.columns.forEach { colKey ->
                                                     val c = alignedMatrix.slotsByCoord[colKey to rowNum]
-                                                    val slotId = c?.id ?: formatSlotIdForCoord(activeRoom, activeRackNo, colKey, rowNum)
-                                                    val isBeingDragged = draggingCageId.equals(slotId, ignoreCase = true)
+                                                    val slotId = c?.id?.let(CageIdentity::explicit) ?: formatSlotIdForCoord(activeRoom, activeRackNo, colKey, rowNum)
+                                                    val isBeingDragged = draggingCageId?.let(CageIdentity::explicit).equals(slotId, ignoreCase = true)
                                                     val isHoverTarget = hoverTargetSlot.equals(slotId, ignoreCase = true)
                                                     var itemCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
@@ -1153,7 +1154,7 @@ fun CageBoardScreen(
                                                                 .alpha(if (isBeingDragged) 0.4f else 1f)
                                                                 .onGloballyPositioned { coords ->
                                                                     itemCoords = coords
-                                                                    dragItemBounds[c.id] = coords.boundsInRoot()
+                                                                    dragItemBounds[CageIdentity.explicit(c.id)] = coords.boundsInRoot()
                                                                 }
                                                                 .pointerInput(c.id, dragMode) {
                                                                     if (dragMode) {
@@ -1208,8 +1209,8 @@ fun CageBoardScreen(
                                                                     highlightedMouseId = m.id
                                                                     onSelectMouse(m)
                                                                 },
-                                                                onQuickAddMouse = { onQuickAddMouse(c.id) },
-                                                                onQuickAddLitter = { onQuickAddLitter(c.id) },
+                                                                onQuickAddMouse = { onQuickAddMouse(CageIdentity.explicit(c.id)) },
+                                                                onQuickAddLitter = { onQuickAddLitter(CageIdentity.explicit(c.id)) },
                                                                 onManageLitter = { litterActionTarget = it },
                                                                 onOpenSettings = { activeCageId = c.id }
                                                             )
@@ -1316,8 +1317,8 @@ fun CageBoardScreen(
                                                                     highlightedMouseId = m.id
                                                                     onSelectMouse(m)
                                                                 },
-                                                                onQuickAddMouse = { onQuickAddMouse(c.id) },
-                                                                onQuickAddLitter = { onQuickAddLitter(c.id) },
+                                                                onQuickAddMouse = { onQuickAddMouse(CageIdentity.explicit(c.id)) },
+                                                                onQuickAddLitter = { onQuickAddLitter(CageIdentity.explicit(c.id)) },
                                                                 onManageLitter = { litterActionTarget = it },
                                                                 onOpenSettings = { activeCageId = c.id }
                                                             )
@@ -1349,7 +1350,7 @@ fun CageBoardScreen(
                             }
                         }
                         val extraRackCages = remember(rackCages, gridSlotIds) {
-                            rackCages.filter { it.id.uppercase() !in gridSlotIds }
+                            rackCages.filter { CageIdentity.display(it).uppercase() !in gridSlotIds }
                         }
 
                         val finishMatrixDrag = {
@@ -1359,7 +1360,7 @@ fun CageBoardScreen(
                             if (src != null) {
                                 if (dstRack != null && !dstRack.equals(activeRackNo, ignoreCase = true)) {
                                     viewModel.moveCageToRack(src, activeRoom, dstRack)
-                                } else if (dstSlot != null && !src.equals(dstSlot, ignoreCase = true)) {
+                                } else if (dstSlot != null && !CageIdentity.explicit(src).equals(dstSlot, ignoreCase = true)) {
                                     viewModel.swapOrMoveCage(src, dstSlot, activeRoom, activeRackNo)
                                 }
                             }
@@ -1377,22 +1378,11 @@ fun CageBoardScreen(
                                     Row(horizontalArrangement = Arrangement.spacedBy(cellSpacing)) {
                                         for (x in 0 until grid.colCount) {
                                             val cid = grid.slotLabel(x, y)
-                                            val rawCageObj = roomCages.find { it.id.equals(cid, true) }
-                                            val belongsHere = rawCageObj == null ||
-                                                DataCenterExporter.resolveCagePlacement(rawCageObj).rackNo.equals(activeRackNo, ignoreCase = true)
-                                            val cageObj = if (belongsHere) rawCageObj else null
-                                            val cellMice = if (belongsHere) {
-                                                colony.mice.filter { it.cageId.equals(cid, true) && isActiveForBoard(it.status) }
-                                                    .sortedWith { a, b ->
-                                                        val tCmp = naturalCompare(a.toeId.ifBlank { "zzzz" }, b.toeId.ifBlank { "zzzz" })
-                                                        if (tCmp != 0) tCmp else naturalCompare(a.id, b.id)
-                                                    }
-                                            } else emptyList()
-                                            val cellLitters = if (belongsHere) {
-                                                colony.litters.filter { it.cageId.equals(cid, true) && it.count > 0 }
-                                            } else emptyList()
-                                            val isOccupied = cageObj != null || cellMice.isNotEmpty() || cellLitters.any { it.count > 0 }
-
+                                            val cageObj = rackCages.firstOrNull { CageIdentity.display(it).equals(cid, true) }
+                                            val actualId = cageObj?.id
+                                            val targetKey = actualId?.let(CageIdentity::explicit) ?: cid
+                                            val cellMice = if (actualId == null) emptyList() else colony.mice.filter { it.cageId.equals(actualId, true) && isActiveForBoard(it.status) }
+                                            val cellLitters = if (actualId == null) emptyList() else colony.litters.filter { it.cageId.equals(actualId, true) && it.count > 0 }
                                             BoardMatrixCell(
                                                 cid = cid,
                                                 cageObj = cageObj,
@@ -1402,20 +1392,20 @@ fun CageBoardScreen(
                                                 colWidth = colWidth,
                                                 minHeight = cellMinHeight,
                                                 compactMode = compactMode,
-                                                isDragging = draggingCageId.equals(cid, ignoreCase = true),
-                                                isHoverTarget = hoverTargetSlot.equals(cid, ignoreCase = true),
+                                                isDragging = actualId != null && draggingCageId.equals(actualId, ignoreCase = true),
+                                                isHoverTarget = hoverTargetSlot.equals(targetKey, ignoreCase = true),
                                                 dragMode = dragMode,
-                                                onPositioned = { rect -> dragItemBounds[cid] = rect },
+                                                onPositioned = { rect -> dragItemBounds[targetKey] = rect },
                                                 onDragStartAtRoot = { rootPos ->
-                                                    if (isOccupied) {
-                                                        draggingCageId = cid
+                                                    if (actualId != null) {
+                                                        draggingCageId = actualId
                                                         updateDragTargetAtRoot(rootPos)
                                                     }
                                                 },
                                                 onDragToRoot = updateDragTargetAtRoot,
                                                 onDragFinish = finishMatrixDrag,
                                                 onDragCancel = clearDragState,
-                                                onClick = { activeCageId = cid }
+                                                onClick = { if (actualId != null) activeCageId = actualId else { addCagePrefillSlotId = cid; showAddCage = true } }
                                             )
                                         }
                                     }
@@ -1442,7 +1432,7 @@ fun CageBoardScreen(
                                             }
                                         val cellLitters = colony.litters.filter { it.cageId.equals(extraCage.id, true) && it.count > 0 }
                                         BoardMatrixCell(
-                                            cid = extraCage.id,
+                                            cid = CageIdentity.display(extraCage),
                                             cageObj = extraCage,
                                             cellMice = cellMice,
                                             cellLitters = cellLitters,
@@ -1451,9 +1441,9 @@ fun CageBoardScreen(
                                             minHeight = cellMinHeight,
                                             compactMode = compactMode,
                                             isDragging = draggingCageId.equals(extraCage.id, ignoreCase = true),
-                                            isHoverTarget = hoverTargetSlot.equals(extraCage.id, ignoreCase = true),
+                                            isHoverTarget = hoverTargetSlot.equals(CageIdentity.explicit(extraCage.id), ignoreCase = true),
                                             dragMode = dragMode,
-                                            onPositioned = { rect -> dragItemBounds[extraCage.id] = rect },
+                                            onPositioned = { rect -> dragItemBounds[CageIdentity.explicit(extraCage.id)] = rect },
                                             onDragStartAtRoot = { rootPos ->
                                                 draggingCageId = extraCage.id
                                                 updateDragTargetAtRoot(rootPos)
@@ -1671,7 +1661,7 @@ fun CageBoardScreen(
     batchNumLitter?.let { l ->
         BatchNumberLitterDialog(
             litter = l,
-            defaultTargetCage = l.cageId,
+            defaultTargetCage = CageIdentity.explicit(l.cageId),
             colony = colony,
             onConfirm = { specs ->
                 viewModel.weanLitterDetailed(l, specs, com.example.data.ActionType.NUMBER_LITTER)
@@ -1831,7 +1821,7 @@ fun CageBoardScreen(
             },
             confirmButton = {
                 Button(
-                    enabled = newId.isNotBlank() && colony.cages.none { it.id.equals(newId.trim(), true) },
+                    enabled = newId.isNotBlank() && CageIdentity.slotMatches(colony.cages, newZone, newRackCode.trim(), newId).isEmpty(),
                     onClick = {
                         val finalRack = newRackCode.trim().uppercase()
                         viewModel.createCage(
@@ -2079,6 +2069,7 @@ private fun CageDetailDialog(
     var editRackCode by remember(cage) {
         mutableStateOf(cage.rackCode.ifBlank { DataCenterExporter.resolveCagePlacement(cage).rackNo })
     }
+    var editLabel by remember(cage) { mutableStateOf(CageIdentity.display(cage)) }
     var editType by remember(cage) { mutableStateOf(cage.type) }
     var editCap by remember(cage) { mutableStateOf(cage.capacity.toString()) }
     var editNotes by remember(cage) { mutableStateOf(cage.notes) }
@@ -2148,8 +2139,8 @@ private fun CageDetailDialog(
                         showTransferAction = true,
                         onSelectMouse = onSelectMouse,
                         onTransferMouse = { transferTargetMouse = it },
-                        onQuickAddMouse = { onQuickAddMouse(cage.id) },
-                        onQuickAddLitter = { onQuickAddLitter(cage.id) },
+                        onQuickAddMouse = { onQuickAddMouse(CageIdentity.explicit(cage.id)) },
+                        onQuickAddLitter = { onQuickAddLitter(CageIdentity.explicit(cage.id)) },
                         onManageLitter = { litterActionTarget = it },
                         onOpenSettings = { showSettingsPanel = !showSettingsPanel }
                     )
@@ -2164,6 +2155,7 @@ private fun CageDetailDialog(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text("笼位参数与架位设置", style = MaterialTheme.typography.titleSmall, color = IndigoLight)
+                                OutlinedTextField(editLabel, { editLabel = it.uppercase() }, label = { Text("显示笼号（仅本架唯一）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
                                 Text("所属分区", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2240,6 +2232,7 @@ private fun CageDetailDialog(
                                         onClick = {
                                             viewModel.upsertCage(
                                                 cage.copy(
+                                                    label = editLabel,
                                                     zone = editZone,
                                                     rackCode = editRackCode.trim().uppercase(),
                                                     type = editType,
@@ -2297,7 +2290,7 @@ private fun CageDetailDialog(
     batchNumLitter?.let { l ->
         BatchNumberLitterDialog(
             litter = l,
-            defaultTargetCage = cage.id,
+            defaultTargetCage = CageIdentity.explicit(cage.id),
             colony = colony,
             onConfirm = { specs ->
                 viewModel.weanLitterDetailed(l, specs, com.example.data.ActionType.NUMBER_LITTER)

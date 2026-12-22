@@ -128,8 +128,15 @@ jobs:
           assert db["version"] == 5
           assert db["identityHash"] == "a1e243444ccd7a3421408c9faf335173", db["identityHash"]
           assert len(db["entities"]) == 21, len(db["entities"])
+          new_files = list(Path("app/schemas").rglob("6.json"))
+          assert len(new_files) == 1, new_files
+          new_db = json.loads(new_files[0].read_text())["database"]
+          assert new_db["version"] == 6 and len(new_db["entities"]) == 21
+          assert new_db["identityHash"] != db["identityHash"]
+          cages = next(e for e in new_db["entities"] if e["tableName"] == "cages")
+          assert {f["columnName"] for f in cages["fields"]} == {"id","type","zone","capacity","notes","rackCode","label"}
           print("ROOM_SCHEMA_BEGIN")
-          print(files[0].read_text())
+          print(new_files[0].read_text())
           print("ROOM_SCHEMA_END")
           PY
 
@@ -188,7 +195,7 @@ jobs:
       - name: Upload Room schema
         uses: actions/upload-artifact@v4
         with:
-          name: room-schema-v5
+          name: room-schema-v6
           path: app/schemas/
           if-no-files-found: error
           retention-days: 30

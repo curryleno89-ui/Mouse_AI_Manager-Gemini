@@ -163,7 +163,8 @@ data class Cage(
     val zone: String = "104副楼二楼鼠房",
     val capacity: Int = 5,
     val notes: String = "",
-    val rackCode: String = ""
+    val rackCode: String = "",
+    val label: String = id
 )
 
 @Immutable
@@ -259,7 +260,8 @@ data class CageChangeRecord(
     val birthDate: String = "",
     val deathMouseIds: String = "",
     val plannedHint: String = "",
-    val confirm: String = ""
+    val confirm: String = "",
+    val cageLabelSnapshot: String = ""
 )
 
 @Immutable
@@ -869,7 +871,7 @@ object CageLayoutHelper {
     fun rackGroupLetters(zoneName: String, rackNo: String): List<String> {
         return when {
             zoneName.contains("104") && rackNo == "1" -> listOf("D", "E", "F", "G", "H")
-            zoneName.contains("104") && rackNo == "2" -> listOf("A", "B", "C", "D'")
+            zoneName.contains("104") && rackNo == "2" -> listOf("A", "B", "C", "D")
             rackNo == "1" -> listOf("E", "F", "G", "H")
             else -> listOf("A", "B", "C", "D")
         }
@@ -940,8 +942,8 @@ object DataCenterExporter {
 
     fun resolveCagePlacement(cage: Cage): CagePlacement {
         val zone = cage.zone.ifBlank { "104副楼二楼鼠房" }
-        val rackNo = cage.rackCode.ifBlank { CageLayoutHelper.resolvePhysicalRack(cage.id, zone) }
-        val col = Regex("^[12]?([A-Z]+'?)").find(cage.id.trim().uppercase(Locale.ROOT))?.groupValues?.get(1) ?: "其他"
+        val rackNo = cage.rackCode.ifBlank { CageLayoutHelper.resolvePhysicalRack(CageIdentity.display(cage), zone) }
+        val col = Regex("^[12]?([A-Z]+'?)").find(CageIdentity.display(cage).trim().uppercase(Locale.ROOT))?.groupValues?.get(1) ?: "其他"
         return CagePlacement(zone = zone, rackNo = rackNo, column = col)
     }
 
@@ -959,7 +961,7 @@ object DataCenterExporter {
             val za = zoneIndex[a.zone] ?: Int.MAX_VALUE
             val zb = zoneIndex[b.zone] ?: Int.MAX_VALUE
             if (za != zb) za.compareTo(zb)
-            else naturalCompare(a.id, b.id)
+            else naturalCompare(CageIdentity.display(a), CageIdentity.display(b))
         }
         return sortedCages.mapNotNull { cage ->
             val key = cage.id.uppercase(Locale.ROOT)
@@ -979,11 +981,11 @@ object DataCenterExporter {
 
     fun buildCageBlockCsv(blocks: List<CageBlock>): String {
         val sb = StringBuilder("\uFEFF")
-        sb.appendLine("分区,笼架,笼号,笼类型,内部唯一ID,剪趾编号,性别,基因型,窝号,数量/备注")
+        sb.appendLine("分区,笼架,笼号,笼类型,内部唯一ID,剪趾编号,性别,基因型,窝号,数量/备注,笼位内部ID")
         for (block in blocks) {
             if (block.mice.isEmpty() && block.litters.isEmpty()) {
                 sb.appendLine(
-                    listOf(block.zone, block.rackNo, block.cage.id, block.cage.type, "", "", "", "", "", "空笼")
+                    listOf(block.zone, block.rackNo, CageIdentity.display(block.cage), block.cage.type, "", "", "", "", "", "空笼", block.cage.id)
                         .joinToString(",") { csvEscape(it) }
                 )
             } else {
@@ -992,14 +994,14 @@ object DataCenterExporter {
                         listOf(
                             block.zone,
                             block.rackNo,
-                            block.cage.id,
+                            CageIdentity.display(block.cage),
                             block.cage.type,
                             m.id,
                             m.toeId,
                             m.gender,
                             m.genotype,
                             m.litterId,
-                            m.notes
+                            m.notes, block.cage.id
                         ).joinToString(",") { csvEscape(it) }
                     )
                 }
@@ -1008,14 +1010,14 @@ object DataCenterExporter {
                         listOf(
                             block.zone,
                             block.rackNo,
-                            block.cage.id,
+                            CageIdentity.display(block.cage),
                             block.cage.type,
                             "LITTER-${l.id}",
                             "未编号幼鼠",
                             "-",
                             "-",
                             l.id,
-                            "未编号 ${l.count} 只 (${l.birthDate})"
+                            "未编号 ${l.count} 只 (${l.birthDate})", block.cage.id
                         ).joinToString(",") { csvEscape(it) }
                     )
                 }
@@ -1027,15 +1029,15 @@ object DataCenterExporter {
     fun buildFlatCsv(mice: List<Mouse>, cages: List<Cage>): String {
         val cageMap = cages.associateBy { it.id.uppercase(Locale.ROOT) }
         val sb = StringBuilder("\uFEFF")
-        sb.appendLine("内部唯一ID,剪趾编号,性别,品系,基因型,当前笼号,分区,物理笼架,窝号,出生日期,状态,备注")
+        sb.appendLine("内部唯一ID,剪趾编号,性别,品系,基因型,当前笼号,分区,物理笼架,窝号,出生日期,状态,备注,笼位内部ID")
         for (m in mice) {
             val c = cageMap[m.cageId.uppercase(Locale.ROOT)]
             val zone = m.zone.ifBlank { c?.zone.orEmpty() }
-            val rack = c?.rackCode?.ifBlank { CageLayoutHelper.resolvePhysicalRack(c.id, zone) }.orEmpty()
+            val rack = c?.rackCode?.ifBlank { CageIdentity.rack(c) }.orEmpty()
             sb.appendLine(
                 listOf(
-                    m.id, m.toeId, m.gender, m.strain, m.genotype, m.cageId,
-                    zone, rack, m.litterId, m.birthDate, m.status, m.notes
+                    m.id, m.toeId, m.gender, m.strain, m.genotype, c?.let(CageIdentity::display) ?: m.cageId,
+                    zone, rack, m.litterId, m.birthDate, m.status, m.notes, m.cageId
                 ).joinToString(",") { csvEscape(it) }
             )
         }
@@ -1066,7 +1068,7 @@ object DataCenterExporter {
         for (r in sheet.records) {
             sb.appendLine(
                 listOf(
-                    r.cageId, r.rackCode, r.existingSummary, r.operation,
+                    r.cageLabelSnapshot.ifBlank { r.cageId }, r.rackCode, r.existingSummary, r.operation,
                     r.newLitterId, r.pupCount.toString(), r.deathCount.toString(),
                     r.confirmStatus, r.note
                 ).joinToString(",") { csvEscape(it) }
@@ -1086,19 +1088,19 @@ object DataCenterExporter {
         return zoneNames.map { zName ->
             val zCages = cages.filter { (it.zone.ifBlank { "104副楼二楼鼠房" }) == zName }
             val byRack = zCages.groupBy { c ->
-                c.rackCode.ifBlank { CageLayoutHelper.resolvePhysicalRack(c.id, zName) }
+                c.rackCode.ifBlank { CageIdentity.rack(c) }
             }
             val rackNodes = byRack.entries
                 .sortedWith { a, b -> naturalCompare(a.key, b.key) }
                 .map { (rackKey, rackCages) ->
                     val rackDef = racks.firstOrNull { it.zone == zName && it.code == rackKey }
                     val cageNodes = rackCages
-                        .sortedWith { a, b -> naturalCompare(a.id, b.id) }
+                        .sortedWith { a, b -> naturalCompare(CageIdentity.display(a), CageIdentity.display(b)) }
                         .map { c ->
                             val cnt = aliveByCage[c.id.uppercase(Locale.ROOT)]?.size ?: 0
                             CageTreeNode(
                                 id = "cage_${zName}_${c.id}",
-                                label = c.id,
+                                label = CageIdentity.display(c),
                                 meta = "$cnt/${c.capacity}只",
                                 cageId = c.id,
                                 children = emptyList()
@@ -1196,6 +1198,7 @@ object ImportValidator {
         val strainIdx = colIndex("品系", "strain")
         val genoIdx = colIndex("基因", "genotype")
         val cageIdx = colIndex("当前笼号", "笼", "cage")
+        val cageKeyIdx = colIndex("笼位内部id")
         val originIdx = colIndex("来源", "origin")
         val birthIdx = colIndex("出生", "birth")
         val litterIdx = colIndex("窝号", "litter")
@@ -1213,7 +1216,7 @@ object ImportValidator {
                 gender = cols.at(genderIdx, MouseGender.UNKNOWN),
                 strain = cols.at(strainIdx),
                 genotype = cols.at(genoIdx, "待鉴定"),
-                cageId = cols.at(cageIdx, "待分笼"),
+                cageId = cols.at(cageKeyIdx).takeIf { it.isNotBlank() }?.let(CageIdentity::explicit) ?: cols.at(cageIdx, "待分笼"),
                 origin = cols.at(originIdx, MouseOrigin.BORN_HERE),
                 birthDate = cols.at(birthIdx),
                 litterId = cols.at(litterIdx),

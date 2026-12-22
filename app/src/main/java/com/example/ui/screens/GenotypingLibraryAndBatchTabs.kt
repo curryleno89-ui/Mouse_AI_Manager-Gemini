@@ -61,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.BreedingGenotypeInference
+import com.example.data.CageIdentity
 import com.example.data.ColonySnapshot
 import com.example.data.DataCenterExporter
 import com.example.data.Gene
@@ -425,7 +426,7 @@ fun NewGenotypingBatchTab(
                 val damToe = litter?.damId?.let { miceById[it.uppercase()]?.toeId ?: it } ?: ""
                 val hit = m.toeId.lowercase().contains(q) ||
                     m.id.lowercase().contains(q) ||
-                    m.cageId.lowercase().contains(q) ||
+                    (m.cageId.lowercase().contains(q) || CageIdentity.labelFor(colony.cages, m.cageId).lowercase().contains(q)) ||
                     m.litterId.lowercase().contains(q) ||
                     m.strain.lowercase().contains(q) ||
                     sireToe.lowercase().contains(q) ||
@@ -557,7 +558,7 @@ fun NewGenotypingBatchTab(
                     if (cageOptions.size > 2 || litterOptions.size > 2) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             cageOptions.take(8).forEach { c ->
-                                FilterChip(selected = cageFilter == c, onClick = { cageFilter = c }, label = { Text(if (c == "全部") "全部笼" else "笼:$c") })
+                                FilterChip(selected = cageFilter == c, onClick = { cageFilter = c }, label = { Text(if (c == "全部") "全部笼" else "笼:${CageIdentity.labelFor(colony.cages, c)}") })
                             }
                             litterOptions.take(6).forEach { l ->
                                 FilterChip(selected = litterFilter == l, onClick = { litterFilter = l }, label = { Text(if (l == "全部") "全部窝" else "窝:$l") })
@@ -599,7 +600,7 @@ fun NewGenotypingBatchTab(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(mousePrimaryLabel(mouse), style = MaterialTheme.typography.titleSmall, color = IndigoLight)
                             if (isDup) StatusPill("重号需区分", AmberAccent)
-                            StatusPill(mouse.cageId, EmeraldAccent)
+                            StatusPill(CageIdentity.labelFor(colony.cages, mouse.cageId), EmeraldAccent)
                             if (mouse.litterId.isNotBlank()) StatusPill("窝:${mouse.litterId}", IndigoPrimary)
                         }
                         Text(

@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.CageIdentity
 import com.example.data.ColonySnapshot
 import com.example.data.Gene
 import com.example.data.GenotypingBatch
@@ -345,7 +346,7 @@ fun BatchClippingTab(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Checkbox(checked = checked, onCheckedChange = { if (it) toAdd.add(m.id) else toAdd.remove(m.id) })
-                                Text("${mousePrimaryLabel(m)} · ${m.cageId} · ${m.genotype}", style = MaterialTheme.typography.bodySmall)
+                                Text("${mousePrimaryLabel(m)} · ${CageIdentity.labelFor(colony.cages, m.cageId)} · ${m.genotype}", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }

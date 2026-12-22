@@ -300,7 +300,7 @@ fun CageChangeSheetScreen(
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(rec.cageId, style = MaterialTheme.typography.titleSmall.copy(fontFamily = MonoFont), color = IndigoLight)
+                                Text(rec.cageLabelSnapshot.ifBlank { rec.cageId }, style = MaterialTheme.typography.titleSmall.copy(fontFamily = MonoFont), color = IndigoLight)
                                 Text("库内 ${rec.refNumberedCount}+${rec.refUnnumberedCount}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                                 if (rec.operation.isNotBlank()) StatusPill(rec.operation, IndigoLight)
                             }
@@ -388,7 +388,7 @@ private fun CageChangeRowEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("核对笼位 ${record.cageId}") },
+        title = { Text("核对笼位 ${record.cageLabelSnapshot.ifBlank { record.cageId }}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text("库内参考：已编号 ${record.refNumberedCount} 只 + 未编号 ${record.refUnnumberedCount} 只", style = MaterialTheme.typography.labelSmall, color = IndigoLight)
