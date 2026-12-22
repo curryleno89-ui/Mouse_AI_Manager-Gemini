@@ -204,7 +204,7 @@ class DualIdSystemTest {
         // Simulate app restart by closing and reopening Room DB from disk
         db.close()
         db = openDb(dbFile)
-        repo = ColonyRepository(db.colonyDao())
+        repo = ColonyRepository(db.colonyDao(), db.genotypingDao(), db, ColonyBackupStore(db, File(dbFile.absolutePath + ".files")))
 
         val reloaded = repo.searchMiceByToeId("653")
         assertEquals(2, reloaded.size)
@@ -392,7 +392,7 @@ class DualIdSystemTest {
                 assertTrue(settings.pinnedMouseIdsJson.contains(promoted.id))
 
                 // Confirm duplicate toeId can now be saved alongside migrated mice (no UNIQUE index)
-                val migRepo = ColonyRepository(migDao, migDb.genotypingDao())
+                val migRepo = ColonyRepository(migDao, migDb.genotypingDao(), migDb, ColonyBackupStore(migDb, File(migFile.absolutePath + ".files")))
                 val dup653 = migRepo.saveMouse(Mouse(id = "", toeId = "653", cageId = "A1"), isNew = true)
                 assertNotEquals(promoted.id, dup653.id)
                 assertEquals(2, migRepo.searchMiceByToeId("653").size)
@@ -428,7 +428,7 @@ class DualIdSystemTest {
 
         // Dry run check
         val dryReport = repo.migrateLegacyJsonBackup(legacyJson, applyToDatabase = false)
-        assertTrue(dryReport.validationPassed)
+        assertFalse(dryReport.validationPassed)
         assertEquals(3, dryReport.sourceMouseCount)
         assertEquals(3, dryReport.migratedMouseCount)
         assertEquals(1, dryReport.preservedInternalIds) // M-2026-000999 preserved
@@ -438,10 +438,23 @@ class DualIdSystemTest {
         // Must NOT guess which 653 belongs to GT-AMB
         assertTrue(dryReport.anomalies.any { it.recordId == "GT-AMB" && it.candidateMouseIds.size == 2 })
 
-        // Apply to DB
-        val applied = repo.migrateLegacyJsonBackup(legacyJson, applyToDatabase = true)
+        // Ambiguous references block the entire import; existing data stays intact.
+        val before = repo.getMiceSnapshot()
+        val beforeTests = db.colonyDao().getGenotypeTests()
+        val rejected = repo.migrateLegacyJsonBackup(legacyJson, applyToDatabase = true)
+        assertFalse(rejected.validationPassed)
+        assertEquals(before, repo.getMiceSnapshot())
+        assertEquals(beforeTests, db.colonyDao().getGenotypeTests())
+        // Explicitly resolve the ambiguity in the fixture, then merge.
+        val resolved = org.json.JSONObject(legacyJson)
+        val tests = resolved.getJSONArray("genotypeTests")
+        resolved.put("genotypeTests", org.json.JSONArray().put(tests.getJSONObject(1)))
+        val priorToeCount = repo.searchMiceByToeId("653").size
+        val applied = repo.migrateLegacyJsonBackup(resolved.toString(), applyToDatabase = true)
         assertTrue(applied.validationPassed)
-        assertEquals(3, repo.getMiceSnapshot().size)
-        assertEquals(2, repo.searchMiceByToeId("653").size)
+        assertEquals(before.size + 3, repo.getMiceSnapshot().size)
+        assertTrue(repo.getMiceSnapshot().containsAll(before))
+        assertEquals(priorToeCount + 2, repo.searchMiceByToeId("653").size)
+        assertTrue(db.colonyDao().getGenotypeTests().containsAll(beforeTests))
     }
 }

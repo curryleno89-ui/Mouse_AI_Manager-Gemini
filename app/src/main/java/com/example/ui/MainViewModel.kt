@@ -252,9 +252,17 @@ class MainViewModel(
         }
     }
 
+    // All protected direct operations report errors rather than letting a
+    // failed snapshot/transaction escape and crash the UI coroutine.
+    private fun launchWrite(block: suspend () -> Unit) = viewModelScope.launch {
+        try { block() }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { _bannerNotice.value = "操作未完成：${e.localizedMessage}" }
+    }
+
     // ===== Direct Repository Operations =====
 
-    fun saveMouse(mouse: Mouse, isNew: Boolean = false) = viewModelScope.launch {
+    fun saveMouse(mouse: Mouse, isNew: Boolean = false) = launchWrite {
         val saved = repository.saveMouse(mouse, isNew)
         val label = saved.toeId.ifBlank { "未编号" }
         _bannerNotice.value = if (isNew) "已新建小鼠 $label（ID:${saved.id}）" else "已更新 $label（ID:${saved.id}）"
@@ -271,7 +279,7 @@ class MainViewModel(
         litterId: String? = null,
         status: String? = null,
         notes: String? = null
-    ) = viewModelScope.launch {
+    ) = launchWrite {
         repository.updateMouseFields(
             mouseId = mouseId,
             toeId = toeId,
@@ -294,22 +302,22 @@ class MainViewModel(
         genotype: String? = null,
         litterId: String? = null,
         status: String? = null
-    ) = viewModelScope.launch {
+    ) = launchWrite {
         repository.batchUpdateMice(mouseIds, targetCage, gender, genotype, litterId, status)
         _bannerNotice.value = "已批量更新 ${mouseIds.size} 只小鼠"
     }
 
-    fun markMiceDead(mouseIds: List<String>, status: String, reason: String) = viewModelScope.launch {
+    fun markMiceDead(mouseIds: List<String>, status: String, reason: String) = launchWrite {
         repository.markMiceDead(mouseIds, status, reason)
         _bannerNotice.value = "已标记 ${mouseIds.size} 只小鼠为「$status」"
     }
 
-    fun restoreMiceAlive(mouseIds: List<String>, targetCage: String? = null) = viewModelScope.launch {
+    fun restoreMiceAlive(mouseIds: List<String>, targetCage: String? = null) = launchWrite {
         repository.restoreMiceAlive(mouseIds, targetCage)
         _bannerNotice.value = "已恢复 ${mouseIds.size} 只小鼠为存活"
     }
 
-    fun deleteMicePermanently(mouseIds: List<String>) = viewModelScope.launch {
+    fun deleteMicePermanently(mouseIds: List<String>) = launchWrite {
         repository.deleteMicePermanently(mouseIds)
         _bannerNotice.value = "已永久删除 ${mouseIds.size} 只小鼠记录"
     }
@@ -321,22 +329,22 @@ class MainViewModel(
         }
     }
 
-    fun upsertCage(cage: Cage) = viewModelScope.launch {
+    fun upsertCage(cage: Cage) = launchWrite {
         repository.upsertCage(cage)
         _bannerNotice.value = "已保存笼位 ${cage.id}"
     }
 
-    fun deleteCage(cageId: String) = viewModelScope.launch {
+    fun deleteCage(cageId: String) = launchWrite {
         repository.deleteCage(cageId)
         _bannerNotice.value = "已删除笼位 $cageId"
     }
 
-    fun upsertRack(rack: FacilityRack, previousCode: String? = null) = viewModelScope.launch {
+    fun upsertRack(rack: FacilityRack, previousCode: String? = null) = launchWrite {
         repository.upsertRack(rack, previousCode)
         _bannerNotice.value = "已保存笼架 ${rack.code}（${rack.name}）"
     }
 
-    fun deleteRack(rackId: String) = viewModelScope.launch {
+    fun deleteRack(rackId: String) = launchWrite {
         repository.deleteRack(rackId)
         _bannerNotice.value = "已删除笼架"
     }
@@ -346,7 +354,7 @@ class MainViewModel(
         _bannerNotice.value = if (orderedIds.isEmpty()) "已恢复默认笼位排序" else "已保存自定义笼位排序"
     }
 
-    fun moveCageToRack(cageId: String, zone: String, newRackCode: String) = viewModelScope.launch {
+    fun moveCageToRack(cageId: String, zone: String, newRackCode: String) = launchWrite {
         repository.moveCageToRack(cageId, zone, newRackCode)
         _bannerNotice.value = "已将笼位 $cageId 移至 ${newRackCode.uppercase()}号架"
     }
@@ -356,43 +364,43 @@ class MainViewModel(
         targetCageId: String,
         zone: String,
         targetRackCode: String
-    ) = viewModelScope.launch {
+    ) = launchWrite {
         repository.swapOrMoveCage(sourceCageId, targetCageId, zone, targetRackCode)
         _bannerNotice.value = "已更新笼位位置：$sourceCageId ↔ $targetCageId"
     }
 
-    fun upsertZone(zone: FacilityZone, previousName: String? = null) = viewModelScope.launch {
+    fun upsertZone(zone: FacilityZone, previousName: String? = null) = launchWrite {
         repository.upsertZone(zone, previousName)
         _bannerNotice.value = "已保存分区 ${zone.name}"
     }
 
-    fun deleteZone(zoneId: String) = viewModelScope.launch {
+    fun deleteZone(zoneId: String) = launchWrite {
         repository.deleteZone(zoneId)
-        _bannerNotice.value = "已删除分区并重新归属原笼位"
+        _bannerNotice.value = "已删除空分区"
     }
 
-    fun assignCagesToZone(cageIds: List<String>, targetZone: String) = viewModelScope.launch {
+    fun assignCagesToZone(cageIds: List<String>, targetZone: String) = launchWrite {
         repository.assignCagesToZone(cageIds, targetZone)
         _bannerNotice.value = "已将 ${cageIds.size} 个笼位划归至 $targetZone"
     }
 
-    fun upsertLitter(litter: Litter) = viewModelScope.launch {
+    fun upsertLitter(litter: Litter) = launchWrite {
         repository.upsertLitter(litter)
         _litterStartInfo.value = repository.getLitterStartInfo()
         _bannerNotice.value = "已保存窝号记录"
     }
 
-    fun adjustLitterCounts(litterId: String, newRemaining: Int? = null, deadDelta: Int = 0) = viewModelScope.launch {
+    fun adjustLitterCounts(litterId: String, newRemaining: Int? = null, deadDelta: Int = 0) = launchWrite {
         val saved = repository.adjustLitterCounts(litterId, newRemaining, deadDelta)
         _bannerNotice.value = if (saved) "已更新窝 $litterId 幼鼠数量" else "未保存：数量超出当前范围或窝已不存在"
     }
 
-    fun deleteLitter(litterId: String) = viewModelScope.launch {
+    fun deleteLitter(litterId: String) = launchWrite {
         repository.deleteLitter(litterId)
         _bannerNotice.value = "已删除窝记录 $litterId"
     }
 
-    fun weanLitterDetailed(litter: Litter, pups: List<ColonyRepository.PupWeanSpec>, eventType: String = com.example.data.ActionType.WEAN_LITTER) = viewModelScope.launch {
+    fun weanLitterDetailed(litter: Litter, pups: List<ColonyRepository.PupWeanSpec>, eventType: String = com.example.data.ActionType.WEAN_LITTER) = launchWrite {
         val log = repository.weanLitterDetailed(litter, pups, eventType)
         _bannerNotice.value = if (log != null) "已完成窝 ${litter.id} 建档（${pups.size} 只）"
             else "未建档：请核对当前剩余未编号数量、窝号及目标笼位"
@@ -423,7 +431,7 @@ class MainViewModel(
         parsed: GenotypeSheetParseResult,
         geneMapping: Map<String, String>,
         markCullAsDead: Boolean
-    ) = viewModelScope.launch {
+    ) = launchWrite {
         val res = repository.applyGenotypeSheetImport(parsed, geneMapping, markCullAsDead)
         val extra = buildString {
             if (res.ambiguousToeIds.isNotEmpty()) append("，重号跳过：${res.ambiguousToeIds.joinToString(",")}")
@@ -458,7 +466,7 @@ class MainViewModel(
         _bannerNotice.value = "已切换当前启用检测方案版本"
     }
 
-    fun deleteGene(geneId: String) = viewModelScope.launch {
+    fun deleteGene(geneId: String) = launchWrite {
         repository.genotyping?.deleteGene(geneId)
         _bannerNotice.value = "已从基因库删除该基因项"
     }
@@ -501,7 +509,7 @@ class MainViewModel(
         }
     }
 
-    fun removeSampleFromBatch(batchId: String, sampleId: String) = viewModelScope.launch {
+    fun removeSampleFromBatch(batchId: String, sampleId: String) = launchWrite {
         repository.genotyping?.removeSampleFromBatch(batchId, sampleId)
         _bannerNotice.value = "已移除样本（其余样本编号保持不变）"
     }
@@ -584,7 +592,7 @@ class MainViewModel(
         _bannerNotice.value = "已保存泳道映射（${mappings.count { it.confirmed }} 孔已确认）"
     }
 
-    fun deleteGelImage(gelId: String) = viewModelScope.launch {
+    fun deleteGelImage(gelId: String) = launchWrite {
         repository.genotyping?.deleteGelImage(gelId)
         _bannerNotice.value = "已移除该胶图记录"
     }
@@ -607,11 +615,16 @@ class MainViewModel(
         acceptConflicts: Boolean = false,
         operator: String = "实验员"
     ): BatchConfirmationResult? {
-        val res = repository.genotyping?.confirmBatchResults(batchId, targetMouseIds, acceptConflicts, operator)
-        if (res != null && res.conflictWarnings.isEmpty()) {
-            _bannerNotice.value = "已人工确认并更新 ${res.confirmedCount} 只小鼠基因型"
+        return try {
+            val res = repository.genotyping?.confirmBatchResults(batchId, targetMouseIds, acceptConflicts, operator)
+            if (res != null && res.conflictWarnings.isEmpty()) {
+                _bannerNotice.value = "已人工确认并更新 ${res.confirmedCount} 只小鼠基因型"
+            }
+            res
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            _bannerNotice.value = "确认失败：${e.localizedMessage}"
+            null
         }
-        return res
     }
 
     suspend fun createCageChangeSheet(
@@ -633,7 +646,7 @@ class MainViewModel(
         return res
     }
 
-    fun deleteCageChangeSheet(id: String) = viewModelScope.launch {
+    fun deleteCageChangeSheet(id: String) = launchWrite {
         repository.deleteCageChangeSheet(id)
         _bannerNotice.value = "已删除换笼周单记录"
     }

@@ -22,8 +22,19 @@ class ColonyRepository(
     private val idMutex = Mutex()
     private val confirmationMutex = Mutex()
 
+    private suspend fun <T> protectedWrite(block: suspend () -> T): T = confirmationMutex.withLock {
+        idMutex.withLock {
+            val db = requireNotNull(database) { "高风险操作需要事务数据库" }
+            val backup = requireNotNull(backupStore) { "高风险操作需要保护快照" }
+            db.withTransaction {
+                backup.saveProtectionSnapshot()
+                block()
+            }
+        }
+    }
+
     val genotyping: GenotypingRepositorySupport? = genotypingDao?.let {
-        GenotypingRepositorySupport(dao, it)
+        GenotypingRepositorySupport(dao, it, database, backupStore)
     }
 
     private data class CorePartA(
@@ -371,18 +382,18 @@ class ColonyRepository(
     // ==================== Mouse CRUD ====================
 
     suspend fun saveMouse(mouse: Mouse, isNew: Boolean): Mouse =
-        saveMouseInternal(mouse, isNew, ::allocateNextMouseIds)
+        if (!isNew) protectedWrite { saveMouseInternal(mouse, false, ::allocateNextMouseIdsLocked) }
+        else idMutex.withLock {
+            val db = requireNotNull(database) { "建档需要事务数据库" }
+            db.withTransaction { saveMouseInternal(mouse, true, ::allocateNextMouseIdsLocked) }
+        }
 
     private suspend fun saveMouseInternal(mouse: Mouse, isNew: Boolean, allocate: suspend (Int) -> List<String>): Mouse {
         val now = nowIso()
-        val id = if (isNew || !isInternalMouseId(mouse.id)) {
-            if (isInternalMouseId(mouse.id) && dao.getMouseById(mouse.id) == null) {
-                normalizeInternalMouseId(mouse.id)
-            } else {
-                allocate(1).first()
-            }
-        } else {
-            normalizeInternalMouseId(mouse.id)
+        val id = if (isNew) allocate(1).first() else {
+            val existingId = normalizeInternalMouseId(mouse.id)
+            require(isInternalMouseId(existingId) && dao.getMouseById(existingId) != null) { "小鼠档案已不存在，不能重新使用内部 ID" }
+            existingId
         }
         val cage = mouse.cageId.trim().ifBlank { "待分笼" }
         ensureCageExists(cage, mouse.zone)
@@ -420,8 +431,21 @@ class ColonyRepository(
         litterId: String? = null,
         status: String? = null,
         notes: String? = null
+    ): Unit = protectedWrite { updateMouseFieldsInternal(mouseId, toeId, gender, strain, genotype, cageId, birthDate, litterId, status, notes) }
+
+    private suspend fun updateMouseFieldsInternal(
+        mouseId: String,
+        toeId: String? = null,
+        gender: String? = null,
+        strain: String? = null,
+        genotype: String? = null,
+        cageId: String? = null,
+        birthDate: String? = null,
+        litterId: String? = null,
+        status: String? = null,
+        notes: String? = null
     ) {
-        val existing = dao.getMouseById(mouseId)?.toDomain() ?: return
+        val existing = dao.getMouseById(mouseId)?.toDomain() ?: error("小鼠档案已不存在")
         val newCage = cageId?.trim()?.ifBlank { "待分笼" } ?: existing.cageId
         if (cageId != null) ensureCageExists(newCage)
         val updated = existing.copy(
@@ -446,7 +470,9 @@ class ColonyRepository(
         )
     }
 
-    suspend fun batchUpdateMice(
+    suspend fun batchUpdateMice(mouseIds: List<String>, targetCage: String? = null, gender: String? = null, genotype: String? = null, litterId: String? = null, status: String? = null): Unit = protectedWrite { batchUpdateMiceInternal(mouseIds, targetCage, gender, genotype, litterId, status) }
+
+    private suspend fun batchUpdateMiceInternal(
         mouseIds: List<String>,
         targetCage: String? = null,
         gender: String? = null,
@@ -455,6 +481,7 @@ class ColonyRepository(
         status: String? = null
     ) {
         if (mouseIds.isEmpty()) return
+        require(mouseIds.distinct().size == mouseIds.size && mouseIds.all { dao.getMouseById(it) != null }) { "部分小鼠不存在或重复，未执行整批操作" }
         val now = nowIso()
         val normCage = targetCage?.trim()?.ifBlank { "待分笼" }
         if (normCage != null) ensureCageExists(normCage)
@@ -482,8 +509,11 @@ class ColonyRepository(
         }
     }
 
-    suspend fun markMiceDead(mouseIds: List<String>, status: String, reason: String) {
+    suspend fun markMiceDead(mouseIds: List<String>, status: String, reason: String): Unit = protectedWrite { markMiceDeadInternal(mouseIds, status, reason) }
+
+    private suspend fun markMiceDeadInternal(mouseIds: List<String>, status: String, reason: String) {
         if (mouseIds.isEmpty()) return
+        require(mouseIds.distinct().size == mouseIds.size && mouseIds.all { dao.getMouseById(it) != null }) { "部分小鼠不存在或重复，未执行整批操作" }
         val now = nowIso()
         val normStatus = MouseStatus.normalize(status).ifBlank { MouseStatus.DEAD }
         val updated = mouseIds.mapNotNull { id ->
@@ -501,8 +531,11 @@ class ColonyRepository(
         }
     }
 
-    suspend fun restoreMiceAlive(mouseIds: List<String>, targetCage: String? = null) {
+    suspend fun restoreMiceAlive(mouseIds: List<String>, targetCage: String? = null): Unit = protectedWrite { restoreMiceAliveInternal(mouseIds, targetCage) }
+
+    private suspend fun restoreMiceAliveInternal(mouseIds: List<String>, targetCage: String? = null) {
         if (mouseIds.isEmpty()) return
+        require(mouseIds.distinct().size == mouseIds.size && mouseIds.all { dao.getMouseById(it) != null }) { "部分小鼠不存在或重复，未执行整批操作" }
         val now = nowIso()
         val normCage = targetCage?.trim().orEmpty()
         if (normCage.isNotEmpty()) ensureCageExists(normCage)
@@ -527,8 +560,26 @@ class ColonyRepository(
         }
     }
 
-    suspend fun deleteMicePermanently(mouseIds: List<String>) {
+    suspend fun deleteMicePermanently(mouseIds: List<String>): Unit = protectedWrite { deleteMicePermanentlyInternal(mouseIds) }
+
+    private suspend fun deleteMicePermanentlyInternal(mouseIds: List<String>) {
         if (mouseIds.isEmpty()) return
+        require(mouseIds.distinct().size == mouseIds.size && mouseIds.all { dao.getMouseById(it) != null }) { "部分小鼠不存在或重复，未执行整批操作" }
+        val ids = mouseIds.toSet()
+        val litters = dao.getLitters()
+        require(litters.none { it.sireId in ids || it.damId in ids } &&
+            dao.getMice().none { it.id in ids && litters.any { l -> normalizeLitterId(l.id) == normalizeLitterId(it.litterId) } }) {
+            "小鼠关联出生窝或亲本记录，请保留档案并标记状态，不能永久删除"
+        }
+        require(dao.getGenotypeTests().none { it.mouseId in ids } &&
+            dao.getTissueSamplings().none { it.toDomain().mouseIds.any { id -> id in ids } } &&
+            genotypingDao?.let { gd -> gd.getBatches().none { b ->
+                gd.getSamplesForBatch(b.id).any { it.mouseId in ids } ||
+                gd.getInterpretationsForBatch(b.id).any { it.mouseId in ids } ||
+                gd.getConfirmationsForBatch(b.id).any { it.mouseId in ids }
+            } } != false) {
+            "小鼠关联实验或鉴定记录，请保留档案并标记状态"
+        }
         dao.deleteMice(mouseIds)
         recordAudit(
             eventType = ActionType.DELETE_MOUSE,
@@ -551,51 +602,88 @@ class ColonyRepository(
         return true
     }
 
-    suspend fun upsertZone(zone: FacilityZone, previousName: String? = null) {
+    suspend fun upsertZone(zone: FacilityZone, previousName: String? = null): Unit = protectedWrite { upsertZoneInternal(zone, previousName) }
+
+    private suspend fun upsertZoneInternal(zone: FacilityZone, previousName: String? = null) {
         val id = zone.id.ifBlank { "zone_${UUID.randomUUID().toString().take(6)}" }
         val saved = zone.copy(id = id)
+        require(saved.name.isNotBlank() && dao.getZones().none { it.id != id && it.name == saved.name }) { "分区名称为空或重复" }
+        val oldName = dao.getZones().singleOrNull { it.id == id }?.name
+        require(previousName == null || oldName == previousName) { "分区已被其他操作修改" }
         dao.upsertZone(FacilityZoneEntity.fromDomain(saved))
-        if (!previousName.isNullOrBlank() && previousName != saved.name) {
-            val renamedRacks = dao.getRacks().filter { it.zone == previousName }.map { it.copy(zone = saved.name) }
+        if (!oldName.isNullOrBlank() && oldName != saved.name) {
+            val renamedRacks = dao.getRacks().filter { it.zone == oldName }.map { it.copy(zone = saved.name) }
             if (renamedRacks.isNotEmpty()) dao.upsertRacks(renamedRacks)
-            val renamedCages = dao.getCages().filter { it.zone == previousName }.map { it.copy(zone = saved.name) }
+            val renamedCages = dao.getCages().filter { it.zone == oldName }.map { it.copy(zone = saved.name) }
             if (renamedCages.isNotEmpty()) dao.upsertCages(renamedCages)
+            dao.getSettings()?.let { if (it.defaultZone == oldName) dao.upsertSettings(it.copy(defaultZone = saved.name)) }
         }
     }
 
-    suspend fun deleteZone(zoneId: String) {
+    suspend fun deleteZone(zoneId: String): Unit = protectedWrite { deleteZoneInternal(zoneId) }
+
+    private suspend fun deleteZoneInternal(zoneId: String) {
+        val zone = dao.getZones().singleOrNull { it.id == zoneId } ?: error("分区不存在")
+        require(dao.getCages().none { it.zone == zone.name } && dao.getRacks().none { it.zone == zone.name }) {
+            "分区仍有笼位或笼架，请先迁移或清空关联设施"
+        }
+        require(dao.getSettings()?.defaultZone != zone.name) { "请先在设置中更换默认分区" }
         dao.deleteZone(zoneId)
+        recordAudit("DELETE_ZONE", emptyList(), details = "删除空分区 ${zone.name}")
     }
 
-    suspend fun upsertRack(rack: FacilityRack, previousCode: String? = null) {
+    suspend fun upsertRack(rack: FacilityRack, previousCode: String? = null): Unit = protectedWrite { upsertRackInternal(rack, previousCode) }
+
+    private suspend fun upsertRackInternal(rack: FacilityRack, previousCode: String? = null) {
         val id = rack.id.ifBlank { "rack_${UUID.randomUUID().toString().take(6)}" }
         val saved = rack.copy(id = id)
+        require(saved.code.isNotBlank() && dao.getZones().any { it.name == saved.zone } &&
+            dao.getRacks().none { it.id != id && it.zone == saved.zone && it.code == saved.code }) { "笼架分区或代号无效/重复" }
+        val oldRack = dao.getRacks().singleOrNull { it.id == id }
+        require(previousCode == null || oldRack?.code == previousCode) { "笼架已被其他操作修改" }
         dao.upsertRack(FacilityRackEntity.fromDomain(saved))
-        if (!previousCode.isNullOrBlank() && previousCode != saved.code) {
+        if (oldRack != null && (oldRack.code != saved.code || oldRack.zone != saved.zone)) {
             val renamedCages = dao.getCages()
-                .filter { it.zone == saved.zone && it.rackCode == previousCode }
-                .map { it.copy(rackCode = saved.code) }
+                .filter { it.zone == oldRack.zone && it.rackCode == oldRack.code }
+                .map { it.copy(zone = saved.zone, rackCode = saved.code) }
             if (renamedCages.isNotEmpty()) dao.upsertCages(renamedCages)
         }
     }
 
-    suspend fun deleteRack(rackId: String) {
+    suspend fun deleteRack(rackId: String): Unit = protectedWrite { deleteRackInternal(rackId) }
+
+    private suspend fun deleteRackInternal(rackId: String) {
+        val rack = dao.getRacks().singleOrNull { it.id == rackId } ?: error("笼架不存在")
+        require(dao.getCages().none { it.zone == rack.zone && (it.rackCode == rack.code ||
+            (it.rackCode.isBlank() && CageLayoutHelper.resolvePhysicalRack(it.id, it.zone) == rack.code)) }) {
+            "笼架仍有笼位，请先移动笼位"
+        }
         dao.deleteRack(rackId)
+        recordAudit("DELETE_RACK", emptyList(), details = "删除空笼架 ${rack.code}")
     }
 
-    suspend fun upsertCage(cage: Cage) {
+    suspend fun upsertCage(cage: Cage): Unit = protectedWrite {
         val zone = cage.zone.ifBlank { dao.getSettings()?.defaultZone ?: "104副楼二楼鼠房" }
         val rackCode = cage.rackCode.ifBlank { CageLayoutHelper.resolvePhysicalRack(cage.id, zone) }
         dao.upsertCage(CageEntity.fromDomain(cage.copy(zone = zone, rackCode = rackCode)))
     }
 
-    suspend fun deleteCage(cageId: String) {
+    suspend fun deleteCage(cageId: String): Unit = protectedWrite { deleteCageInternal(cageId) }
+
+    private suspend fun deleteCageInternal(cageId: String) {
+        require(dao.getCageById(cageId) != null) { "笼位不存在" }
+        require(dao.getMice().none { it.cageId.equals(cageId, true) } &&
+            dao.getLitters().none { it.cageId.equals(cageId, true) }) { "笼位仍关联小鼠或出生窝，请先移动关联记录" }
         dao.deleteCage(cageId)
         recordAudit(ActionType.DELETE_CAGE, emptyList(), targetCage = cageId, details = "删除笼位 $cageId")
     }
 
-    suspend fun assignCagesToZone(cageIds: List<String>, targetZone: String) {
+    suspend fun assignCagesToZone(cageIds: List<String>, targetZone: String): Unit = protectedWrite { assignCagesToZoneInternal(cageIds, targetZone) }
+
+    private suspend fun assignCagesToZoneInternal(cageIds: List<String>, targetZone: String) {
         if (cageIds.isEmpty()) return
+        require(dao.getZones().any { it.name == targetZone } && cageIds.distinct().size == cageIds.size &&
+            cageIds.all { dao.getCageById(it) != null }) { "目标分区不存在或笼位列表无效，未执行" }
         val updated = cageIds.mapNotNull { id ->
             val c = dao.getCageById(id) ?: return@mapNotNull null
             c.copy(zone = targetZone, rackCode = CageLayoutHelper.resolvePhysicalRack(c.id, targetZone))
@@ -610,19 +698,32 @@ class ColonyRepository(
         }
     }
 
-    suspend fun moveCageToRack(cageId: String, zone: String, newRackCode: String) {
-        val cage = dao.getCageById(cageId) ?: return
+    suspend fun moveCageToRack(cageId: String, zone: String, newRackCode: String): Unit = protectedWrite { moveCageToRackInternal(cageId, zone, newRackCode) }
+
+    private suspend fun moveCageToRackInternal(cageId: String, zone: String, newRackCode: String) {
+        val cage = dao.getCageById(cageId) ?: error("笼位不存在")
+        require(dao.getZones().any { it.name == zone }) { "目标分区不存在" }
         dao.upsertCage(cage.copy(zone = zone, rackCode = newRackCode))
+        recordAudit(ActionType.TRANSFER_CAGE, emptyList(), targetCage = cageId, details = "移动笼位 $cageId 至 $zone / $newRackCode")
     }
 
-    suspend fun swapOrMoveCage(sourceCageId: String, targetCageId: String, zone: String, targetRackCode: String) {
-        val src = dao.getCageById(sourceCageId)?.toDomain() ?: return
+    suspend fun swapOrMoveCage(sourceCageId: String, targetCageId: String, zone: String, targetRackCode: String): Unit = protectedWrite { swapOrMoveCageInternal(sourceCageId, targetCageId, zone, targetRackCode) }
+
+    private suspend fun swapOrMoveCageInternal(sourceCageId: String, targetCageId: String, zone: String, targetRackCode: String) {
+        require(sourceCageId.isNotBlank() && targetCageId.isNotBlank() && !sourceCageId.equals(targetCageId, true)) { "源笼与目标笼无效或相同" }
+        val src = dao.getCageById(sourceCageId)?.toDomain() ?: error("源笼不存在")
+        require(dao.getZones().any { it.name == zone }) { "目标分区不存在" }
         val dst = dao.getCageById(targetCageId)?.toDomain()
         val now = nowIso()
         val allMice = dao.getMice()
         val srcMice = allMice.filter { it.cageId.equals(sourceCageId, ignoreCase = true) }
         val dstMice = if (dst != null) allMice.filter { it.cageId.equals(targetCageId, ignoreCase = true) } else emptyList()
-
+        val litters = dao.getLitters()
+        val srcLitters = litters.filter { it.cageId.equals(sourceCageId, true) }
+        val dstLitters = litters.filter { it.cageId.equals(targetCageId, true) }
+        require(dst != null || (allMice.none { it.cageId.equals(targetCageId, true) } && dstLitters.isEmpty())) {
+            "目标编号存在孤儿关联，请先核对"
+        }
         if (dst == null) {
             dao.upsertCage(CageEntity.fromDomain(src.copy(id = targetCageId, zone = zone, rackCode = targetRackCode)))
             dao.deleteCage(sourceCageId)
@@ -635,6 +736,8 @@ class ColonyRepository(
                     dstMice.map { it.copy(cageId = sourceCageId, updatedAt = now) }
             )
         }
+        val movedLitters = srcLitters.map { it.copy(cageId = targetCageId, zone = dst?.zone ?: zone) } + dstLitters.map { it.copy(cageId = sourceCageId, zone = src.zone) }
+        if (movedLitters.isNotEmpty()) dao.upsertLitters(movedLitters)
         recordAudit(
             ActionType.TRANSFER_CAGE,
             (srcMice + dstMice).map { it.id },
@@ -645,7 +748,9 @@ class ColonyRepository(
 
     // ==================== Litters & Weaning ====================
 
-    suspend fun upsertLitter(litter: Litter) {
+    suspend fun upsertLitter(litter: Litter): Unit = protectedWrite { upsertLitterInternal(litter) }
+
+    private suspend fun upsertLitterInternal(litter: Litter) {
         val normId = normalizeLitterId(litter.id).ifBlank { getLitterStartInfo().nextSuggestion }
         ensureCageExists(litter.cageId, litter.zone)
         val saved = litter.copy(
@@ -656,7 +761,9 @@ class ColonyRepository(
         recordAudit(ActionType.ADD_LITTER, emptyList(), targetCage = saved.cageId, targetLitter = saved.id, details = "保存窝记录 L${saved.id} (${saved.birthCount}只)")
     }
 
-    suspend fun adjustLitterCounts(litterId: String, newRemaining: Int?, deadDelta: Int): Boolean {
+    suspend fun adjustLitterCounts(litterId: String, newRemaining: Int?, deadDelta: Int): Boolean = protectedWrite { adjustLitterCountsInternal(litterId, newRemaining, deadDelta) }
+
+    private suspend fun adjustLitterCountsInternal(litterId: String, newRemaining: Int?, deadDelta: Int): Boolean {
         val existing = dao.getLitterById(litterId) ?: return false
         val weanedCount = dao.getMice().count { normalizeLitterId(it.litterId) == normalizeLitterId(litterId) }
         val deadLong = existing.deadCount.toLong() + deadDelta
@@ -674,8 +781,15 @@ class ColonyRepository(
         return true
     }
 
-    suspend fun deleteLitter(litterId: String) {
+    suspend fun deleteLitter(litterId: String): Unit = protectedWrite { deleteLitterInternal(litterId) }
+
+    private suspend fun deleteLitterInternal(litterId: String) {
+        require(dao.getLitterById(litterId) != null) { "窝不存在" }
+        require(dao.getMice().none { normalizeLitterId(it.litterId) == normalizeLitterId(litterId) }) {
+            "出生窝仍关联已编号小鼠，不能删除历史窝记录"
+        }
         dao.deleteLitter(litterId)
+        recordAudit("DELETE_LITTER", emptyList(), targetLitter = litterId, details = "删除窝记录 $litterId")
     }
 
     suspend fun weanLitterDetailed(
@@ -683,7 +797,7 @@ class ColonyRepository(
         pups: List<PupWeanSpec>,
         eventType: String = ActionType.WEAN_LITTER,
         operatorPrompt: String = ""
-    ): AuditLog? = weanLitterInternal(litter, pups, eventType, operatorPrompt, ::allocateNextMouseIds)
+    ): AuditLog? = protectedWrite { weanLitterInternal(litter, pups, eventType, operatorPrompt, ::allocateNextMouseIdsLocked) }
 
     private suspend fun weanLitterInternal(
         litter: Litter, pups: List<PupWeanSpec>, eventType: String, operatorPrompt: String,
@@ -796,7 +910,9 @@ class ColonyRepository(
             AuditLogEntity.fromDomain(audit))
     }
 
-    suspend fun applyGenotypeSheetImport(
+    suspend fun applyGenotypeSheetImport(parsed: GenotypeSheetParseResult, geneMapping: Map<String, String>, markCullAsDead: Boolean): GenotypeSheetApplyResult = protectedWrite { applyGenotypeSheetImportInternal(parsed, geneMapping, markCullAsDead) }
+
+    private suspend fun applyGenotypeSheetImportInternal(
         parsed: GenotypeSheetParseResult,
         geneMapping: Map<String, String>,
         markCullAsDead: Boolean
@@ -900,22 +1016,32 @@ class ColonyRepository(
         return sheet
     }
 
-    suspend fun saveCageChangeSheetDraft(sheet: CageChangeSheet): CageChangeSheet {
+    suspend fun saveCageChangeSheetDraft(sheet: CageChangeSheet): CageChangeSheet = protectedWrite {
+        require(dao.getCageChangeSheets().none { it.id == sheet.id && it.status == "confirmed" }) { "已归档周单不能覆盖草稿" }
         val updated = sheet.copy(updatedAt = nowIso())
         dao.upsertCageChangeSheet(CageChangeSheetEntity.fromDomain(updated))
-        return updated
+        updated
     }
 
-    suspend fun confirmCageChangeSheet(sheet: CageChangeSheet): Pair<CageChangeSheet, String> {
+    suspend fun confirmCageChangeSheet(sheet: CageChangeSheet): Pair<CageChangeSheet, String> = protectedWrite { confirmCageChangeSheetInternal(sheet) }
+
+    private suspend fun confirmCageChangeSheetInternal(sheet: CageChangeSheet): Pair<CageChangeSheet, String> {
+        require(sheet.id.isNotBlank() && sheet.records.isNotEmpty()) { "换笼周单无有效记录" }
+        val existing = dao.getCageChangeSheets().singleOrNull { it.id == sheet.id }
+        require(existing?.status != "confirmed") { "该周单已归档，不能重复确认" }
         val confirmed = sheet.copy(status = "confirmed", updatedAt = nowIso())
         dao.upsertCageChangeSheet(CageChangeSheetEntity.fromDomain(confirmed))
         val msg = "已归档换笼周单（${confirmed.records.size} 笼）"
-        recordAudit(ActionType.UPDATE_LITTER, emptyList(), details = msg)
+        recordAudit("CONFIRM_CAGE_CHANGE_SHEET", emptyList(), details = msg)
         return confirmed to msg
     }
 
-    suspend fun deleteCageChangeSheet(id: String) {
+    suspend fun deleteCageChangeSheet(id: String): Unit = protectedWrite { deleteCageChangeSheetInternal(id) }
+
+    private suspend fun deleteCageChangeSheetInternal(id: String) {
+        require(dao.getCageChangeSheets().any { it.id == id }) { "换笼周单不存在" }
         dao.deleteCageChangeSheet(id)
+        recordAudit("DELETE_CAGE_CHANGE_SHEET", emptyList(), details = "删除换笼周单 $id")
     }
 
     // ==================== AI Pending Confirmations ====================
@@ -1236,7 +1362,7 @@ class ColonyRepository(
                     val hasUpdates = listOf("newToeId", "gender", "strain", "genotype", "cageId", "birthDate", "litterId", "status", "notes").any { p.has(it) }
                     if (targets.isNotEmpty() && hasUpdates) {
                         for (target in targets) {
-                            updateMouseFields(
+                            updateMouseFieldsInternal(
                                 mouseId = target.id,
                                 toeId = if (p.has("newToeId")) p.optString("newToeId") else null,
                                 gender = if (p.has("gender")) p.optString("gender") else null,
@@ -1257,7 +1383,7 @@ class ColonyRepository(
                     val targets = resolveActionTargets(p)
                     if (targets.isNotEmpty()) {
                         val ids = targets.map { it.id }
-                        deleteMicePermanently(ids)
+                        deleteMicePermanentlyInternal(ids)
                         logs += recordAudit(action.type, ids, details = action.summary.ifBlank { "删除 ${ids.size} 只小鼠" }, operatorPrompt = conf.originalPrompt)
                         applied++
                     }
@@ -1266,7 +1392,7 @@ class ColonyRepository(
                     val targetCage = p.optString("targetCage", p.optString("cageId"))
                     val ids = resolveActionTargets(p, p.optString("sourceCage")).map { it.id }
                     if (ids.isNotEmpty() && targetCage.isNotBlank()) {
-                        batchUpdateMice(ids, targetCage = targetCage)
+                        batchUpdateMiceInternal(ids, targetCage = targetCage)
                         logs += recordAudit(action.type, ids, targetCage, details = action.summary.ifBlank { "转移 ${ids.size} 只小鼠至 $targetCage" }, operatorPrompt = conf.originalPrompt)
                         applied++
                     }
@@ -1276,7 +1402,7 @@ class ColonyRepository(
                     val reason = p.optString("reason")
                     val ids = resolveActionTargets(p, p.optString("cageId")).map { it.id }
                     if (ids.isNotEmpty()) {
-                        markMiceDead(ids, status, reason)
+                        markMiceDeadInternal(ids, status, reason)
                         logs += recordAudit(action.type, ids, details = action.summary.ifBlank { "标记 ${ids.size} 只小鼠为 $status" }, operatorPrompt = conf.originalPrompt)
                         applied++
                     }
@@ -1284,7 +1410,7 @@ class ColonyRepository(
                 ActionType.UNMARK_DEATH -> {
                     val ids = resolveActionTargets(p).map { it.id }
                     if (ids.isNotEmpty()) {
-                        restoreMiceAlive(ids, p.optString("targetCage").ifBlank { null })
+                        restoreMiceAliveInternal(ids, p.optString("targetCage").ifBlank { null })
                         applied++
                     }
                 }
@@ -1302,7 +1428,7 @@ class ColonyRepository(
                         (lit.id.isNotBlank() && dao.getLitterById(lit.id) != null)) {
                         throw ConfirmationRejected("新窝数量、笼号无效或窝号已存在，请使用调整窝记录")
                     }
-                    upsertLitter(lit)
+                    upsertLitterInternal(lit)
                     applied++
                 }
                 ActionType.UPDATE_LITTER -> {
@@ -1321,7 +1447,7 @@ class ColonyRepository(
                     if (newRem != null && newRem.toLong() + weaned + existing.deadCount + deadDelta > Int.MAX_VALUE) {
                         throw ConfirmationRejected("窝 $lid 数量超出有效范围")
                     }
-                    if (!adjustLitterCounts(lid, newRem, deadDelta)) throw ConfirmationRejected("窝数量调整失败")
+                    if (!adjustLitterCountsInternal(lid, newRem, deadDelta)) throw ConfirmationRejected("窝数量调整失败")
                     applied++
                 }
                 ActionType.RENAME_LITTER -> {
@@ -1347,7 +1473,7 @@ class ColonyRepository(
                         (!p.has("count") && existing.birthCount - weaned - existing.deadCount != 0)) {
                         throw ConfirmationRejected("窝 $lid 无可撤销的整窝死亡记录或需要明确撤销数量")
                     }
-                    if (!adjustLitterCounts(lid, null, -count)) throw ConfirmationRejected("窝死亡撤销失败")
+                    if (!adjustLitterCountsInternal(lid, null, -count)) throw ConfirmationRejected("窝死亡撤销失败")
                     logs += recordAudit(action.type, emptyList(), existing.cageId, lid, "撤销 $count 只未编号幼鼠死亡记录", conf.originalPrompt)
                     applied++
                 }
@@ -1424,7 +1550,7 @@ class ColonyRepository(
                     val cage = dao.getCages().filter { it.id.equals(cageId, ignoreCase = true) }.singleOrNull()
                     if (cage != null && dao.getMice().none { it.cageId.equals(cage.id, ignoreCase = true) } &&
                         dao.getLitters().none { it.cageId.equals(cage.id, ignoreCase = true) }) {
-                        deleteCage(cage.id)
+                        deleteCageInternal(cage.id)
                         applied++
                     } else skipped += "笼位不存在或仍有关联小鼠/窝记录"
                 }
@@ -1434,7 +1560,7 @@ class ColonyRepository(
                     val cIds = (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
                     if (dao.getZones().any { it.name == zone } && cIds.isNotEmpty() &&
                         cIds.all { dao.getCageById(it) != null }) {
-                        assignCagesToZone(cIds, zone)
+                        assignCagesToZoneInternal(cIds, zone)
                         applied++
                     }
                 }
@@ -1450,11 +1576,16 @@ class ColonyRepository(
 
     // ==================== Import / Export / Legacy Migration ====================
 
-    suspend fun batchImportMice(
+    suspend fun batchImportMice(rows: List<ImportRowLike>, autoPrefixWithCage: Boolean = false, overwrite: Boolean = false): BatchImportSummary = protectedWrite { batchImportMiceInternal(rows, autoPrefixWithCage, overwrite) }
+
+    private suspend fun batchImportMiceInternal(
         rows: List<ImportRowLike>,
         autoPrefixWithCage: Boolean = false,
         overwrite: Boolean = false
     ): BatchImportSummary {
+        val current = dao.getMice()
+        val validation = ImportValidator.validateImportBatch(rows, current.map { it.id }, current.map { it.toeId }, autoPrefixWithCage, overwrite)
+        require(validation.errorCount == 0) { "导入含无效或重复内部 ID，未写入" }
         var imported = 0
         var updated = 0
         var skipped = 0
@@ -1468,7 +1599,7 @@ class ColonyRepository(
 
             if (existing != null) {
                 if (overwrite) {
-                    saveMouse(
+                    saveMouseInternal(
                         existing.copy(
                             toeId = row.toeId.ifBlank { existing.toeId },
                             gender = row.gender.ifBlank { existing.gender },
@@ -1482,7 +1613,7 @@ class ColonyRepository(
                             notes = row.notes.ifBlank { existing.notes },
                             updatedAt = now
                         ),
-                        isNew = false
+                        isNew = false, allocate = ::allocateNextMouseIdsLocked
                     )
                     updated++
                 } else {
@@ -1495,7 +1626,7 @@ class ColonyRepository(
                 "${row.cageId}-${row.toeId}"
             } else row.toeId
 
-            val newId = if (normId.isNotEmpty() && isInternalMouseId(normId)) normId else allocateNextMouseIds(1).first()
+            val newId = allocateNextMouseIdsLocked(1).first()
             ensureCageExists(row.cageId)
             dao.upsertMouse(
                 MouseEntity(
@@ -1516,6 +1647,7 @@ class ColonyRepository(
             )
             imported++
         }
+        if (imported + updated > 0) recordAudit("BATCH_IMPORT", emptyList(), details = "批量导入：新增 $imported，更新 $updated，跳过 $skipped")
         return BatchImportSummary(imported, updated, skipped)
     }
 
@@ -1537,15 +1669,29 @@ class ColonyRepository(
     suspend fun readProtectionSnapshot(name: String): String =
         requireNotNull(backupStore).readProtectionSnapshot(name)
 
-    suspend fun migrateLegacyJsonBackup(legacyJson: String, applyToDatabase: Boolean): LegacyMigrationReport {
+    suspend fun migrateLegacyJsonBackup(legacyJson: String, applyToDatabase: Boolean): LegacyMigrationReport =
+        if (applyToDatabase) protectedWrite { migrateLegacyInternal(legacyJson, true) } else migrateLegacyInternal(legacyJson, false)
+
+    private suspend fun migrateLegacyInternal(legacyJson: String, applyToDatabase: Boolean): LegacyMigrationReport {
+        require(legacyJson.length <= ColonyBackupStore.MAX_JSON_CHARS) { "旧备份文件过大" }
         val root = JSONObject(legacyJson)
-        val miceArr = root.optJSONArray("mice") ?: JSONArray()
-        val testsArr = root.optJSONArray("genotypeTests") ?: JSONArray()
+        val miceArr = root.getJSONArray("mice")
+        val testsArr = if (root.has("genotypeTests")) root.getJSONArray("genotypeTests") else JSONArray()
         val year = LocalDate.now().year
         var nextSeq = maxOf(
             dao.getSettings()?.nextMouseSeq ?: 1L,
             (dao.getMice().maxOfOrNull { extractInternalMouseSeq(it.id) } ?: 0L) + 1L
         )
+        val initialHighWater = nextSeq
+        val currentMouseIds = dao.getMice().map { it.id }.toSet()
+        val sourceInternalIds = (0 until miceArr.length()).mapNotNull { index ->
+            miceArr.optJSONObject(index)?.optString("id")?.trim()?.takeIf(::isInternalMouseId)?.let(::normalizeInternalMouseId)
+        }
+        val reservedIds = sourceInternalIds.toSet()
+        val incomingMax = reservedIds.maxOfOrNull(::extractInternalMouseSeq) ?: 0L
+        require(incomingMax < Long.MAX_VALUE && initialHighWater > 0 && initialHighWater < Long.MAX_VALUE) { "旧数据编号超出范围" }
+        nextSeq = maxOf(nextSeq, incomingMax + 1)
+        require(nextSeq <= Long.MAX_VALUE - miceArr.length()) { "编号超出有效范围" }
         var preserved = 0
         var assigned = 0
         val now = nowIso()
@@ -1561,8 +1707,6 @@ class ColonyRepository(
             val isInternal = isInternalMouseId(rawId)
             val newId = if (isInternal) {
                 preserved++
-                val seq = extractInternalMouseSeq(rawId)
-                if (seq >= nextSeq) nextSeq = seq + 1L
                 normalizeInternalMouseId(rawId)
             } else {
                 assigned++
@@ -1582,7 +1726,7 @@ class ColonyRepository(
                 gender = o.optString("gender", MouseGender.UNKNOWN),
                 strain = o.optString("strain"),
                 genotype = o.optString("genotype", "待鉴定"),
-                cageId = o.optString("cageId", "待分笼"),
+                cageId = o.optString("cageId", "待分笼").trim().ifBlank { "待分笼" },
                 origin = o.optString("origin", MouseOrigin.INHERITED),
                 birthDate = normalizeDateInput(o.optString("birthDate")),
                 litterId = normalizeLitterId(o.optString("litterId")),
@@ -1595,6 +1739,11 @@ class ColonyRepository(
 
         val onlyDupGroups = dupToeGroups.filterValues { it.size > 1 }
         val anomalies = mutableListOf<LegacyMigrationAnomaly>()
+        val conflicts = sourceInternalIds.filter { it in currentMouseIds || extractInternalMouseSeq(it) < initialHighWater }
+        if (reservedIds.size != sourceInternalIds.size || conflicts.isNotEmpty()) {
+            anomalies += LegacyMigrationAnomaly("internal_id_conflict", "", conflicts.joinToString(), conflicts,
+                "旧备份内部 ID 重复、已占用或低于当前流水号，不能覆盖/重用")
+        }
         val migratedTests = mutableListOf<GenotypeTestEntity>()
 
         for (i in 0 until testsArr.length()) {
@@ -1614,7 +1763,11 @@ class ColonyRepository(
                     )
                     refMouse
                 }
-                else -> refMouse
+                else -> {
+                    anomalies += LegacyMigrationAnomaly("unresolved_reference", testId, refMouse, emptyList(),
+                        "旧鉴定记录引用的小鼠不在本次备份，禁止猜测")
+                    refMouse
+                }
             }
             migratedTests += GenotypeTestEntity(
                 id = testId,
@@ -1633,22 +1786,31 @@ class ColonyRepository(
             )
         }
 
-        if (applyToDatabase) {
-            dao.clearMice()
-            dao.clearGenotypeTests()
-            if (migratedMice.isNotEmpty()) {
-                migratedMice.map { it.cageId }.distinct().forEach { ensureCageExists(it) }
-                dao.upsertMice(migratedMice)
-            }
-            if (migratedTests.isNotEmpty()) {
-                dao.upsertGenotypeTests(migratedTests)
-            }
-            updateSettings { it.copy(nextMouseSeq = maxOf(it.nextMouseSeq, nextSeq)) }
+        val currentTestIds = dao.getGenotypeTests().map { it.id }.toSet()
+        if (migratedTests.map { it.id }.distinct().size != migratedTests.size || migratedTests.any { it.id.isBlank() || it.id in currentTestIds }) {
+            anomalies += LegacyMigrationAnomaly("test_id_conflict", "", "", emptyList(), "旧鉴定记录主键重复或已存在")
+        }
+        val knownLitterIds = dao.getLitters().map { normalizeLitterId(it.id) }.toSet()
+        if (migratedMice.any { it.litterId.isNotBlank() && normalizeLitterId(it.litterId) !in knownLitterIds }) {
+            anomalies += LegacyMigrationAnomaly("missing_litter", "", "", emptyList(), "旧小鼠档案关联未迁移的出生窝，请先核对")
+        }
+        val structurallyValid = migratedMice.size == miceArr.length() && migratedTests.size == testsArr.length() &&
+            migratedMice.map { it.id }.distinct().size == migratedMice.size &&
+            migratedMice.isNotEmpty()
+        val mayApply = structurallyValid && anomalies.isEmpty()
+        if (applyToDatabase && mayApply) {
+            migratedMice.map { it.cageId }.distinct().forEach { ensureCageExists(it) }
+            dao.upsertMice(migratedMice)
+            if (migratedTests.isNotEmpty()) dao.upsertGenotypeTests(migratedTests)
+            val settings = dao.getSettings()?.toDomain() ?: SystemSettings()
+            dao.upsertSettings(SystemSettingsEntity.fromDomain(settings.copy(nextMouseSeq = maxOf(settings.nextMouseSeq, nextSeq))))
+            recordAudit("LEGACY_IMPORT", migratedMice.map { it.id }, details = "合并历史档案 ${migratedMice.size} 只，鉴定 ${migratedTests.size} 条；未清空已有记录")
         }
 
-        val summary = "共解析 ${miceArr.length()} 只小鼠（保留内部 ID $preserved 只，新分配 $assigned 只，重号组 ${onlyDupGroups.size}，异常引用 ${anomalies.size}）"
+        val summary = "共解析 ${miceArr.length()} 只小鼠（保留内部 ID $preserved 只，新分配 $assigned 只，重号组 ${onlyDupGroups.size}，异常引用 ${anomalies.size}）" +
+            if (applyToDatabase && !mayApply) "；存在未解决数据异常，未写入任何记录" else if (applyToDatabase) "；已合并，原有记录保留" else "；仅预览"
         return LegacyMigrationReport(
-            validationPassed = migratedMice.size == miceArr.length(),
+            validationPassed = mayApply,
             sourceMouseCount = miceArr.length(),
             migratedMouseCount = migratedMice.size,
             preservedInternalIds = preserved,

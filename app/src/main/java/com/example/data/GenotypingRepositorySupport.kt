@@ -1,12 +1,21 @@
 package com.example.data
 
+import androidx.room.withTransaction
 import java.time.LocalDate
 import java.util.UUID
 
 class GenotypingRepositorySupport(
     private val colonyDao: ColonyDao,
-    private val genotypingDao: GenotypingDao
+    private val genotypingDao: GenotypingDao,
+    private val database: MouseLabDatabase? = null,
+    private val backupStore: ColonyBackupStore? = null
 ) {
+    private suspend fun <T> protectedWrite(block: suspend () -> T): T {
+        val db = requireNotNull(database) { "鉴定操作需要事务数据库" }
+        val backup = requireNotNull(backupStore) { "鉴定操作需要保护快照" }
+        return db.withTransaction { backup.saveProtectionSnapshot(); block() }
+    }
+
     suspend fun seedIfEmpty() {
         if (genotypingDao.getGenes().isEmpty()) {
             val (genes, versions) = SeedData.defaultGenesAndVersions()
@@ -66,7 +75,15 @@ class GenotypingRepositorySupport(
         genotypingDao.upsertGene(GeneEntity.fromDomain(gene.copy(currentVersionId = versionId, updatedAt = nowIso())))
     }
 
-    suspend fun deleteGene(geneId: String) {
+    suspend fun deleteGene(geneId: String): Unit = protectedWrite {
+        require(genotypingDao.getGenes().any { it.id == geneId }) { "基因不存在" }
+        require(genotypingDao.getBatches().none { batch ->
+            geneId in batch.toDomain().selectedGeneIds ||
+                genotypingDao.getSamplesForBatch(batch.id).any { geneId in it.toDomain().recommendedGeneIds } ||
+                genotypingDao.getTasksForBatch(batch.id).any { it.geneId == geneId } ||
+                genotypingDao.getInterpretationsForBatch(batch.id).any { it.geneId == geneId }
+        }) { "该基因已有鉴定批次或历史记录，不能删除" }
+        genotypingDao.deleteVersionsForGene(geneId)
         genotypingDao.deleteGene(geneId)
     }
 
@@ -182,9 +199,20 @@ class GenotypingRepositorySupport(
         return added
     }
 
-    suspend fun removeSampleFromBatch(batchId: String, sampleId: String) {
+    suspend fun removeSampleFromBatch(batchId: String, sampleId: String): Unit = protectedWrite {
+        val batch = genotypingDao.getBatchById(batchId)?.toDomain() ?: error("鉴定批次不存在")
+        val sample = genotypingDao.getSampleById(sampleId)?.takeIf { it.batchId == batchId } ?: error("样本不属于本批次")
+        require(sample.clipStatus == GenotypingStatuses.CLIP_UNCLIPPED && sample.clippedAt.isBlank() &&
+            genotypingDao.getTasksForBatch(batchId).none { task ->
+                sampleId in task.toDomain().sampleIds || genotypingDao.getGelImagesForTask(task.id).any { gel ->
+                    genotypingDao.getLaneMappingsForGel(gel.id).any { it.sampleId == sampleId }
+                }
+            } &&
+            genotypingDao.getInterpretationsForBatch(batchId).none { it.sampleId == sampleId } &&
+            genotypingDao.getConfirmationsForBatch(batchId).none { it.mouseId == sample.mouseId }) {
+            "已取样或已关联实验/鉴定记录的样本不能删除，请保留历史"
+        }
         genotypingDao.deleteSample(sampleId)
-        val batch = genotypingDao.getBatchById(batchId)?.toDomain() ?: return
         genotypingDao.upsertBatch(GenotypingBatchEntity.fromDomain(batch.copy(updatedAt = nowIso())))
     }
 
@@ -474,9 +502,14 @@ class GenotypingRepositorySupport(
         genotypingDao.upsertGelImage(PCRGelImageEntity.fromDomain(gel))
     }
 
-    suspend fun deleteGelImage(gelId: String) {
+    suspend fun deleteGelImage(gelId: String): Unit = protectedWrite {
+        val task = genotypingDao.getBatches().flatMap { genotypingDao.getTasksForBatch(it.id) }
+            .singleOrNull { t -> genotypingDao.getGelImagesForTask(t.id).any { it.id == gelId } }
+            ?: error("胶图不存在或缺少关联任务")
+        require(genotypingDao.getInterpretationsForTask(task.id).isEmpty()) { "该任务已有人工判读记录，不能删除胶图" }
         genotypingDao.deleteMappingsForGel(gelId)
         genotypingDao.deleteGelImage(gelId)
+        // Keep original image file; snapshot can restore it.
     }
 
     suspend fun saveLaneMappings(gelId: String, mappings: List<PCRLaneMapping>) {
@@ -602,6 +635,10 @@ class GenotypingRepositorySupport(
         targetMouseIds: Set<String>? = null,
         acceptConflicts: Boolean = false,
         operator: String = "实验员"
+    ): BatchConfirmationResult = protectedWrite { confirmBatchResultsInternal(batchId, targetMouseIds, acceptConflicts, operator) }
+
+    private suspend fun confirmBatchResultsInternal(
+        batchId: String, targetMouseIds: Set<String>?, acceptConflicts: Boolean, operator: String
     ): BatchConfirmationResult {
         val previews = buildConfirmationPreviews(batchId)
         val filtered = if (targetMouseIds != null) previews.filter { targetMouseIds.contains(it.mouseId) } else previews
@@ -637,11 +674,9 @@ class GenotypingRepositorySupport(
                 skippedCount++
                 continue
             }
-            val mouseEnt = colonyDao.getMouseById(conf.mouseId)
-            if (mouseEnt != null) {
-                miceToUpdate += mouseEnt.copy(genotype = conf.afterGenotype, updatedAt = now)
-                affectedIds += mouseEnt.id
-            }
+            val mouseEnt = colonyDao.getMouseById(conf.mouseId) ?: error("鉴定结果引用的小鼠不存在，整批未写入")
+            miceToUpdate += mouseEnt.copy(genotype = conf.afterGenotype, updatedAt = now)
+            affectedIds += mouseEnt.id
             val done = conf.copy(
                 confirmed = true,
                 conflictAccepted = conf.hasConflict && acceptConflicts,

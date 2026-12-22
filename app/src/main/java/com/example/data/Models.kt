@@ -1217,6 +1217,7 @@ object ImportValidator {
     ): ImportBatchValidation {
         val existingInternalSet = existingMouseIds.map { it.trim().uppercase(Locale.ROOT) }.filter { it.isNotEmpty() }.toSet()
         val existingToeSet = existingToeIds.map { toeKey(it) }.filter { it.isNotEmpty() }.toSet()
+        val seenInternalIds = mutableSetOf<String>()
         val seenToeKeys = mutableSetOf<String>()
         val dupToeIds = mutableSetOf<String>()
         var errorCount = 0
@@ -1229,6 +1230,10 @@ object ImportValidator {
             if (normId.isNotEmpty()) {
                 if (!isInternalMouseId(normId)) {
                     errors += "内部 ID 格式无效（应为 M-YYYY-NNNNNN 或留空自动生成）"
+                } else if (!seenInternalIds.add(normId)) {
+                    errors += "同一内部 ID 在本批重复，不能重复覆盖"
+                } else if (!existingInternalSet.contains(normId)) {
+                    errors += "内部 ID 不在当前数据库；新增请留空，由系统分配，历史备份请走恢复/迁移"
                 } else if (existingInternalSet.contains(normId) && !overwriteByInternalId) {
                     warnings += "内部 ID 已存在且未勾选覆盖，将跳过"
                 }

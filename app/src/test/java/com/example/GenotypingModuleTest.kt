@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AssayTypeOption
+import com.example.data.ColonyBackupStore
 import com.example.data.ColonyRepository
 import com.example.data.GelInterpretationValidator
 import com.example.data.Gene
@@ -66,7 +67,7 @@ class GenotypingModuleTest {
         context = ApplicationProvider.getApplicationContext()
         dbFile = File(context.filesDir, "genotyping_test_${UUID.randomUUID()}.db")
         db = openDb(dbFile)
-        repo = ColonyRepository(db.colonyDao(), db.genotypingDao())
+        repo = ColonyRepository(db.colonyDao(), db.genotypingDao(), db, ColonyBackupStore(db, File(dbFile.absolutePath + ".files")))
         runBlocking {
             repo.ensureSeeded()
         }
@@ -78,6 +79,7 @@ class GenotypingModuleTest {
         if (this::dbFile.isInitialized && dbFile.exists()) dbFile.delete()
         File("${dbFile.absolutePath}-wal").delete()
         File("${dbFile.absolutePath}-shm").delete()
+        File(dbFile.absolutePath + ".files").deleteRecursively()
     }
 
     private fun openDb(file: File): MouseLabDatabase {
@@ -451,7 +453,7 @@ class GenotypingModuleTest {
 
             val migDb = openDb(migFile)
             try {
-                val migRepo = ColonyRepository(migDb.colonyDao(), migDb.genotypingDao())
+                val migRepo = ColonyRepository(migDb.colonyDao(), migDb.genotypingDao(), migDb, ColonyBackupStore(migDb, File(migFile.absolutePath + ".files")))
                 migRepo.ensureSeeded()
                 val preserved = migRepo.getMiceSnapshot().single()
                 assertEquals("M-2026-000101", preserved.id)

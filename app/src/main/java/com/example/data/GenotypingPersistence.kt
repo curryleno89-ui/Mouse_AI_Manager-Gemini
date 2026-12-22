@@ -943,6 +943,9 @@ interface GenotypingDao {
     @Query("SELECT * FROM gene_assay_versions WHERE geneId = :geneId ORDER BY versionNumber DESC")
     suspend fun getVersionsForGene(geneId: String): List<GeneAssayVersionEntity>
 
+    @Query("DELETE FROM gene_assay_versions WHERE geneId = :geneId")
+    suspend fun deleteVersionsForGene(geneId: String)
+
     @Query("SELECT * FROM gene_assay_versions WHERE id = :id")
     suspend fun getVersionById(id: String): GeneAssayVersionEntity?
 

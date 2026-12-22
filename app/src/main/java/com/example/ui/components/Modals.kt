@@ -315,8 +315,12 @@ fun NewMouseDialog(
                                         )
                                     }
                                     scope.launch {
-                                        viewModel.batchImportMice(rows, autoPrefix = false, overwrite = false)
-                                        onDismiss()
+                                        try {
+                                            viewModel.batchImportMice(rows, autoPrefix = false, overwrite = false)
+                                            onDismiss()
+                                        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                                            viewModel.showNotice("导入失败：${e.localizedMessage}")
+                                        }
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -735,8 +739,12 @@ fun DataCenterDialog(
                             Button(
                                 onClick = {
                                     scope.launch {
-                                        viewModel.batchImportMice(parsedRows, autoPrefixWithCage, overwriteExisting)
-                                        onDismiss()
+                                        try {
+                                            viewModel.batchImportMice(parsedRows, autoPrefixWithCage, overwriteExisting)
+                                            onDismiss()
+                                        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                                            viewModel.showNotice("导入失败：${e.localizedMessage}")
+                                        }
                                     }
                                 },
                                 enabled = parsedRows.isNotEmpty() && validation.errorCount == 0,

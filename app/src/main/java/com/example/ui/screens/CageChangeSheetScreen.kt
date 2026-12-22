@@ -83,6 +83,7 @@ import com.example.ui.theme.SlateSurface
 import com.example.ui.theme.SlateSurfaceContainer
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -235,8 +236,12 @@ fun CageChangeSheetScreen(
                             OutlinedButton(
                                 onClick = {
                                     scope.launch {
-                                        activeSheet = viewModel.saveCageChangeDraft(currentSheet)
-                                        viewModel.showNotice("换笼草稿已保存")
+                                        try {
+                                            activeSheet = viewModel.saveCageChangeDraft(currentSheet)
+                                            viewModel.showNotice("换笼草稿已保存")
+                                        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                                            viewModel.showNotice("保存失败：${e.localizedMessage}")
+                                        }
                                     }
                                 },
                                 modifier = Modifier.weight(1f).heightIn(min = 44.dp)
@@ -256,9 +261,13 @@ fun CageChangeSheetScreen(
                             Button(
                                 onClick = {
                                     scope.launch {
-                                        val (confirmed, msg) = viewModel.confirmCageChangeSheet(currentSheet)
-                                        activeSheet = confirmed
-                                        viewModel.showNotice(msg)
+                                        try {
+                                            val (confirmed, msg) = viewModel.confirmCageChangeSheet(currentSheet)
+                                            activeSheet = confirmed
+                                            viewModel.showNotice(msg)
+                                        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                                            viewModel.showNotice("归档失败：${e.localizedMessage}")
+                                        }
                                     }
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccent, contentColor = SlateSurface),
