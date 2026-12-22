@@ -21,12 +21,6 @@ jobs:
     timeout-minutes: 40
 
     steps:
-      - name: Check release signing availability
-        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/mouselab-v22-local' && contains(github.event.head_commit.message, '[publish-v2.2]')
-        env:
-          READY: ${{ secrets.MOUSELAB_V21_KEYSTORE_BASE64 != '' && secrets.MOUSELAB_V21_KEYSTORE_PASSWORD != '' && secrets.MOUSELAB_V21_KEY_ALIAS != '' && secrets.MOUSELAB_V21_KEY_PASSWORD != '' }}
-        run: test "$READY" = true
-
       - name: Check out source
         uses: actions/checkout@v4
         with:
@@ -98,6 +92,19 @@ jobs:
 
       - name: Run all Android unit tests
         run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
+
+      - name: Report failed test cases
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          for path in Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"):
+              for case in ElementTree.parse(path).iter("testcase"):
+                  for failure in case.findall("failure") + case.findall("error"):
+                      print(case.get("classname"), case.get("name"), failure.get("type"))
+                      print((failure.text or "").splitlines()[:4])
+          PY
 
       - name: Verify test counts and publish summary
         shell: bash
