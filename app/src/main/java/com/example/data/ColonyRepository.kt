@@ -487,8 +487,10 @@ class ColonyRepository(
         litterId: String? = null,
         status: String? = null,
         notes: String? = null,
-        strainId: String? = null
-    ): Unit = protectedWrite { updateMouseFieldsInternal(mouseId, toeId, gender, strain, genotype, cageId, birthDate, litterId, status, notes, strainId) }
+        strainId: String? = null,
+        purpose: String? = null,
+        lifeStage: String? = null
+    ): Unit = protectedWrite { updateMouseFieldsInternal(mouseId, toeId, gender, strain, genotype, cageId, birthDate, litterId, status, notes, strainId, purpose, lifeStage) }
 
     private suspend fun updateMouseFieldsInternal(
         mouseId: String,
@@ -501,13 +503,17 @@ class ColonyRepository(
         litterId: String? = null,
         status: String? = null,
         notes: String? = null,
-        strainId: String? = null
+        strainId: String? = null,
+        purpose: String? = null,
+        lifeStage: String? = null
     ) {
         val existing = dao.getMouseById(mouseId)?.toDomain() ?: error("小鼠档案已不存在")
         val newCage = if (cageId != null) ensureCageExists(cageId)?.id ?: "待分笼" else existing.cageId
         val updated = existing.copy(
             toeId = toeId?.let { normalizeToeId(it) } ?: existing.toeId,
             gender = gender ?: existing.gender,
+            purpose = purpose?.trim() ?: existing.purpose,
+            lifeStage = lifeStage?.trim() ?: existing.lifeStage,
             strain = strain ?: existing.strain,
             strainId = strainId ?: if (strain == null || strain == existing.strain) existing.strainId else "",
             genotype = genotype ?: existing.genotype,
@@ -1740,6 +1746,8 @@ class ColonyRepository(
                         existing.copy(
                             toeId = row.toeId.ifBlank { existing.toeId },
                             gender = row.gender.ifBlank { existing.gender },
+                            purpose = row.purpose.trim().ifEmpty { existing.purpose },
+                            lifeStage = row.lifeStage.trim().ifEmpty { existing.lifeStage },
                             strainId = if (row.strain.isBlank()) existing.strainId else row.strainId,
                             strain = row.strain.ifBlank { existing.strain },
                             genotype = row.genotype.ifBlank { existing.genotype },
@@ -1774,6 +1782,8 @@ class ColonyRepository(
                     gender = row.gender.ifBlank { MouseGender.UNKNOWN },
                     strain = row.strain,
                     strainId = row.strainId,
+                    purpose = row.purpose.trim(),
+                    lifeStage = row.lifeStage.trim(),
                     genotype = row.genotype.ifBlank { "待鉴定" },
                     cageId = cage,
                     origin = row.origin.ifBlank { MouseOrigin.BORN_HERE },

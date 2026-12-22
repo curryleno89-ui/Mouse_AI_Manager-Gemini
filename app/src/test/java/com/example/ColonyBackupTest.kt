@@ -100,6 +100,39 @@ class ColonyBackupTest {
         assertEquals("历史", db.colonyDao().getMouseById(mouse.id)?.genotype)
     }
 
+    @Test fun classificationSurvivesJsonZipAndV7RestoresWithoutGuessing(): Unit = runBlocking {
+        val m = repo.saveMouse(Mouse(toeId = "0007", purpose = "留种", lifeStage = "育成期",
+            strain = "C57", strainId = "c57", genotype = "原始文本", cageId = "E1"), true)
+        val json = backup.export()
+        val zip = File(root, "classification.zip")
+        backup.exportZip(zip)
+        val old = JSONObject(json).put("schemaVersion", 7)
+        old.getJSONObject("tables").getJSONArray("mice").let { rows ->
+            repeat(rows.length()) { i ->
+                rows.getJSONObject(i).remove("purpose")
+                rows.getJSONObject(i).remove("lifeStage")
+            }
+        }
+        repo.restoreFullBackupJson(old.toString())
+        val migrated = requireNotNull(db.colonyDao().getMouseById(m.id))
+        assertEquals(listOf("", "", "c57", "原始文本", "0007"), listOf(migrated.purpose,
+            migrated.lifeStage, migrated.strainId, migrated.genotype, migrated.toeId))
+        repo.restoreFullBackupFile(zip)
+        assertEquals(MouseEntity.fromDomain(m), db.colonyDao().getMouseById(m.id))
+        repo.updateMouseFields(m.id, purpose = "", lifeStage = "")
+        repo.restoreFullBackupJson(json)
+        assertEquals(MouseEntity.fromDomain(m), db.colonyDao().getMouseById(m.id))
+    }
+
+    @Test fun importedClassificationIsOptionalAndRoundTripsFlatCsv() {
+        val m = Mouse(toeId = "003", purpose = "项目甲", lifeStage = "观察期")
+        val csv = DataCenterExporter.buildFlatCsv(listOf(m), emptyList())
+        val row = ImportValidator.parseCsvOrJsonImportRows(csv).single()
+        assertEquals("项目甲", row.purpose)
+        assertEquals("观察期", row.lifeStage)
+        assertEquals("", ImportValidator.parseCsvOrJsonImportRows("剪趾编号,性别\n003,M").single().purpose)
+    }
+
     @Test fun v6JsonImportsUnmappedText(): Unit = runBlocking {
         val old = JSONObject(backup.export()).put("schemaVersion", 6)
         val tables = old.getJSONObject("tables")
@@ -213,7 +246,7 @@ class ColonyBackupTest {
         val b = repo.createCage(Cage(id = "ZZ99", zone = zone, rackCode = "2"))
         val mouse = repo.saveMouse(Mouse(toeId = "scope", cageId = CageIdentity.explicit(b.id)), true)
         val json = backup.export()
-        assertEquals(7, JSONObject(json).getInt("schemaVersion"))
+        assertEquals(8, JSONObject(json).getInt("schemaVersion"))
         repo.restoreFullBackupJson(json)
         assertEquals(a.label, dao.getCageById(a.id)?.label)
         assertEquals(b.label, dao.getCageById(b.id)?.label)

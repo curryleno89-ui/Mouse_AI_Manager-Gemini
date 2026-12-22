@@ -207,7 +207,9 @@ data class MouseEntity(
     val notes: String,
     val createdAt: String,
     val updatedAt: String,
-    @ColumnInfo(defaultValue = "''") val strainId: String = ""
+    @ColumnInfo(defaultValue = "''") val strainId: String = "",
+    @ColumnInfo(defaultValue = "''") val purpose: String = "",
+    @ColumnInfo(defaultValue = "''") val lifeStage: String = ""
 ) {
     fun toDomain(resolveZone: (String) -> String = { "" }): Mouse = Mouse(
         id = id,
@@ -215,6 +217,8 @@ data class MouseEntity(
         gender = gender,
         strain = strain,
         strainId = strainId,
+        purpose = purpose,
+        lifeStage = lifeStage,
         genotype = genotype,
         cageId = cageId,
         origin = origin,
@@ -234,6 +238,8 @@ data class MouseEntity(
             gender = m.gender,
             strain = m.strain,
             strainId = m.strainId,
+            purpose = m.purpose,
+            lifeStage = m.lifeStage,
             genotype = m.genotype,
             cageId = m.cageId,
             origin = m.origin,
@@ -856,7 +862,7 @@ interface ColonyDao {
         PCRInterpretationEntity::class,
         GenotypeConfirmationEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 abstract class MouseLabDatabase : RoomDatabase() {
@@ -1285,13 +1291,21 @@ abstract class MouseLabDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensureColumn(db, "mice", "purpose", "TEXT NOT NULL DEFAULT ''")
+                ensureColumn(db, "mice", "lifeStage", "TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
             MIGRATION_3_4,
             MIGRATION_4_5,
             MIGRATION_5_6,
-            MIGRATION_6_7
+            MIGRATION_6_7,
+            MIGRATION_7_8
         )
 
         fun getInstance(context: Context): MouseLabDatabase {

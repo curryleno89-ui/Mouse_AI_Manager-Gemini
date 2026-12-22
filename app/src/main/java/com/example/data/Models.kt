@@ -183,7 +183,9 @@ data class Mouse(
     val createdAt: String = "",
     val updatedAt: String = "",
     val zone: String = "",
-    val strainId: String = ""
+    val strainId: String = "",
+    val purpose: String = "",
+    val lifeStage: String = ""
 )
 
 @Immutable
@@ -505,7 +507,9 @@ data class ImportRowLike(
     val litterId: String = "",
     val status: String = MouseStatus.ALIVE,
     val notes: String = "",
-    val strainId: String = ""
+    val strainId: String = "",
+    val purpose: String = "",
+    val lifeStage: String = ""
 )
 
 @Immutable
@@ -1034,7 +1038,7 @@ object DataCenterExporter {
     fun buildFlatCsv(mice: List<Mouse>, cages: List<Cage>): String {
         val cageMap = cages.associateBy { it.id.uppercase(Locale.ROOT) }
         val sb = StringBuilder("\uFEFF")
-        sb.appendLine("内部唯一ID,剪趾编号,性别,品系,基因型,当前笼号,分区,物理笼架,窝号,出生日期,状态,备注,笼位内部ID")
+        sb.appendLine("内部唯一ID,剪趾编号,性别,品系,基因型,当前笼号,分区,物理笼架,窝号,出生日期,状态,备注,笼位内部ID,用途,阶段")
         for (m in mice) {
             val c = cageMap[m.cageId.uppercase(Locale.ROOT)]
             val zone = m.zone.ifBlank { c?.zone.orEmpty() }
@@ -1042,7 +1046,7 @@ object DataCenterExporter {
             sb.appendLine(
                 listOf(
                     m.id, m.toeId, m.gender, m.strain, m.genotype, c?.let(CageIdentity::display) ?: m.cageId,
-                    zone, rack, m.litterId, m.birthDate, m.status, m.notes, m.cageId
+                    zone, rack, m.litterId, m.birthDate, m.status, m.notes, m.cageId, m.purpose, m.lifeStage
                 ).joinToString(",") { csvEscape(it) }
             )
         }
@@ -1069,7 +1073,7 @@ object DataCenterExporter {
     fun buildCageChangeSheetCsv(sheet: CageChangeSheet): String {
         val sb = StringBuilder("\uFEFF")
         sb.appendLine("鼠房,${csvEscape(sheet.room)},笼架,${csvEscape(sheet.rackCode)},日期,${csvEscape(sheet.dateStart)},第${sheet.weekNo}周,换笼人,${csvEscape(sheet.operator)}")
-        sb.appendLine("笼号,笼架,现有情况,本周操作,新窝号,新生幼鼠数,死亡数,核对状态,备注,笼位内部ID")
+        sb.appendLine("笼号,笼架,现有情况,本周操作,新窝号,新生幼鼠数,死亡数,核对状态,备注,笼位内部ID,用途,阶段")
         for (r in sheet.records) {
             sb.appendLine(
                 listOf(
@@ -1144,6 +1148,8 @@ object ImportValidator {
                         mouseId = obj.optString("mouseId").ifBlank { obj.optString("id") },
                         toeId = obj.optString("toeId").ifBlank { obj.optString("剪趾编号") },
                         gender = obj.optString("gender").ifBlank { obj.optString("性别", MouseGender.UNKNOWN) },
+                        purpose = obj.optString("purpose").ifBlank { obj.optString("用途") }.trim(),
+                        lifeStage = obj.optString("lifeStage").ifBlank { obj.optString("阶段") }.trim(),
                         strain = obj.optString("strain").ifBlank { obj.optString("品系") },
                         genotype = obj.optString("genotype").ifBlank { obj.optString("基因型", "待鉴定") },
                         cageId = obj.optString("cageId").ifBlank { obj.optString("当前笼号", "待分笼") },
@@ -1200,6 +1206,8 @@ object ImportValidator {
         val idIdx = colIndex("内部唯一id", "mouseid", "internalid", "id")
         val toeIdx = colIndex("剪趾编号", "toeid", "编号")
         val genderIdx = colIndex("性别", "gender")
+        val purposeIdx = colIndex("用途", "purpose")
+        val stageIdx = colIndex("阶段", "lifeStage")
         val strainIdx = colIndex("品系", "strain")
         val genoIdx = colIndex("基因", "genotype")
         val cageIdx = colIndex("当前笼号", "笼", "cage")
@@ -1220,6 +1228,8 @@ object ImportValidator {
                 toeId = cols.at(toeIdx),
                 gender = cols.at(genderIdx, MouseGender.UNKNOWN),
                 strain = cols.at(strainIdx),
+                purpose = cols.at(purposeIdx),
+                lifeStage = cols.at(stageIdx),
                 genotype = cols.at(genoIdx, "待鉴定"),
                 cageId = cols.at(cageKeyIdx).takeIf { it.isNotBlank() }?.let(CageIdentity::explicit) ?: cols.at(cageIdx, "待分笼"),
                 origin = cols.at(originIdx, MouseOrigin.BORN_HERE),

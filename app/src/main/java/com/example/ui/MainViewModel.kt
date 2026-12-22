@@ -301,10 +301,14 @@ class MainViewModel(
         litterId: String? = null,
         status: String? = null,
         notes: String? = null,
-        strainId: String? = null
+        strainId: String? = null,
+        purpose: String? = null,
+        lifeStage: String? = null
     ) {
         repository.updateMouseFields(
             strainId = strainId,
+            purpose = purpose,
+            lifeStage = lifeStage,
             mouseId = mouseId,
             toeId = toeId,
             gender = gender,

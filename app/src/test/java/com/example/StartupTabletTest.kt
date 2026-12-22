@@ -65,7 +65,7 @@ class StartupTabletTest {
 
     @Test
     @Config(sdk = [36], qualifiers = "w1280dp-h800dp-land")
-    fun legacyV4DatabaseWithoutNewColumnsMigratesToV7OnTabletLaunch(): Unit = runBlocking {
+    fun legacyV4DatabaseWithoutNewColumnsMigratesToV8OnTabletLaunch(): Unit = runBlocking {
         val dbFile = context.getDatabasePath("mouselab_ai.db")
         dbFile.parentFile?.mkdirs()
 
@@ -128,7 +128,7 @@ class StartupTabletTest {
     }
 
     @Test
-    fun productionFirstLaunchIsEmptyAndV7SchemaValid(): Unit = runBlocking {
+    fun productionFirstLaunchIsEmptyAndV8SchemaValid(): Unit = runBlocking {
         val db = MouseLabDatabase.getInstance(context)
         val repository = com.example.data.ColonyRepository(db.colonyDao(), db.genotypingDao(), db,
             com.example.data.ColonyBackupStore(db, context.filesDir))
@@ -146,7 +146,25 @@ class StartupTabletTest {
             assertTrue(it.getString(0).isNotBlank())
             assertTrue(it.getString(0) != "a1e243444ccd7a3421408c9faf335173")
         }
-        assertEquals(7, db.openHelper.writableDatabase.version)
+        assertEquals(8, db.openHelper.writableDatabase.version)
+    }
+
+    @Test fun v7OnDiskLeavesClassificationBlankAndKeepsHistoricalIdentity(): Unit = runBlocking {
+        val db = MouseLabDatabase.getInstance(context)
+        val original = com.example.data.MouseEntity.fromDomain(com.example.data.Mouse(
+            id = "M-2026-000107", toeId = "007", strainId = "c57", strain = "C57", genotype = "未测",
+            status = "配繁", notes = "历史记录"))
+        db.colonyDao().upsertMouse(original)
+        MouseLabDatabase.closeAndResetInstance()
+        SQLiteDatabase.openDatabase(context.getDatabasePath("mouselab_ai.db").absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { raw ->
+            raw.execSQL("ALTER TABLE mice DROP COLUMN purpose")
+            raw.execSQL("ALTER TABLE mice DROP COLUMN lifeStage")
+            raw.execSQL("UPDATE room_master_table SET identity_hash='d1719977447998222842778db823e66a' WHERE id=42")
+            raw.version = 7
+        }
+        val upgraded = MouseLabDatabase.getInstance(context)
+        assertEquals(original, upgraded.colonyDao().getMice().single())
+        assertEquals(8, upgraded.openHelper.writableDatabase.version)
     }
 
     @Test fun v6OnDiskPreservesFreeText(): Unit = runBlocking {
@@ -155,6 +173,8 @@ class StartupTabletTest {
             com.example.data.Mouse(id = "M000001", strain = "旧称", genotype = "未测")))
         MouseLabDatabase.closeAndResetInstance()
         SQLiteDatabase.openDatabase(context.getDatabasePath("mouselab_ai.db").absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use { raw ->
+            raw.execSQL("ALTER TABLE mice DROP COLUMN purpose")
+            raw.execSQL("ALTER TABLE mice DROP COLUMN lifeStage")
             raw.execSQL("ALTER TABLE mice DROP COLUMN strainId")
             raw.execSQL("ALTER TABLE system_settings DROP COLUMN strainLibraryJson")
             raw.execSQL("UPDATE room_master_table SET identity_hash='7d9866192fe08c1f123ca4505cebcbb9' WHERE id=42")
@@ -162,7 +182,7 @@ class StartupTabletTest {
         }
         val upgraded = MouseLabDatabase.getInstance(context)
         val m = upgraded.colonyDao().getMice().single()
-        assertEquals(7, upgraded.openHelper.writableDatabase.version)
+        assertEquals(8, upgraded.openHelper.writableDatabase.version)
         assertEquals(listOf("旧称", "未测", ""), listOf(m.strain, m.genotype, m.strainId))
     }
 
@@ -186,7 +206,7 @@ class StartupTabletTest {
             raw.version = 5
         }
         val upgraded = MouseLabDatabase.getInstance(context)
-        assertEquals(7, upgraded.openHelper.writableDatabase.version)
+        assertEquals(8, upgraded.openHelper.writableDatabase.version)
         assertEquals("D'1", upgraded.colonyDao().getCageById("D'1")?.label)
         assertEquals("D'1", upgraded.colonyDao().getMouseById(mouse.id)?.cageId)
         assertEquals("D'1", upgraded.colonyDao().getLitters().single().cageId)

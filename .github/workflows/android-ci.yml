@@ -87,8 +87,8 @@ jobs:
           JSON
           fi
 
-      - name: Verify AI, strain, backup and migration regressions
-        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests '*AiAssistantRegressionTest' --tests '*ColonyBackupTest' --tests '*StartupTabletTest' --tests '*GenotypingModuleTest'
+      - name: Verify classification, AI, strain, backup and migration regressions
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests '*DirectMutationSafetyTest' --tests '*AiAssistantRegressionTest' --tests '*ColonyBackupTest' --tests '*StartupTabletTest' --tests '*GenotypingModuleTest'
 
       - name: Run all Android unit tests
         run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
@@ -149,6 +149,14 @@ jobs:
           for table, column in [("mice", "strainId"), ("system_settings", "strainLibraryJson")]:
               entity = next(e for e in latest["entities"] if e["tableName"] == table)
               assert any(f["columnName"] == column and f["notNull"] for f in entity["fields"])
+          new_files = list(Path("app/schemas").rglob("8.json"))
+          assert len(new_files) == 1
+          current = json.loads(new_files[0].read_text())["database"]
+          assert current["version"] == 8 and len(current["entities"]) == 21
+          mice = next(e for e in current["entities"] if e["tableName"] == "mice")
+          for key in ("purpose", "lifeStage"):
+              field = next(f for f in mice["fields"] if f["columnName"] == key)
+              assert field["notNull"] and field["affinity"] == "TEXT" and field["defaultValue"] == "''"
           print("ROOM_SCHEMA_BEGIN")
           print(new_files[0].read_text())
           print("ROOM_SCHEMA_END")
@@ -209,7 +217,7 @@ jobs:
       - name: Upload Room schema
         uses: actions/upload-artifact@v4
         with:
-          name: room-schema-v7
+          name: room-schema-v8
           path: app/schemas/
           if-no-files-found: error
           retention-days: 30
