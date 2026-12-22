@@ -10,7 +10,7 @@
 - 恢复 Android CI：全量单元测试通过后自动构建并上传离线验证 APK。
 - AI 确认支持窝编号建档、离乳分笼与撤销未编号幼鼠死亡；新增 6 项回归测试。
 ### Fixed
-- 直接高危写入事务及保护快照；整笼同步迁移窝、保护有关联的删除、阻止周单重复归档、拒绝内部 ID 复用；旧 JSON 非破坏性导入（等待 CI）。
+- 直接高危写入事务及保护快照；整笼同步迁移窝、保护有关联的删除、阻止周单重复归档、拒绝内部 ID 复用；旧 JSON 非破坏性导入（已通过 CI）。
 - 默认操作人及分区可编辑、流水号只读；复核冲突提供明确人工确认并防止过期写入；调整逐只建档数量不清除既有行。
 - 未实现的 AI 动作不再写虚假成功审计；重复/已取消确认单不再重复执行；兼容窝数量更新字段。
 - 修复 PCR 配液损耗：每 10 管反应增加 1 份公共 Mix，向上取整；Marker 不计入配液；保存历史计算快照与原始体积，非布局编辑不重算。
@@ -18,6 +18,7 @@
 - 严格按内部 ID 或真实剪趾号消歧，不再猜测不存在的 ID、不同状态的重复号或错误来源笼；拒绝无效候选与不完整批量目标。
 - 接通窝号事务化重命名，保持小鼠内部 ID、关联及历史快照；新增 4 项回归测试。
 ### Verification
+- 第八批 CI 50959407869：86 项全绿，0 失败、0 错误、0 跳过；APK 构建和报告上传成功。[CI](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50959407869) · [离线 APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50959407869/artifacts/17505816734)。
 - 第七批 CI 50956640312：80 项全绿（0 失败、0 错误、0 跳过），APK 构建和报告上传成功。[CI](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50956640312) · [离线 APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50956640312/artifacts/17504962597)。
 - 第六批 CI 50848960009：74 项测试全部通过（0 失败、0 错误、0 跳过），APK 构建、报告上传成功。[CI](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50848960009) · [离线 APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50848960009/artifacts/17459930171)。
 - 第四批 CI 50839937047：68 项全绿，APK 构建成功；第五批 CI 50840370784：69 项全绿，0 失败、0 错误、0 跳过，APK 上传成功。
