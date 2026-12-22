@@ -825,7 +825,7 @@ class MouseAiParser {
             .replace(";", "\n")
 
         val lineSegments = normalizedText.split(Regex("""\n+""")).map { it.trim() }.filter { it.isNotEmpty() }
-        val actionVerbRe = Regex("""(?:录入|建卡|建档|新增|新建|加入|补入|放入|登记|换笼|换到|移到|转到|放到|调到|移至|调至|转移|调换|死亡|处死|淘汰|出生(?!日期|时间|年月日)|生了|产[下仔]|更新|修改|改为|改成|变成|调整|数量|改名为|重命名|撤销|取消|恢复|复活|解除|撤回|离乳|分笼|盘点|生成|删除)""")
+        val actionVerbRe = Regex("""(?:录入|建卡|建档|新增|新建|加入|补入|放入|登记|换笼|换到|移到|转到|放到|调到|移至|调至|转移|调换|死亡|处死|淘汰|出生(?!日期|时间|年月日)|生了|产[下仔]|更新|修改|改为|改成|变成|调整|数量|改名为|重命名|撤销|取消|恢复|复活|解除|撤回|离乳|分笼|盘点|生成|删除|取材|取样|采样|剪尾)""")
 
         val mergedSegments = mutableListOf<String>()
         for (seg in lineSegments) {
@@ -1123,7 +1123,9 @@ class MouseAiParser {
         // 7. Genotyping sampling and experimental tissue sampling are distinct.
         if (Regex("""(?:取样|采样|剪尾)""").containsMatchIn(seg) &&
             Regex("""(?:基因鉴定|复核|剪尾)""").containsMatchIn(seg) && !seg.contains("取材")) {
-            val ids = parseToeOrIdRefs(seg)
+            val targetText = seg.substring(0, Regex("""(?:基因鉴定|复核|剪尾|取材|取样|采样)""").find(seg)!!.range.first)
+                .trim().removePrefix("对").removePrefix("给").trim()
+            val ids = parseToeOrIdRefs(targetText)
             if (ids.isNotEmpty()) {
                 return listOf(ProposedAction(
                     id = newActId(), type = ActionType.REGENOTYPE_SAMPLE,
@@ -1133,7 +1135,9 @@ class MouseAiParser {
             }
         }
         if (Regex("""(?:取材|取样|采样)""").containsMatchIn(seg)) {
-            val ids = parseToeOrIdRefs(seg)
+            val targetText = seg.substring(0, Regex("""(?:基因鉴定|复核|剪尾|取材|取样|采样)""").find(seg)!!.range.first)
+                .trim().removePrefix("对").removePrefix("给").trim()
+            val ids = parseToeOrIdRefs(targetText)
             if (ids.isNotEmpty()) {
                 val siteMatch = Regex("""(?:取材|取样|采样)\s*([\u4e00-\u9fa5A-Za-z]{2,12}?)(?:组织|样本|部位)""").find(seg)
                 val site = siteMatch?.groupValues?.get(1) ?: ""
