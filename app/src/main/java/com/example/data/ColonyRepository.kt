@@ -1415,6 +1415,10 @@ class ColonyRepository(
                     val ids = mutableListOf<String>()
                     val miceArr = p.optJSONArray("mice")
                     val toeIdsArr = p.optJSONArray("toeIds") ?: p.optJSONArray("mouseIds")
+                    val listedCount = maxOf(miceArr?.length() ?: 0, toeIdsArr?.length() ?: 0)
+                    val requested = p.optInt("count", if (listedCount > 0) listedCount else 1)
+                    if (requested !in 1..1000 || (listedCount > 0 && requested != listedCount))
+                        throw ConfirmationRejected("批量建档数量无效或与列表不符")
                     val defaultGender = p.optString("gender", MouseGender.UNKNOWN).ifBlank { MouseGender.UNKNOWN }
                     val defaultStrain = p.optString("strain")
                     val defaultGeno = p.optString("genotype", "待鉴定").ifBlank { "待鉴定" }
@@ -1485,7 +1489,7 @@ class ColonyRepository(
                         }
                     }
                     if (ids.isNotEmpty()) {
-                        logs += recordAudit(action.type, ids, cage, details = action.summary.ifBlank { "批量录入 ${ids.size} 只小鼠至 $cage" }, operatorPrompt = conf.originalPrompt)
+                        logs += recordAudit(action.type, ids, existingCageReference(cage)?.id ?: "待分笼", details = action.summary.ifBlank { "批量录入 ${ids.size} 只小鼠至 $cage" }, operatorPrompt = conf.originalPrompt)
                         applied++
                     }
                 }

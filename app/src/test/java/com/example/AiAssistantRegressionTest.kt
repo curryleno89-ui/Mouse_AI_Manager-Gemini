@@ -277,6 +277,25 @@ class AiAssistantRegressionTest {
     }
 
     @Test
+    fun offlineEntryKeepsPaddedRangesAndRejectsContradictoryCounts() = runTest {
+        repo.ensureSeeded()
+        val parser = MouseAiParser()
+        val scope = AssistantScope(repo.getMiceSnapshot(), repo.getAssistantCages(), "全部分区")
+        val draft = scope.prepare(parser, parser.parseWithRuleEngine("E1笼新增3只雄鼠007-009"))
+        val payload = draft.actions.single().payloadObj()
+        assertEquals(listOf("007", "008", "009"), List(3) { payload.getJSONArray("toeIds").getString(it) })
+        assertEquals(MouseGender.M, payload.getString("gender"))
+        assertEquals("@E1", payload.getString("cageId"))
+        assertTrue(parser.parseWithRuleEngine("E1新增2只007-009").hasClarificationNeeded)
+        val mouse = repo.saveMouse(Mouse(toeId = "0007", cageId = "E1"), true)
+        val edit = AssistantScope(repo.getMiceSnapshot(), scope.cages, scope.zone).prepare(parser, parser.parseWithRuleEngine("把0007剪趾号改为0009"))
+        assertEquals("0009", edit.actions.single().payloadObj().getString("newToeId"))
+        repo.savePendingConfirmation(edit)
+        assertTrue(repo.executeConfirmation(edit).committed)
+        assertEquals("0009", db.colonyDao().getMouseById(mouse.id)?.toeId)
+    }
+
+    @Test
     fun sameLabelSourceRequiresExplicitCageBeforeResolvingToe() = runTest {
         repo.ensureSeeded()
         val zone = db.colonyDao().getSettings()!!.defaultZone
@@ -345,6 +364,10 @@ class AiAssistantRegressionTest {
         val parsed = parser.decodeOnline(prompt, """{"actions":[$valid]}""", DeepSeek.MODEL).getOrThrow()
         assertEquals("pending", parsed.status)
         assertEquals(DeepSeek.MODEL, parsed.modelUsed)
+        val omitted = parser.decodeOnline(prompt,
+            """{"actions":[{"type":"transfer_cage","payload":{"sourceCage":"E1","targetCage":"E3"}}]}""",
+            DeepSeek.MODEL).getOrThrow()
+        assertTrue(AssistantScope(emptyList(), emptyList(), "").prepare(parser, omitted).hasClarificationNeeded)
         for (bad in listOf("null", "{}", """{"type":"unknown","payload":{"id":"X"}}""",
             """{"type":"transfer_cage","payload":{"_targets":{}}}""")) {
             assertTrue(parser.decodeOnline(prompt, """{"actions":[$valid,$bad]}""", DeepSeek.MODEL).isFailure)

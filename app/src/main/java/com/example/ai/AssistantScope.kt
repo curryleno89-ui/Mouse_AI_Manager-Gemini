@@ -10,7 +10,16 @@ class AssistantScope(val mice: List<Mouse>, val cages: List<Cage>, val zone: Str
     private val ordered = mice.sortedByDescending { it.zone == zone }
 
     fun prepare(parser: MouseAiParser, conf: PendingConfirmation): PendingConfirmation {
-        val actions = conf.actions.map { prepareAction(parser, it) }
+        val actions = conf.actions.map { action ->
+            val p = JSONObject(action.payloadJson)
+            val whole = action.type == ActionType.TRANSFER_CAGE && p.has("sourceCage") &&
+                listOf("mouseId", "mouseIds", "toeId", "toeIds").none { p.has(it) }
+            if (whole && conf.parseSource == "ai" &&
+                !Regex("全部|整笼|所有|全笼").containsMatchIn(conf.originalPrompt)) {
+                action.copy(needsClarification = true, missingFields = listOf("mouseIds"),
+                    clarificationPrompt = "未明确整笼转移，请补充个体编号或重新解析。")
+            } else prepareAction(parser, action)
+        }
         return conf.copy(actions = actions, hasClarificationNeeded = actions.any { it.needsClarification })
     }
 
@@ -18,10 +27,15 @@ class AssistantScope(val mice: List<Mouse>, val cages: List<Cage>, val zone: Str
         val p = JSONObject(action.payloadJson)
         p.remove("ambiguousCandidates")
         p.remove("_locations")
+        p.remove("_targets")
         p.remove("_occupants")
+        if (p.length() == 0 || action.type == ActionType.TRANSFER_CAGE && p.optString("targetCage").isBlank()) {
+            return action.copy(needsClarification = true, missingFields = action.missingFields + "payload",
+                clarificationPrompt = action.clarificationPrompt.ifBlank { "操作参数不完整，请核对目标笼或重新输入。" })
+        }
         val fields = when (action.type) {
             ActionType.TRANSFER_CAGE -> listOf("sourceCage", "targetCage")
-            ActionType.MARK_DEATH, ActionType.START_BREEDING, ActionType.END_BREEDING,
+            ActionType.UPDATE_MOUSE, ActionType.MARK_DEATH, ActionType.START_BREEDING, ActionType.END_BREEDING,
             ActionType.CREATE_MOUSE, ActionType.BATCH_CAGE_ENTRY, ActionType.ADD_LITTER -> listOf("cageId")
             else -> emptyList()
         }
@@ -34,6 +48,7 @@ class AssistantScope(val mice: List<Mouse>, val cages: List<Cage>, val zone: Str
                 else CageIdentity.normalizeLabel(CageIdentity.display(it)) == CageIdentity.normalizeLabel(ref)
             }.sortedByDescending { it.zone == zone }
             if (matches.size > 1) {
+                if (locations.length() > 0) p.put("_locations", locations)
                 val choices = JSONArray()
                 matches.forEach { c ->
                     choices.put(JSONObject().put("cageId", c.id).put("displayLabel", CageIdentity.qualified(c)))
@@ -87,11 +102,22 @@ class AssistantScope(val mice: List<Mouse>, val cages: List<Cage>, val zone: Str
     fun choose(parser: MouseAiParser, conf: PendingConfirmation, actionId: String, query: String, id: String): PendingConfirmation {
         val act = conf.actions.singleOrNull { it.id == actionId } ?: return conf
         if (!query.startsWith("cage:")) {
+            val before = act.payloadObj()
+            val old = before.optJSONObject("_targets")
+            old?.keys()?.forEach { mid ->
+                val m = mice.find { it.id == mid } ?: return conf
+                if (old.optJSONArray(mid)?.toString() != JSONArray(listOf(m.toeId, m.cageId, m.status, m.updatedAt)).toString()) return conf
+            }
             val next = parser.resolvePendingActionCandidate(conf, actionId, query, id, mice)
             if (next == conf) return conf
             return next.copy(actions = next.actions.map { if (it.id == actionId) freeze(it) else it })
         }
         val p = act.payloadObj()
+        val locations = p.optJSONObject("_locations")
+        locations?.keys()?.forEach { field ->
+            val previous = byId[p.optString(field).removePrefix("@")] ?: return conf
+            if (locations.optString(field) != CageIdentity.qualified(previous)) return conf
+        }
         val group = p.optJSONArray("ambiguousCandidates")?.optJSONObject(0) ?: return conf
         val list = group.getJSONArray("candidates")
         val cage = byId[id] ?: return conf

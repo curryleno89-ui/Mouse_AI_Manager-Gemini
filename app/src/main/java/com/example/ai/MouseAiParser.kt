@@ -8,7 +8,6 @@ import com.example.data.CageIdentity
 import com.example.data.PendingConfirmation
 import com.example.data.ProposedAction
 import com.example.data.buildNumberedIds
-import com.example.data.formatMouseDisambiguationHint
 import com.example.data.genderDisplay
 import com.example.data.isInternalMouseId
 import com.example.data.isMouseAlive
@@ -239,16 +238,24 @@ class MouseAiParser {
                 }
                 val payload = JSONObject(payloadJson)
                 require(payload.length() > 0 && payload.keys().asSequence().none { it.startsWith("_") || it == "ambiguousCandidates" })
+                if (type == ActionType.BATCH_CAGE_ENTRY) {
+                    require(payload.has("count") || listOf("mice", "toeIds", "mouseIds").any {
+                        (payload.optJSONArray(it)?.length() ?: 0) > 0
+                    })
+                }
                 val mfArr = obj.optJSONArray("missingFields")
-                val missing = if (mfArr != null) (0 until mfArr.length()).map { mfArr.optString(it) } else emptyList()
+                val missing = if (mfArr != null) (0 until mfArr.length()).map { mfArr.optString(it) }
+                    else emptyList()
+                val required = if (obj.optBoolean("needsClarification") && missing.isEmpty())
+                    listOf("modelClarification") else missing
                 parsedActions.add(
                     ProposedAction(
                         id = newActId(),
                         type = type,
                         summary = obj.optString("summary", "待确认操作"),
                         payloadJson = payloadJson,
-                        missingFields = missing,
-                        needsClarification = missing.isNotEmpty() || obj.optBoolean("needsClarification", false),
+                        missingFields = required,
+                        needsClarification = required.isNotEmpty(),
                         clarificationPrompt = obj.optString("clarificationPrompt", ""),
                         warning = obj.optString("warning", "")
                     )
@@ -342,6 +349,7 @@ class MouseAiParser {
         put("gender", m.gender)
         put("genotype", m.genotype)
         put("status", m.status)
+        put("updatedAt", m.updatedAt)
         put(
             "displayLabel",
             (if (zone.isNotBlank() && m.zone == zone) "当前区 · " else "") +
@@ -532,7 +540,10 @@ class MouseAiParser {
             else {
                 val candidates = group.optJSONArray("candidates") ?: JSONArray()
                 (0 until candidates.length()).any { index ->
-                    candidates.optJSONObject(index)?.optString("mouseId")?.equals(chosen.id, ignoreCase = true) == true
+                    val row = candidates.optJSONObject(index)
+                    row != null && row.optString("mouseId").equals(chosen.id, true) &&
+                        row.optString("toeId") == chosen.toeId && row.optString("cageId") == chosen.cageId &&
+                        row.optString("status") == chosen.status && row.optString("updatedAt") == chosen.updatedAt
                 }
             }
         }
@@ -749,6 +760,8 @@ class MouseAiParser {
                 eu == up || (digits.isNotEmpty() && eu.replace(Regex("""\D"""), "") == digits)
             }
         }
+        val leading = Regex("""^([12]?[A-Za-z]'?\d{1,3})(?=笼|新增|建档|录入|加入|补入|登记)""").find(seg)
+        if (leading != null && !isExcluded(leading.groupValues[1])) return leading.groupValues[1].uppercase()
         val explicit = Regex("""(?:笼位在|笼位同样在|笼位|移入|放入|调到|换到|转到|转至|到|在|于|出生在|生于)\s*([12]?[A-Za-z]'?\d{1,3})\b""", RegexOption.IGNORE_CASE).find(seg)
         if (explicit != null && !isExcluded(explicit.groupValues[1])) {
             return explicit.groupValues[1].uppercase()
@@ -933,6 +946,15 @@ class MouseAiParser {
         val seg = p.replace(Regex("""^第[一二三四五六七八九十0-9]+[行条项篇位组段次批][：:]\s*""", RegexOption.IGNORE_CASE), "").trim()
         if (seg.isEmpty()) return emptyList()
 
+        // Keep explicit source and toe together. Never interpret the rack number as a toe.
+        val scopedStatus = Regex("""(?:在)?([12]?[A-Za-z]'?\d{1,3})笼的?\s*(?:剪趾号|编号|小鼠)?(\d{1,4})号?(?:小鼠)?\s*(?:已|登记)?死亡[。！]?""").matchEntire(seg)
+        if (scopedStatus != null) {
+            val (from, toe) = scopedStatus.destructured
+            return listOf(ProposedAction(id = newActId(), type = ActionType.MARK_DEATH,
+                summary = "登记 $from 笼 $toe 号已死亡",
+                payloadJson = JSONObject().put("cageId", from.uppercase())
+                    .put("mouseIds", JSONArray(listOf(toe))).toString()))
+        }
         val scopedMove = Regex("""(?:请)?(?:把|将)?(?:从|由)?\s*([12]?[A-Za-z][\'’]?\d{1,3})(?:\s+|\s*笼的?|的)\s*(?:剪趾号|编号|小鼠)?\s*(\d{1,4})号?\s*(?:小鼠)?\s*(?:调|移|转|换|转移|移动|调笼)(?:到|至|入)\s*([12]?[A-Za-z][\'’]?\d{1,3})笼?[。！]?""").matchEntire(seg)
         if (scopedMove != null) {
             val (from, toe, to) = scopedMove.destructured
@@ -982,7 +1004,7 @@ class MouseAiParser {
                     summary = "将小鼠 $targetRef 剪趾编号修改为「${nextToe.ifBlank { "空" }}」",
                     payloadJson = JSONObject().apply {
                         put("mouseIds", JSONArray(listOf(targetRef)))
-                        put("toeId", nextToe)
+                        put("newToeId", nextToe)
                     }.toString()
                 )
             )
@@ -1236,12 +1258,19 @@ class MouseAiParser {
             if (Regex("""(?:录入|新增|增加|建卡|建档|登记|加入|补入)""").containsMatchIn(seg)) {
                 val cid = extractCageId(seg) ?: "待分笼"
                 val stripped = seg.replace(Regex("""(?:基因型|品系|出生日期)[^；;，,。]+"""), " ")
+                    .replace(Regex("""(?:录入|新增|增加|建卡|建档|登记|加入|补入|雄性?|雌性?|母鼠|公鼠|小鼠|编号|剪趾号)"""), " ")
                     .replace(Regex("""([12]?[A-Za-z]'?\d{1,3})\s*笼?"""), " ")
                 val unnumbered = Regex("""未编号""").containsMatchIn(seg)
                 val countMatch = Regex("""(\d+|[一二两三四五六七八九十]+)\s*只""").find(stripped)
-                val explicitCount = parseNumberValue(countMatch?.groupValues?.get(1))
+                val explicitCount = countMatch?.let { parseNumberValue(it.groupValues[1]) ?: 0 }
                 val strippedForRefs = if (countMatch != null) stripped.replace(countMatch.value, " ") else stripped
                 val toeRefs = if (unnumbered) emptyList() else parseToeOrIdRefs(strippedForRefs, preserveDuplicates = true)
+                if (explicitCount != null && (explicitCount !in 1..1000 ||
+                        toeRefs.size > 1 && explicitCount != toeRefs.size)) {
+                    return listOf(ProposedAction(id = newActId(), type = ActionType.BATCH_CAGE_ENTRY,
+                        summary = "建档数量待核对", needsClarification = true, missingFields = listOf("count"),
+                        clarificationPrompt = "数量超出范围或与编号列表不符，请核对后重新解析。"))
+                }
                 val finalCount = when {
                     toeRefs.isNotEmpty() -> max(toeRefs.size, explicitCount ?: toeRefs.size)
                     explicitCount != null && explicitCount > 0 -> explicitCount
@@ -1249,8 +1278,8 @@ class MouseAiParser {
                 }
                 if (finalCount > 0) {
                     val gender = when {
-                        Regex("""雄性|公鼠|♂""").containsMatchIn(seg) -> "M"
-                        Regex("""雌性|母鼠|♀""").containsMatchIn(seg) -> "F"
+                        Regex("""雄性|雄鼠|公鼠|♂""").containsMatchIn(seg) -> "M"
+                        Regex("""雌性|雌鼠|母鼠|♀""").containsMatchIn(seg) -> "F"
                         else -> ""
                     }
                     val finalToes = if (toeRefs.size == 1 && finalCount > 1) {

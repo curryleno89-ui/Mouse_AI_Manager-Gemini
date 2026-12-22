@@ -178,7 +178,7 @@ fun AiAssistantPanel(
                     onPromptChange = onPromptChange,
                     aiState = aiState,
                     onSubmitDeepSeek = onSubmitDeepSeek,
-                onSubmitGemini = onSubmitGemini,
+                    onSubmitGemini = onSubmitGemini,
                     onSubmitRuleEngine = onSubmitRuleEngine,
                     onOpenTemplates = onOpenTemplates,
                     onDismissError = onDismissError,

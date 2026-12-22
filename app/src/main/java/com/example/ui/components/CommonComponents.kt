@@ -127,6 +127,12 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VioletAccent
 import java.time.LocalDate
 
+private fun visibleActionParams(action: ProposedAction): String {
+    val p = action.payloadObj()
+    listOf("_targets", "_locations", "_occupants", "ambiguousCandidates").forEach { p.remove(it) }
+    return p.toString()
+}
+
 @Composable
 fun StatusPill(text: String, color: Color, modifier: Modifier = Modifier) {
     Surface(
@@ -891,11 +897,9 @@ fun ConfirmationReviewDialog(
                                     }
                                 }
                                 Text(
-                                    "参数：${act.payloadJson}",
+                                    "参数：" + visibleActionParams(act),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = TextMuted,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = TextMuted
                                 )
                             }
                         }
@@ -927,7 +931,7 @@ fun ConfirmationReviewDialog(
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            if (confirmation.hasClarificationNeeded) "请先消歧选择个体"
+                            if (confirmation.hasClarificationNeeded) "请先核对待澄清项"
                             else "确认写入 (${confirmation.actions.size})"
                         )
                     }
@@ -938,7 +942,7 @@ fun ConfirmationReviewDialog(
 
     editingAction?.let { act ->
         var summary by remember(act) { mutableStateOf(act.summary) }
-        var payloadJson by remember(act) { mutableStateOf(act.payloadJson) }
+        var payloadJson by remember(act) { mutableStateOf(visibleActionParams(act)) }
         AlertDialog(
             onDismissRequest = { editingAction = null },
             title = { Text("微调操作参数 (${act.type})") },
