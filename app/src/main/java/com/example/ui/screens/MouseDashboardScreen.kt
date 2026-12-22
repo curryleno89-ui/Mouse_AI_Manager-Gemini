@@ -63,6 +63,10 @@ import androidx.compose.ui.unit.dp
 import com.example.data.CageIdentity
 import com.example.data.ColonySnapshot
 import com.example.data.Mouse
+import com.example.data.MouseField
+import com.example.data.matchesCategories
+import com.example.data.categorySummary
+import com.example.ui.components.ClassificationFilters
 import com.example.data.MouseGender
 import com.example.data.MouseIncompleteHelper
 import com.example.data.ageInDays
@@ -117,7 +121,8 @@ fun MouseDashboardScreen(
         listOf("全部分区") + colony.zones.map { it.name }.distinct()
     }
 
-    val filtered = remember(colony.mice, selectedZone, search, genderFilter, statusFilter, incompleteOnly, sortBy, pinnedSet) {
+    var categories by remember { mutableStateOf(emptyMap<MouseField, String>()) }
+    val baseMice = remember(colony.mice, colony.cages, selectedZone, search, genderFilter, statusFilter, incompleteOnly, sortBy, pinnedSet) {
         val q = search.trim().lowercase()
         colony.mice.filter { m ->
             (selectedZone == "全部分区" || m.zone == selectedZone) &&
@@ -131,7 +136,7 @@ fun MouseDashboardScreen(
                 (!incompleteOnly || MouseIncompleteHelper.isIncomplete(m)) &&
                 (q.isEmpty() || m.id.lowercase().contains(q) || m.toeId.lowercase().contains(q) ||
                     toeMatches(m.toeId, q) || (m.cageId.lowercase().contains(q) || CageIdentity.labelFor(colony.cages, m.cageId).lowercase().contains(q)) ||
-                    m.genotype.lowercase().contains(q) || m.strain.lowercase().contains(q) || m.litterId.lowercase().contains(q))
+                    m.categorySummary().contains(q, true) || m.genotype.lowercase().contains(q) || m.strain.lowercase().contains(q) || m.litterId.lowercase().contains(q))
         }.sortedWith { a, b ->
             val pinCmp = (b.id in pinnedSet).compareTo(a.id in pinnedSet)
             if (pinCmp != 0) pinCmp
@@ -146,7 +151,8 @@ fun MouseDashboardScreen(
         }
     }
 
-    val hasExtraFilter = genderFilter != "ALL" || statusFilter != "ALIVE" || incompleteOnly || sortBy != "id"
+    val filtered = remember(baseMice, categories) { baseMice.filter { it.matchesCategories(categories) } }
+    val hasExtraFilter = categories.isNotEmpty() || genderFilter != "ALL" || statusFilter != "ALIVE" || incompleteOnly || sortBy != "id"
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (selectedIds.isNotEmpty()) {
@@ -261,7 +267,7 @@ fun MouseDashboardScreen(
                         onValueChange = { search = it },
                         placeholder = {
                             Text(
-                                "搜索剪趾号 / 内部ID / 笼号 / 基因型 / 品系 / 窝号",
+                                "搜索编号、笼位、品系、基因型、用途或实验",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -279,8 +285,14 @@ fun MouseDashboardScreen(
                         modifier = Modifier.fillMaxWidth().testTag("dashboard_search_input")
                     )
 
+                    if (!showMoreFilters && categories.isNotEmpty()) {
+                        Text(categories.entries.joinToString(" · ") { (field, value) ->
+                            field.title + " " + value.ifBlank { "未分类" }
+                        }, style = MaterialTheme.typography.labelMedium)
+                    }
                     AnimatedVisibility(visible = showMoreFilters) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ClassificationFilters(baseMice, categories) { categories = it }
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 val statusItems = listOf("ALIVE" to "在笼存活", "ALL" to "全部", "BREEDING" to "配繁种鼠", "ARCHIVE" to "已死亡/取材")
                                 items(statusItems) { (k, lbl) ->
@@ -352,7 +364,9 @@ fun MouseDashboardScreen(
                                     MouseStatusBadge(m.status)
                                     StatusPill(CageIdentity.labelFor(colony.cages, m.cageId), EmeraldAccent)
                                 }
-                                Text("${m.strain} · ${m.genotype}", style = MaterialTheme.typography.bodySmall)
+                                Text(m.strain + " · " + m.genotype, style = MaterialTheme.typography.bodySmall)
+                                Text(m.categorySummary().ifEmpty { "用途与阶段 · 未分类" },
+                                    style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                 Text(
                                     buildString {
                                         append("ID:${m.id}")

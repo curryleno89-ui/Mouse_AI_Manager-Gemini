@@ -157,6 +157,16 @@ jobs:
           for key in ("purpose", "lifeStage"):
               field = next(f for f in mice["fields"] if f["columnName"] == key)
               assert field["notNull"] and field["affinity"] == "TEXT" and field["defaultValue"] == "''"
+          assert current["identityHash"] == "c03a2981d628c8b90954e80830a3d45c"
+          new_files = list(Path("app/schemas").rglob("9.json"))
+          assert len(new_files) == 1
+          v9 = json.loads(new_files[0].read_text())["database"]
+          assert v9["version"] == 9 and len(v9["entities"]) == 21
+          mice9 = next(e for e in v9["entities"] if e["tableName"] == "mice")
+          assert {f["columnName"] for f in mice9["fields"]} == {f["columnName"] for f in mice["fields"]} | {"breedingRole", "plannedExperiment"}
+          for key in ("breedingRole", "plannedExperiment"):
+              field = next(f for f in mice9["fields"] if f["columnName"] == key)
+              assert field["notNull"] and field["affinity"] == "TEXT" and field["defaultValue"] == "''"
           print("ROOM_SCHEMA_BEGIN")
           print(new_files[0].read_text())
           print("ROOM_SCHEMA_END")
@@ -217,7 +227,7 @@ jobs:
       - name: Upload Room schema
         uses: actions/upload-artifact@v4
         with:
-          name: room-schema-v8
+          name: room-schema-v9
           path: app/schemas/
           if-no-files-found: error
           retention-days: 30

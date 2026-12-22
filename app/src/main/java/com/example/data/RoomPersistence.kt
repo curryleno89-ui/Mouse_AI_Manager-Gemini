@@ -209,7 +209,9 @@ data class MouseEntity(
     val updatedAt: String,
     @ColumnInfo(defaultValue = "''") val strainId: String = "",
     @ColumnInfo(defaultValue = "''") val purpose: String = "",
-    @ColumnInfo(defaultValue = "''") val lifeStage: String = ""
+    @ColumnInfo(defaultValue = "''") val lifeStage: String = "",
+    @ColumnInfo(defaultValue = "''") val breedingRole: String = "",
+    @ColumnInfo(defaultValue = "''") val plannedExperiment: String = ""
 ) {
     fun toDomain(resolveZone: (String) -> String = { "" }): Mouse = Mouse(
         id = id,
@@ -219,6 +221,8 @@ data class MouseEntity(
         strainId = strainId,
         purpose = purpose,
         lifeStage = lifeStage,
+        breedingRole = breedingRole,
+        plannedExperiment = plannedExperiment,
         genotype = genotype,
         cageId = cageId,
         origin = origin,
@@ -240,6 +244,8 @@ data class MouseEntity(
             strainId = m.strainId,
             purpose = m.purpose,
             lifeStage = m.lifeStage,
+            breedingRole = m.breedingRole,
+            plannedExperiment = m.plannedExperiment,
             genotype = m.genotype,
             cageId = m.cageId,
             origin = m.origin,
@@ -862,7 +868,7 @@ interface ColonyDao {
         PCRInterpretationEntity::class,
         GenotypeConfirmationEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class MouseLabDatabase : RoomDatabase() {
@@ -1298,6 +1304,13 @@ abstract class MouseLabDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensureColumn(db, "mice", "breedingRole", "TEXT NOT NULL DEFAULT ''")
+                ensureColumn(db, "mice", "plannedExperiment", "TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -1305,7 +1318,8 @@ abstract class MouseLabDatabase : RoomDatabase() {
             MIGRATION_4_5,
             MIGRATION_5_6,
             MIGRATION_6_7,
-            MIGRATION_7_8
+            MIGRATION_7_8,
+            MIGRATION_8_9
         )
 
         fun getInstance(context: Context): MouseLabDatabase {

@@ -303,12 +303,16 @@ class MainViewModel(
         notes: String? = null,
         strainId: String? = null,
         purpose: String? = null,
-        lifeStage: String? = null
+        lifeStage: String? = null,
+        breedingRole: String? = null,
+        plannedExperiment: String? = null
     ) {
         repository.updateMouseFields(
             strainId = strainId,
             purpose = purpose,
             lifeStage = lifeStage,
+            breedingRole = breedingRole,
+            plannedExperiment = plannedExperiment,
             mouseId = mouseId,
             toeId = toeId,
             gender = gender,

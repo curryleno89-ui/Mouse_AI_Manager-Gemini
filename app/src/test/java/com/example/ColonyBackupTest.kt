@@ -101,7 +101,7 @@ class ColonyBackupTest {
     }
 
     @Test fun classificationSurvivesJsonZipAndV7RestoresWithoutGuessing(): Unit = runBlocking {
-        val m = repo.saveMouse(Mouse(toeId = "0007", purpose = "留种", lifeStage = "育成期",
+        val m = repo.saveMouse(Mouse(toeId = "0007", purpose = "留种", lifeStage = "育成期", breedingRole = "候选种鼠", plannedExperiment = "项目甲",
             strain = "C57", strainId = "c57", genotype = "原始文本", cageId = "E1"), true)
         val json = backup.export()
         val zip = File(root, "classification.zip")
@@ -109,12 +109,15 @@ class ColonyBackupTest {
         val old = JSONObject(json).put("schemaVersion", 7)
         old.getJSONObject("tables").getJSONArray("mice").let { rows ->
             repeat(rows.length()) { i ->
+                rows.getJSONObject(i).remove("breedingRole")
+                rows.getJSONObject(i).remove("plannedExperiment")
                 rows.getJSONObject(i).remove("purpose")
                 rows.getJSONObject(i).remove("lifeStage")
             }
         }
         repo.restoreFullBackupJson(old.toString())
         val migrated = requireNotNull(db.colonyDao().getMouseById(m.id))
+        assertTrue(migrated.breedingRole.isEmpty() && migrated.plannedExperiment.isEmpty())
         assertEquals(listOf("", "", "c57", "原始文本", "0007"), listOf(migrated.purpose,
             migrated.lifeStage, migrated.strainId, migrated.genotype, migrated.toeId))
         repo.restoreFullBackupFile(zip)
@@ -125,11 +128,13 @@ class ColonyBackupTest {
     }
 
     @Test fun importedClassificationIsOptionalAndRoundTripsFlatCsv() {
-        val m = Mouse(toeId = "003", purpose = "项目甲", lifeStage = "观察期")
+        val m = Mouse(toeId = "003", purpose = "项目甲", lifeStage = "观察期", breedingRole = "非繁殖", plannedExperiment = "项目乙")
         val csv = DataCenterExporter.buildFlatCsv(listOf(m), emptyList())
         val row = ImportValidator.parseCsvOrJsonImportRows(csv).single()
         assertEquals("项目甲", row.purpose)
         assertEquals("观察期", row.lifeStage)
+        assertEquals("非繁殖", row.breedingRole)
+        assertEquals("项目乙", row.plannedExperiment)
         assertEquals("", ImportValidator.parseCsvOrJsonImportRows("剪趾编号,性别\n003,M").single().purpose)
     }
 
@@ -246,7 +251,7 @@ class ColonyBackupTest {
         val b = repo.createCage(Cage(id = "ZZ99", zone = zone, rackCode = "2"))
         val mouse = repo.saveMouse(Mouse(toeId = "scope", cageId = CageIdentity.explicit(b.id)), true)
         val json = backup.export()
-        assertEquals(8, JSONObject(json).getInt("schemaVersion"))
+        assertEquals(9, JSONObject(json).getInt("schemaVersion"))
         repo.restoreFullBackupJson(json)
         assertEquals(a.label, dao.getCageById(a.id)?.label)
         assertEquals(b.label, dao.getCageById(b.id)?.label)

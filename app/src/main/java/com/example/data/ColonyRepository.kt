@@ -489,8 +489,10 @@ class ColonyRepository(
         notes: String? = null,
         strainId: String? = null,
         purpose: String? = null,
-        lifeStage: String? = null
-    ): Unit = protectedWrite { updateMouseFieldsInternal(mouseId, toeId, gender, strain, genotype, cageId, birthDate, litterId, status, notes, strainId, purpose, lifeStage) }
+        lifeStage: String? = null,
+        breedingRole: String? = null,
+        plannedExperiment: String? = null
+    ): Unit = protectedWrite { updateMouseFieldsInternal(mouseId, toeId, gender, strain, genotype, cageId, birthDate, litterId, status, notes, strainId, purpose, lifeStage, breedingRole, plannedExperiment) }
 
     private suspend fun updateMouseFieldsInternal(
         mouseId: String,
@@ -505,7 +507,9 @@ class ColonyRepository(
         notes: String? = null,
         strainId: String? = null,
         purpose: String? = null,
-        lifeStage: String? = null
+        lifeStage: String? = null,
+        breedingRole: String? = null,
+        plannedExperiment: String? = null
     ) {
         val existing = dao.getMouseById(mouseId)?.toDomain() ?: error("小鼠档案已不存在")
         val newCage = if (cageId != null) ensureCageExists(cageId)?.id ?: "待分笼" else existing.cageId
@@ -514,6 +518,8 @@ class ColonyRepository(
             gender = gender ?: existing.gender,
             purpose = purpose?.trim() ?: existing.purpose,
             lifeStage = lifeStage?.trim() ?: existing.lifeStage,
+            breedingRole = breedingRole?.trim() ?: existing.breedingRole,
+            plannedExperiment = plannedExperiment?.trim() ?: existing.plannedExperiment,
             strain = strain ?: existing.strain,
             strainId = strainId ?: if (strain == null || strain == existing.strain) existing.strainId else "",
             genotype = genotype ?: existing.genotype,
@@ -557,6 +563,14 @@ class ColonyRepository(
                 checkStrainLink(edit.strainId, edit.value.trim())
                 dao.upsertMice(edit.mice.map { MouseEntity.fromDomain(it.copy(strain = edit.value.trim(), strainId = edit.strainId, updatedAt = nowIso())) })
                 recordAudit(ActionType.UPDATE_MOUSE, ids, details = "批量修改品系为 " + edit.value.trim())
+            }
+            BoardBatchKind.CLASSIFY -> {
+                val field = requireNotNull(edit.field)
+                val timestamp = nowIso()
+                val changes = edit.mice.map { field.assign(it, edit.value).copy(updatedAt = timestamp) }
+                dao.upsertMice(changes.map { MouseEntity.fromDomain(it) })
+                recordAudit(ActionType.UPDATE_MOUSE, ids, details =
+                    "批量修改" + field.title + " → " + edit.value.trim().ifEmpty { "未分类" })
             }
             BoardBatchKind.DEATH -> markMiceDeadInternal(ids, MouseStatus.DEAD, edit.value.trim())
         }
@@ -1748,6 +1762,8 @@ class ColonyRepository(
                             gender = row.gender.ifBlank { existing.gender },
                             purpose = row.purpose.trim().ifEmpty { existing.purpose },
                             lifeStage = row.lifeStage.trim().ifEmpty { existing.lifeStage },
+                            breedingRole = row.breedingRole.trim().ifEmpty { existing.breedingRole },
+                            plannedExperiment = row.plannedExperiment.trim().ifEmpty { existing.plannedExperiment },
                             strainId = if (row.strain.isBlank()) existing.strainId else row.strainId,
                             strain = row.strain.ifBlank { existing.strain },
                             genotype = row.genotype.ifBlank { existing.genotype },
@@ -1784,6 +1800,8 @@ class ColonyRepository(
                     strainId = row.strainId,
                     purpose = row.purpose.trim(),
                     lifeStage = row.lifeStage.trim(),
+                    breedingRole = row.breedingRole.trim(),
+                    plannedExperiment = row.plannedExperiment.trim(),
                     genotype = row.genotype.ifBlank { "待鉴定" },
                     cageId = cage,
                     origin = row.origin.ifBlank { MouseOrigin.BORN_HERE },

@@ -45,6 +45,8 @@ internal fun BoardBatchDialog(
     onDismiss: () -> Unit
 ) {
     val frozenCages = remember(mice) { colony.cages.filter { c -> mice.any { it.cageId == c.id } } }
+    var field by remember { mutableStateOf(MouseField.STAGE) }
+    var clearField by remember { mutableStateOf(false) }
     var kind by remember { mutableStateOf(BoardBatchKind.MOVE) }
     var target by remember { mutableStateOf<Cage?>(null) }
     var value by remember { mutableStateOf("") }
@@ -63,7 +65,7 @@ internal fun BoardBatchDialog(
                 if (preview == null) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         BoardBatchKind.entries.forEach { option ->
-                            FilterChip(selected = kind == option, onClick = { kind = option; value = ""; strainId = ""; error = null },
+                            FilterChip(selected = kind == option, onClick = { kind = option; clearField = false; value = ""; strainId = ""; error = null },
                                 label = { Text(option.title) })
                         }
                     }
@@ -84,6 +86,21 @@ internal fun BoardBatchDialog(
                                 strainId = key
                             }
                         }
+                        BoardBatchKind.CLASSIFY -> {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                MouseField.editable.forEach { choice ->
+                                    FilterChip(field == choice, {
+                                        field = choice
+                                        value = ""
+                                        clearField = false
+                                        error = null
+                                    }, { Text(choice.title) })
+                                }
+                            }
+                            if (!clearField) com.example.ui.components.ClassificationChoice(field, colony.mice, value) { value = it }
+                            FilterChip(clearField, { clearField = !clearField; value = "" }, { Text("清空所选字段") })
+                            Text("只修改所选字段，保留基因型和配繁状态")
+                        }
                         BoardBatchKind.DEATH -> {
                             Text("仅登记已发生的死亡，可通过档案恢复。不删除小鼠记录。", color = MaterialTheme.colorScheme.error)
                             OutlinedTextField(value, { value = it }, label = { Text("原因（可选）") })
@@ -95,6 +112,7 @@ internal fun BoardBatchDialog(
                         BoardBatchKind.MOVE -> "目标：${CageIdentity.qualified(requireNotNull(edit.target))}"
                         BoardBatchKind.GENDER -> "性别 → ${genderDisplay(edit.value)}"
                         BoardBatchKind.STRAIN -> "品系 → ${edit.value}"
+                        BoardBatchKind.CLASSIFY -> requireNotNull(edit.field).title + " → " + edit.value.trim().ifEmpty { "未分类" }
                         BoardBatchKind.DEATH -> "状态 → 死亡；原因：${edit.value.ifBlank { "未填写" }}"
                     }, style = MaterialTheme.typography.titleSmall)
                     edit.target?.let { dst ->
@@ -112,6 +130,9 @@ internal fun BoardBatchDialog(
                         Text("${mouseToeDisplay(m)} · ${genderDisplay(m.gender)} · ${m.id}", style = MaterialTheme.typography.bodyMedium)
                         Text(frozenCages.find { it.id == m.cageId }?.let(CageIdentity::qualified) ?: m.cageId,
                             style = MaterialTheme.typography.bodySmall)
+                        preview?.field?.let { f ->
+                            Text("原" + f.title + " · " + f.value(m).ifBlank { "未分类" }, style = MaterialTheme.typography.bodySmall)
+                        }
                         if (preview?.kind == BoardBatchKind.STRAIN) Text("原品系：${m.strain.ifBlank { "未填" }}", style = MaterialTheme.typography.bodySmall)
                     }
                     HorizontalDivider()
@@ -123,7 +144,8 @@ internal fun BoardBatchDialog(
             Button(enabled = !busy, onClick = {
                 val existing = preview
                 if (existing == null) {
-                    val draft = BoardBatchEdit(mice, frozenCages, kind, if (kind == BoardBatchKind.MOVE) target else null, value, strainId)
+                    val draft = BoardBatchEdit(mice, frozenCages, kind, if (kind == BoardBatchKind.MOVE) target else null, value, strainId,
+                        field.takeIf { kind == BoardBatchKind.CLASSIFY }, clearField)
                     try { draft.validate(); preview = draft; error = null }
                     catch (e: Exception) { error = e.message ?: "请核对输入" }
                 } else {

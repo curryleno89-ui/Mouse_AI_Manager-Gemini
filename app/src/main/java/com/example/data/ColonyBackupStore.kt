@@ -95,7 +95,7 @@ class ColonyBackupStore(private val database: MouseLabDatabase, private val file
     private fun gelDir() = File(filesDir, "genotyping_gels").canonicalFile
 
     private fun encodeSnapshot(db: SupportSQLiteDatabase): String {
-        val root = JSONObject().put("format", FORMAT).put("schemaVersion", 8).put("exportedAt", nowIso())
+        val root = JSONObject().put("format", FORMAT).put("schemaVersion", 9).put("exportedAt", nowIso())
         val tables = JSONObject()
         val attachments = JSONObject()
         var imageBytes = 0L
@@ -129,7 +129,7 @@ class ColonyBackupStore(private val database: MouseLabDatabase, private val file
         require(json.length <= MAX_JSON_CHARS) { "备份文件过大" }
         val root = JSONObject(json)
         val version = root.getInt("schemaVersion")
-        require(version in 5..8) { "仅接受 Room v5/v6/v7/v8 备份；旧编号数据须走独立迁移" }
+        require(version in 5..9) { "仅接受 Room v5/v6/v7/v8/v9 备份；旧编号数据须走独立迁移" }
         val legacy = !root.has("format")
         require(if (zip) !legacy && root.getString("format") == ZIP_FORMAT else legacy || root.getString("format") == FORMAT) { "不支持的备份格式" }
         val source = if (legacy) root else root.getJSONObject("tables")
@@ -145,6 +145,7 @@ class ColonyBackupStore(private val database: MouseLabDatabase, private val file
             val data = mutableListOf<JSONObject>()
             for (i in 0 until array.length()) {
                 val row = array.getJSONObject(i)
+                if (version < 9 && table == "mice") row.put("breedingRole", "").put("plannedExperiment", "")
                 if (version < 8 && table == "mice") row.put("purpose", "").put("lifeStage", "")
                 if (version < 7 && table == "mice") row.put("strainId", "")
                 if (version < 7 && table == "system_settings") row.put("strainLibraryJson", "")
@@ -227,7 +228,7 @@ class ColonyBackupStore(private val database: MouseLabDatabase, private val file
     }
 
     private fun encodeZip(db: SupportSQLiteDatabase, file: File) {
-        val root = JSONObject().put("format", ZIP_FORMAT).put("schemaVersion", 8).put("exportedAt", nowIso())
+        val root = JSONObject().put("format", ZIP_FORMAT).put("schemaVersion", 9).put("exportedAt", nowIso())
         val tables = JSONObject()
         val attachments = JSONObject()
         var imageBytes = 0L

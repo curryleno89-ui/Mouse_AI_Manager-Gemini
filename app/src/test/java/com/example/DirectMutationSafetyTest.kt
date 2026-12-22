@@ -193,6 +193,55 @@ class DirectMutationSafetyTest {
         assertEquals(listOf(m1.id), BoardMouseSelection.activeIds(both + "missing", listOf(m1, m2.copy(status = MouseStatus.DEAD))))
     }
 
+    @Test fun classificationFiltersKeepRealGenotypesAndUnknownValuesSeparate() {
+        val m = Mouse(toeId = "009", genotype = "位点甲 A；位点乙 未测", lifeStage = "育成期",
+            breedingRole = "候选种鼠", plannedExperiment = "项目一", purpose = "留种")
+        val filters = mapOf(MouseField.STAGE to "育成期", MouseField.BREEDING to "候选种鼠",
+            MouseField.GENOTYPE to "位点乙 未测", MouseField.EXPERIMENT to "项目一")
+        assertTrue(m.matchesCategories(filters))
+        assertTrue(m.matchesCategories(mapOf(MouseField.GENOTYPE to m.genotype)))
+        assertFalse(m.matchesCategories(filters + (MouseField.GENOTYPE to "位点乙 阴性")))
+        assertFalse(m.copy(plannedExperiment = "项目二").matchesCategories(filters))
+        assertTrue(Mouse(status = MouseStatus.BREEDING).matchesCategories(mapOf(MouseField.BREEDING to "")))
+        assertFalse(Mouse().matchesCategories(mapOf(MouseField.GENOTYPE to "阴性")))
+    }
+
+    @Test fun boardClassificationIsExplicitAtomicAndCannotWriteGenotype(): Unit = runBlocking {
+        val dao = db.colonyDao()
+        val a = repo.saveMouse(Mouse(toeId = "0007", genotype = "待鉴定", cageId = "E1", lifeStage = "成年期"), true)
+        val b = repo.saveMouse(Mouse(toeId = "0007", cageId = "1A1"), true)
+        val cages = repo.getAssistantCages().filter { it.id in listOf(a.cageId, b.cageId) }
+        val edit = BoardBatchEdit(listOf(a), cages.filter { it.id == a.cageId }, BoardBatchKind.CLASSIFY,
+            value = "候选种鼠", field = MouseField.BREEDING)
+        assertTrue(runCatching { repo.applyBoardBatch(edit.copy(field = MouseField.GENOTYPE)) }.isFailure)
+        assertTrue(runCatching { repo.applyBoardBatch(edit.copy(value = "")) }.isFailure)
+        repo.applyBoardBatch(edit)
+        val updated = requireNotNull(dao.getMouseById(a.id))
+        assertEquals(MouseEntity.fromDomain(a).copy(breedingRole = "候选种鼠", updatedAt = updated.updatedAt), updated)
+        assertEquals(MouseEntity.fromDomain(b), dao.getMouseById(b.id))
+        val both = edit.copy(mice = listOf(updated.toDomain(), b), sourceCages = cages,
+            field = MouseField.EXPERIMENT, value = "观察项目")
+        repo.updateMouseFields(b.id, purpose = "备用")
+        assertTrue(runCatching { repo.applyBoardBatch(both) }.isFailure)
+        assertEquals(updated, dao.getMouseById(a.id))
+        repo.applyBoardBatch(edit.copy(mice = listOf(updated.toDomain()), value = "", clearField = true))
+        assertEquals("", dao.getMouseById(a.id)?.breedingRole)
+        assertTrue(dao.getAuditLogs().any { it.details.contains("繁殖分类") })
+    }
+
+    @Test fun classificationImportAndMovePreserveIndependentFields(): Unit = runBlocking {
+        val row = ImportRowLike(toeId = "tag-007", cageId = "E1", purpose = "留种", lifeStage = "育成期",
+            breedingRole = "候选种鼠", plannedExperiment = "项目 A")
+        repo.batchImportMice(listOf(row))
+        val m = db.colonyDao().getMice().single { it.toeId == row.toeId }
+        repo.updateMouseFields(m.id, cageId = "1A1", lifeStage = "成年期")
+        val moved = requireNotNull(db.colonyDao().getMouseById(m.id))
+        assertEquals(listOf("1A1", "留种", "成年期", "候选种鼠", "项目 A"),
+            listOf(moved.cageId, moved.purpose, moved.lifeStage, moved.breedingRole, moved.plannedExperiment))
+        repo.batchImportMice(listOf(ImportRowLike(mouseId = m.id, toeId = m.toeId, cageId = "1A1")), overwrite = true)
+        assertEquals("项目 A", db.colonyDao().getMouseById(m.id)?.plannedExperiment)
+    }
+
     @Test fun boardBatchMovesOnlyExplicitIdsAndRejectsStalePreview() = runBlocking {
         val dao = db.colonyDao()
         val zone = dao.getSettings()!!.defaultZone
