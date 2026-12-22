@@ -736,7 +736,7 @@ class ColonyRepository(
                     dstMice.map { it.copy(cageId = sourceCageId, updatedAt = now) }
             )
         }
-        val movedLitters = srcLitters.map { it.copy(cageId = targetCageId, zone = dst?.zone ?: zone) } + dstLitters.map { it.copy(cageId = sourceCageId, zone = src.zone) }
+        val movedLitters = srcLitters.map { it.copy(cageId = targetCageId) } + dstLitters.map { it.copy(cageId = sourceCageId) }
         if (movedLitters.isNotEmpty()) dao.upsertLitters(movedLitters)
         recordAudit(
             ActionType.TRANSFER_CAGE,
