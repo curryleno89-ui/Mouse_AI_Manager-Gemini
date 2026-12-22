@@ -20,7 +20,7 @@ import java.util.zip.ZipOutputStream
 import java.security.MessageDigest
 import java.util.UUID
 
-/** Room v5/v6 data-only disaster recovery. Never executes SQL supplied by a backup. */
+/** Room v5/v6/v7 data-only disaster recovery. Never executes SQL supplied by a backup. */
 class ColonyBackupStore(private val database: MouseLabDatabase, private val filesDir: File) {
     companion object {
         const val FORMAT = "mouselab-backup-v2"
@@ -92,7 +92,7 @@ class ColonyBackupStore(private val database: MouseLabDatabase, private val file
     private fun gelDir() = File(filesDir, "genotyping_gels").canonicalFile
 
     private fun encodeSnapshot(db: SupportSQLiteDatabase): String {
-        val root = JSONObject().put("format", FORMAT).put("schemaVersion", 6).put("exportedAt", nowIso())
+        val root = JSONObject().put("format", FORMAT).put("schemaVersion", 7).put("exportedAt", nowIso())
         val tables = JSONObject()
         val attachments = JSONObject()
         var imageBytes = 0L
@@ -126,7 +126,7 @@ class ColonyBackupStore(private val database: MouseLabDatabase, private val file
         require(json.length <= MAX_JSON_CHARS) { "备份文件过大" }
         val root = JSONObject(json)
         val version = root.getInt("schemaVersion")
-        require(version in 5..6) { "仅接受 Room v5/v6 备份；旧编号数据须走独立迁移" }
+        require(version in 5..7) { "仅接受 Room v5/v6/v7 备份；旧编号数据须走独立迁移" }
         val legacy = !root.has("format")
         require(if (zip) !legacy && root.getString("format") == ZIP_FORMAT else legacy || root.getString("format") == FORMAT) { "不支持的备份格式" }
         val source = if (legacy) root else root.getJSONObject("tables")
@@ -142,6 +142,8 @@ class ColonyBackupStore(private val database: MouseLabDatabase, private val file
             val data = mutableListOf<JSONObject>()
             for (i in 0 until array.length()) {
                 val row = array.getJSONObject(i)
+                if (version < 7 && table == "mice") row.put("strainId", "")
+                if (version < 7 && table == "system_settings") row.put("strainLibraryJson", "")
                 if (table == "cages" && version == 5) {
                     require(row.keys().asSequence().toSet() == fields - "label") { "旧版笼位字段不匹配" }
                     row.put("label", row.getString("id"))
@@ -156,6 +158,7 @@ class ColonyBackupStore(private val database: MouseLabDatabase, private val file
                     require(isInternalMouseId(id) && id == normalizeInternalMouseId(id) && extractInternalMouseSeq(id) in 1 until Long.MAX_VALUE) { "小鼠内部编号无效，请使用旧编号迁移工具" }
                 }
                 if (table == "system_settings") {
+                    Strains.decode(row.getString("strainLibraryJson"))
                     val seq = values.getAsLong("nextMouseSeq") ?: error("缺少流水号")
                     require(values.getAsLong("id") == 1L && seq in 1 until Long.MAX_VALUE) { "设置流水号无效" }
                 }
@@ -212,7 +215,7 @@ class ColonyBackupStore(private val database: MouseLabDatabase, private val file
     }
 
     private fun encodeZip(db: SupportSQLiteDatabase, file: File) {
-        val root = JSONObject().put("format", ZIP_FORMAT).put("schemaVersion", 6).put("exportedAt", nowIso())
+        val root = JSONObject().put("format", ZIP_FORMAT).put("schemaVersion", 7).put("exportedAt", nowIso())
         val tables = JSONObject()
         val attachments = JSONObject()
         var imageBytes = 0L

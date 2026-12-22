@@ -26,7 +26,8 @@ data class BoardBatchEdit(
     val sourceCages: List<Cage>,
     val kind: BoardBatchKind,
     val target: Cage? = null,
-    val value: String = ""
+    val value: String = "",
+    val strainId: String = ""
 ) {
     fun validate() {
         require(mice.isNotEmpty() && mice.map { it.id }.distinct().size == mice.size &&

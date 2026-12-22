@@ -105,6 +105,8 @@ jobs:
                   counts[k] += int(suite.attrib.get(k, 0))
           summary = "Unit test results: {tests} tests, {failures} failures, {errors} errors, {skipped} skipped".format(**counts)
           print(summary)
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              print("TEST_COUNTS={tests}-tests-{failures}-failures-{errors}-errors-{skipped}-skipped".format(**counts), file=env)
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
               output.write(summary + "\n")
           if not files or counts["tests"] == 0 or counts["tests"] <= counts["skipped"] or counts["failures"] or counts["errors"]:
@@ -135,6 +137,14 @@ jobs:
           assert new_db["identityHash"] != db["identityHash"]
           cages = next(e for e in new_db["entities"] if e["tableName"] == "cages")
           assert {f["columnName"] for f in cages["fields"]} == {"id","type","zone","capacity","notes","rackCode","label"}
+          assert new_db["identityHash"] == "7d9866192fe08c1f123ca4505cebcbb9"
+          new_files = list(Path("app/schemas").rglob("7.json"))
+          assert len(new_files) == 1
+          latest = json.loads(new_files[0].read_text())["database"]
+          assert latest["version"] == 7 and len(latest["entities"]) == 21
+          for table, column in [("mice", "strainId"), ("system_settings", "strainLibraryJson")]:
+              entity = next(e for e in latest["entities"] if e["tableName"] == table)
+              assert any(f["columnName"] == column and f["notNull"] for f in entity["fields"])
           print("ROOM_SCHEMA_BEGIN")
           print(new_files[0].read_text())
           print("ROOM_SCHEMA_END")
@@ -195,7 +205,7 @@ jobs:
       - name: Upload Room schema
         uses: actions/upload-artifact@v4
         with:
-          name: room-schema-v6
+          name: room-schema-v7
           path: app/schemas/
           if-no-files-found: error
           retention-days: 30
@@ -204,7 +214,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-unit-test-reports
+          name: android-unit-test-reports-${{ env.TEST_COUNTS }}
           path: |
             app/build/test-results/testDebugUnitTest/
             app/build/reports/tests/testDebugUnitTest/

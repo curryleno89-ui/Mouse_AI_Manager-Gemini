@@ -35,6 +35,39 @@ class ColonyBackupTest {
         repo.ensureSeeded()
     }
 
+    @Test fun zoneCatalogAndStableLinksSurviveZipAndMove(): Unit = runBlocking {
+        val catalog = Strains.defaults
+        assertEquals(31, catalog.count { "zone_ac" in it.zones })
+        assertEquals(setOf("ErbB4-flox", "Villin-Cre"), catalog.filter { it.zones.size == 2 }.map { it.name }.toSet())
+        assertFalse(catalog.single { it.name == "SKO" }.zones.contains("zone_ac"))
+        val combo = catalog.single { it.name == "CKO" }
+        assertEquals(2, combo.genes.distinct().size)
+        val mouse = repo.saveMouse(Mouse(toeId = "002", strain = combo.name, strainId = combo.id, genotype = "原文"), true)
+        val other = repo.saveMouse(Mouse(toeId = "002"), true)
+        assertNotEquals(mouse.id, other.id)
+        val target = db.colonyDao().getCages().first { it.zone == "动物中心" }
+        repo.updateMouseFields(mouse.id, cageId = CageIdentity.explicit(target.id))
+        val changed = combo.copy(enabled = false, name = "组合旧名")
+        repo.saveStrain(combo, changed)
+        val archive = File(root, "catalog.zip")
+        backup.exportZip(archive)
+        repo.saveStrain(changed, combo)
+        repo.restoreFullBackupFile(archive)
+        val saved = requireNotNull(db.colonyDao().getMouseById(mouse.id))
+        assertEquals(listOf(combo.id, combo.name, "原文", target.id), listOf(saved.strainId, saved.strain, saved.genotype, saved.cageId))
+        assertTrue(changed in Strains.decode(db.colonyDao().getSettings()!!.strainLibraryJson))
+    }
+
+    @Test fun v6JsonImportsUnmappedText(): Unit = runBlocking {
+        val old = JSONObject(backup.export()).put("schemaVersion", 6)
+        val tables = old.getJSONObject("tables")
+        tables.getJSONArray("mice").let { a -> repeat(a.length()) { a.getJSONObject(it).remove("strainId") } }
+        tables.getJSONArray("system_settings").getJSONObject(0).remove("strainLibraryJson")
+        val before = db.colonyDao().getMice()
+        repo.restoreFullBackupJson(old.toString())
+        assertEquals(before, db.colonyDao().getMice())
+    }
+
     @After fun close() {
         db.close()
         root.deleteRecursively()
@@ -135,7 +168,7 @@ class ColonyBackupTest {
         val b = repo.createCage(Cage(id = "ZZ99", zone = zone, rackCode = "2"))
         val mouse = repo.saveMouse(Mouse(toeId = "scope", cageId = CageIdentity.explicit(b.id)), true)
         val json = backup.export()
-        assertEquals(6, JSONObject(json).getInt("schemaVersion"))
+        assertEquals(7, JSONObject(json).getInt("schemaVersion"))
         repo.restoreFullBackupJson(json)
         assertEquals(a.label, dao.getCageById(a.id)?.label)
         assertEquals(b.label, dao.getCageById(b.id)?.label)

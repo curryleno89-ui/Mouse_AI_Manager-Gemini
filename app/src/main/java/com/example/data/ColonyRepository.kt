@@ -473,8 +473,9 @@ class ColonyRepository(
         birthDate: String? = null,
         litterId: String? = null,
         status: String? = null,
-        notes: String? = null
-    ): Unit = protectedWrite { updateMouseFieldsInternal(mouseId, toeId, gender, strain, genotype, cageId, birthDate, litterId, status, notes) }
+        notes: String? = null,
+        strainId: String? = null
+    ): Unit = protectedWrite { updateMouseFieldsInternal(mouseId, toeId, gender, strain, genotype, cageId, birthDate, litterId, status, notes, strainId) }
 
     private suspend fun updateMouseFieldsInternal(
         mouseId: String,
@@ -486,7 +487,8 @@ class ColonyRepository(
         birthDate: String? = null,
         litterId: String? = null,
         status: String? = null,
-        notes: String? = null
+        notes: String? = null,
+        strainId: String? = null
     ) {
         val existing = dao.getMouseById(mouseId)?.toDomain() ?: error("小鼠档案已不存在")
         val newCage = if (cageId != null) ensureCageExists(cageId)?.id ?: "待分笼" else existing.cageId
@@ -494,6 +496,7 @@ class ColonyRepository(
             toeId = toeId?.let { normalizeToeId(it) } ?: existing.toeId,
             gender = gender ?: existing.gender,
             strain = strain ?: existing.strain,
+            strainId = strainId ?: if (strain == null || strain == existing.strain) existing.strainId else "",
             genotype = genotype ?: existing.genotype,
             cageId = newCage,
             birthDate = birthDate?.let { normalizeDateInput(it) } ?: existing.birthDate,
@@ -530,7 +533,7 @@ class ColonyRepository(
             }
             BoardBatchKind.GENDER -> batchUpdateMiceInternal(ids, gender = edit.value)
             BoardBatchKind.STRAIN -> {
-                dao.upsertMice(edit.mice.map { MouseEntity.fromDomain(it.copy(strain = edit.value.trim(), updatedAt = nowIso())) })
+                dao.upsertMice(edit.mice.map { MouseEntity.fromDomain(it.copy(strain = edit.value.trim(), strainId = edit.strainId, updatedAt = nowIso())) })
                 recordAudit(ActionType.UPDATE_MOUSE, ids, details = "批量修改品系为 " + edit.value.trim())
             }
             BoardBatchKind.DEATH -> markMiceDeadInternal(ids, MouseStatus.DEAD, edit.value.trim())
@@ -654,6 +657,15 @@ class ColonyRepository(
     }
 
     // ==================== Settings, Zones, Racks, Cages ====================
+
+    suspend fun saveStrain(previous: Strain?, item: Strain): Unit = protectedWrite {
+        val settings = requireNotNull(dao.getSettings())
+        val rows = Strains.decode(settings.strainLibraryJson)
+        require(rows.singleOrNull { it.id == item.id } == previous) { "品系已变更，请重新打开" }
+        val next = if (previous == null) rows + item else rows.map { if (it.id == item.id) item else it }
+        dao.upsertSettings(settings.copy(strainLibraryJson = Strains.encode(next)))
+        recordAudit("品系维护", emptyList(), details = item.id + " · " + item.name)
+    }
 
     suspend fun updateSettings(transform: (SystemSettings) -> SystemSettings) = idMutex.withLock {
         val current = dao.getSettings()?.toDomain() ?: SystemSettings()
@@ -1684,6 +1696,7 @@ class ColonyRepository(
                         existing.copy(
                             toeId = row.toeId.ifBlank { existing.toeId },
                             gender = row.gender.ifBlank { existing.gender },
+                            strainId = if (row.strain.isBlank()) existing.strainId else row.strainId,
                             strain = row.strain.ifBlank { existing.strain },
                             genotype = row.genotype.ifBlank { existing.genotype },
                             cageId = row.cageId.ifBlank { CageIdentity.explicit(existing.cageId) },
@@ -1716,6 +1729,7 @@ class ColonyRepository(
                     toeId = normalizeToeId(effToe),
                     gender = row.gender.ifBlank { MouseGender.UNKNOWN },
                     strain = row.strain,
+                    strainId = row.strainId,
                     genotype = row.genotype.ifBlank { "待鉴定" },
                     cageId = cage,
                     origin = row.origin.ifBlank { MouseOrigin.BORN_HERE },

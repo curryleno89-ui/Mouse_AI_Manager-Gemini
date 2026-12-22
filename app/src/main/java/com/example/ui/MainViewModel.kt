@@ -288,6 +288,9 @@ class MainViewModel(
         updateMouseFromForm(mouseId, toeId, gender, strain, genotype, cageId, birthDate, litterId, status, notes)
     }
 
+    suspend fun saveStrain(previous: com.example.data.Strain?, item: com.example.data.Strain) =
+        repository.saveStrain(previous, item)
+
     suspend fun updateMouseFromForm(
         mouseId: String,
         toeId: String? = null,
@@ -298,9 +301,11 @@ class MainViewModel(
         birthDate: String? = null,
         litterId: String? = null,
         status: String? = null,
-        notes: String? = null
+        notes: String? = null,
+        strainId: String? = null
     ) {
         repository.updateMouseFields(
+            strainId = strainId,
             mouseId = mouseId,
             toeId = toeId,
             gender = gender,

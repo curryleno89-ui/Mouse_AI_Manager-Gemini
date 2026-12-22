@@ -206,13 +206,15 @@ data class MouseEntity(
     val status: String,
     val notes: String,
     val createdAt: String,
-    val updatedAt: String
+    val updatedAt: String,
+    @ColumnInfo(defaultValue = "''") val strainId: String = ""
 ) {
     fun toDomain(resolveZone: (String) -> String = { "" }): Mouse = Mouse(
         id = id,
         toeId = toeId,
         gender = gender,
         strain = strain,
+        strainId = strainId,
         genotype = genotype,
         cageId = cageId,
         origin = origin,
@@ -231,6 +233,7 @@ data class MouseEntity(
             toeId = m.toeId,
             gender = m.gender,
             strain = m.strain,
+            strainId = m.strainId,
             genotype = m.genotype,
             cageId = m.cageId,
             origin = m.origin,
@@ -527,7 +530,8 @@ data class SystemSettingsEntity(
     val rackOrderJson: String,
     val cageOrderJson: String,
     val pinnedMouseIdsJson: String,
-    val nextMouseSeq: Long = 1L
+    val nextMouseSeq: Long = 1L,
+    @ColumnInfo(defaultValue = "''") val strainLibraryJson: String = ""
 ) {
     fun toDomain(): SystemSettings = SystemSettings(
         id = id,
@@ -536,6 +540,7 @@ data class SystemSettingsEntity(
         rackOrder = parseStringListJson(rackOrderJson),
         cageOrder = parseStringListJson(cageOrderJson),
         pinnedMouseIds = parseStringListJson(pinnedMouseIdsJson),
+        strainLibraryJson = strainLibraryJson,
         nextMouseSeq = nextMouseSeq
     )
 
@@ -547,6 +552,7 @@ data class SystemSettingsEntity(
             rackOrderJson = stringListToJson(s.rackOrder),
             cageOrderJson = stringListToJson(s.cageOrder),
             pinnedMouseIdsJson = stringListToJson(s.pinnedMouseIds),
+            strainLibraryJson = s.strainLibraryJson,
             nextMouseSeq = s.nextMouseSeq
         )
     }
@@ -850,7 +856,7 @@ interface ColonyDao {
         PCRInterpretationEntity::class,
         GenotypeConfirmationEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class MouseLabDatabase : RoomDatabase() {
@@ -1272,12 +1278,20 @@ abstract class MouseLabDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensureColumn(db, "mice", "strainId", "TEXT NOT NULL DEFAULT ''")
+                ensureColumn(db, "system_settings", "strainLibraryJson", "TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
             MIGRATION_3_4,
             MIGRATION_4_5,
-            MIGRATION_5_6
+            MIGRATION_5_6,
+            MIGRATION_6_7
         )
 
         fun getInstance(context: Context): MouseLabDatabase {

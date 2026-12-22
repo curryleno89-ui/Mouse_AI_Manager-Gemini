@@ -398,11 +398,11 @@ data class GeneAssayVersion(
     fun evaluateBandCombination(presentMap: Map<String, Boolean>): String {
         if (genotypeRules.isEmpty()) return GenotypingStatuses.NON_GENO_ANOMALY_REVIEW
         val bandLabels = expectedBands.map { it.label.trim() }.filter { it.isNotEmpty() }
-        if (bandLabels.isEmpty()) return GenotypingStatuses.NON_GENO_ANOMALY_REVIEW
+        if (bandLabels.isEmpty() || !presentMap.keys.containsAll(bandLabels)) return GenotypingStatuses.NON_GENO_ANOMALY_REVIEW
         val matched = genotypeRules.firstOrNull { rule ->
             bandLabels.all { label ->
                 val expected = rule.bandStates[label] ?: false
-                val actual = presentMap[label] ?: false
+                val actual = presentMap.getValue(label)
                 expected == actual
             }
         }

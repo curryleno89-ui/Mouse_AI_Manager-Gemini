@@ -1144,7 +1144,7 @@ private fun InterpretationEntrySection(
                                             bandPresenceDraft[mappedSample.sampleNumber] = updated
                                             draftResults[mappedSample.sampleNumber] = assayVersion.evaluateBandCombination(updated)
                                         },
-                                        label = { Text("${b.formattedLabel()}: ${if (observed) "有带" else "无带"}") }
+                                        label = { Text("${b.formattedLabel()}: ${if (bandKey !in curBands) "未判读" else if (observed) "有带" else "无带"}") }
                                     )
                                 }
                             }

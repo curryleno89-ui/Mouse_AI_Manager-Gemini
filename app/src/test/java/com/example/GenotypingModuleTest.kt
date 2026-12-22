@@ -590,6 +590,8 @@ class GenotypingModuleTest {
             )
         )
 
+        assertEquals(GenotypingStatuses.NON_GENO_ANOMALY_REVIEW, version.evaluateBandCombination(mapOf("内参" to true)))
+        assertEquals(GenotypingStatuses.NON_GENO_ANOMALY_REVIEW, version.evaluateBandCombination(emptyMap()))
         assertEquals("转基因阳性(Cre+/-)", version.evaluateBandCombination(mapOf("Cre" to true, "内参" to true)))
         assertEquals("野生型阴性(Cre-/-)", version.evaluateBandCombination(mapOf("Cre" to false, "内参" to true)))
         // Cre band present without internal control -> anomaly/review

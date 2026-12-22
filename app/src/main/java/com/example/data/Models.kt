@@ -182,7 +182,8 @@ data class Mouse(
     val notes: String = "",
     val createdAt: String = "",
     val updatedAt: String = "",
-    val zone: String = ""
+    val zone: String = "",
+    val strainId: String = ""
 )
 
 @Immutable
@@ -355,7 +356,8 @@ data class SystemSettings(
     val rackOrder: List<String> = emptyList(),
     val cageOrder: List<String> = emptyList(),
     val pinnedMouseIds: List<String> = emptyList(),
-    val nextMouseSeq: Long = 1L
+    val nextMouseSeq: Long = 1L,
+    val strainLibraryJson: String = ""
 )
 
 @Immutable
@@ -399,6 +401,8 @@ data class ColonySnapshot(
     val pcrInterpretations: List<PCRInterpretation> = emptyList(),
     val genotypeConfirmations: List<GenotypeConfirmation> = emptyList()
 ) {
+    val strains by lazy { Strains.decode(settings.strainLibraryJson).sortedBy { it.rank } }
+
     val stats: ColonyStats by lazy {
         val aliveList = mice.filter { isMouseAlive(it.status) }
         val breedingPairs = cages.count { it.type == CageType.BREEDING }
@@ -500,7 +504,8 @@ data class ImportRowLike(
     val birthDate: String = "",
     val litterId: String = "",
     val status: String = MouseStatus.ALIVE,
-    val notes: String = ""
+    val notes: String = "",
+    val strainId: String = ""
 )
 
 @Immutable
