@@ -25,13 +25,13 @@
 
 | 维度 | 当前状态 | 真实情况说明（基于源码核实） |
 | --- | --- | --- |
-| **Android APP** | **已实现（核心可用）** | Kotlin + Jetpack Compose + Material 3，10 个路由页面，35 个主源码文件（24,600+ 行），已通过 `compileDebugKotlin`、`testDebugUnitTest`与 `assembleDebug`（最新实测见第 11 节）。 |
+| **Android APP** | **已实现（核心可用）** | Kotlin + Jetpack Compose + Material 3，10 个路由页面，35 个主源码文件（24,600+ 行），已通过 `compileDebugKotlin`、`testDebugUnitTest`与 `assembleDebug`（最新实测见第 17 节）。 |
 | **Windows 客户端** | 未开始 | 仓库中无任何桌面端代码或工程文件。 |
 | **iOS APP** | 未开始 | 仓库中无任何 Swift/iOS 或跨平台 KMP/Flutter 代码。 |
 | **Web 管理端** | 未开始 | 仓库中无任何 Web 前端代码。 |
 | **后端服务** | 未开始（仅客户端直连 Firebase AI Logic） | 无自建 REST/gRPC/Cloud Functions 后端；仅 AI 解析直接通过 `Firebase.ai` SDK 调用 Gemini（离线可降级到本地规则引擎）。 |
 | **数据库** | **已实现（Room SQLite v5）** | 本地 SQLite 文件 `mouselab_ai.db`，21 张业务表 + `index_mice_toeId` 非唯一索引，`MIGRATION_1_2`~`MIGRATION_4_5` 齐全，`identity_hash = a1e243444ccd7a3421408c9faf335173`。 |
-| **多设备数据同步** | 未开始 | 无 Firestore/Cloud DB/WebDAV/自建同步代码；仅支持手动导出/导入 JSON 备份与 CSV 表格。 |
+| **多设备数据同步** | 未开始 | 无 Firestore/Cloud DB/WebDAV/自建同步代码；仅支持手动导出/导入 ZIP、旧 JSON 备份与 CSV 表格。 |
 | **云服务器部署** | 未开始 | 无 Dockerfile、部署脚本或云服务配置。 |
 | **GitHub Actions CI** | **已恢复并验证** | `.github/workflows/android-ci.yml` 使用 JDK 21、SDK 36，全部单元测试通过后才打包并上传离线验证 APK。基线提交 `391b3a7` 的测试及构建步骤已成功（run `50828402410`）。AI 确认链路补丁 `dacc992` 的 CI 全量单测、APK 构建及产物上传均成功；PCR 补丁 `d2be2da`（run 50831551544）59 项测试全部通过、APK 上传成功，已安全快进 `main`；第三批 `3085e8a` 的 CI 63 项全部通过，打包及上传成功。 |
 
@@ -73,7 +73,7 @@
     - 基因鉴定 9 张表（`GenotypingPersistence.kt`）：`genes`、`gene_assay_versions`、`genotyping_batches`、`genotyping_samples`、`pcr_tasks`、`pcr_gel_images`、`pcr_lane_mappings`、`pcr_interpretations`、`genotype_confirmations`
   - 数据流：`ColonyDao` 与 `GenotypingDao` 暴露 Room `Flow` → `ColonyRepository` 通过 `combine(...)` 实时计算派生字段（如 `Mouse.zone`、`Litter.weanedCount`）并输出单一快照 `Flow<ColonySnapshot>` → `MainViewModel` → Compose UI。
   - 基因鉴定业务服务：`GenotypingWorkflowService`（位于 `GenotypingRepositorySupport.kt`）负责版本化基因库、单调样本号、PCR 配液与覆盖、胶图参数持久化、版本化判读修订及冲突拦截确认。
-- **后端与同步机制**：无自建后端、无云端数据库、无实时多端同步。数据导出/迁移完全通过 Android 系统 SAF（文件选择器）读写本地 UTF-8 BOM CSV 与 JSON 文件。
+- **后端与同步机制**：无自建后端、无云端数据库、无实时多端同步。数据导出/迁移通过 Android 系统 SAF（文件选择器）读写 UTF-8 BOM CSV、ZIP 和旧 JSON 文件。
 - **权限清单（`AndroidManifest.xml`）**：仅申请 `android.permission.INTERNET`（用于 Firebase AI Logic），无任何存储/媒体/相机危险权限。选图采用零权限 Android Photo Picker。
 
 ---
@@ -185,7 +185,7 @@
 | 胶图判读工作台 | 已实现（本地人工判读） | `GenotypingGelWorkbenchTab.kt`, `GenotypingRepositorySupport.kt` | 零权限选图存私有目录、缩放/微调/叠层持久化、泳道映射、模式 A/B 双向同步与修订历史；严禁 AI 自动识带。 |
 | 数据导入导出 | 已实现 | `Models.kt` (`DataCenterExporter`, `ImportValidator`, `GenotypeSheetParser`), `Modals.kt`, `ColonyRepository.kt` | 支持平铺/分块/鉴定 CSV 导出、双编号导入与歧义上报。 |
 | 个人实验资料与物资管理 | **未开始** | 无 | 当前仓库无任何试剂/抗体/样本盒/耗材库存相关表与页面（历史交接需求中曾提及，但从未在当前 Android 代码中落地）。 |
-| 数据备份恢复 | 已实现（局部待加强） | `ColonyRepository.kt`, `Modals.kt` | 支持 JSON 备份/恢复与 `migrateLegacyJsonBackup`；注意 `migrateLegacyJsonBackup(applyToDatabase = true)` 会先清空现有 `mice` 与 `genotype_tests`（UI 调用前应再次明确提醒先导出备份）。 |
+| 数据备份恢复 | 已实现（局部待加强） | `ColonyRepository.kt`, `Modals.kt` | 支持 ZIP 完整备份与保护快照、旧 JSON 恢复；`migrateLegacyJsonBackup` 仅合并小鼠与旧鉴定记录，有歧义或冲突整批拒绝，不清空原库。 |
 | AI 辅助操作 | 部分实现 | `MouseAiParser.kt`, `AppCheckHelper.kt`, `AiAssistantComponents.kt`, `ColonyRepository.kt` | Gemini 流式解析、离线规则兜底、重号消歧阻断已实测通过；此前缺失的五个动作已接通，第四批 CI 全绿；第七批整单事务、实验取材动作及独立记录已通过 CI；真机和在线 AI 验证待完成。 |
 | 用户设置 | 已实现（常用设置） | `Modals.kt` (`SettingsAndChangelogDialog`), `RoomPersistence.kt` (`SystemSettingsEntity`) | 默认操作人和现有分区可编辑，内部流水号只读；外观等更多偏好尚未开发。 |
 | 多端同步 | **未开始** | 无 | 无云数据库、账号系统或跨设备同步实现。 |
@@ -360,8 +360,10 @@
 - 第八批验收代码 `c68cd0b`，[CI 50959407869](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50959407869) 最终 success；测试 2m21s，assembleDebug 成功（59s），[离线 APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50959407869/artifacts/17505816734) 和[测试报告](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50959407869/artifacts/17504414506) 上传成功。正式签名升级和真机 UI 未验证。下一批优先移除胶图总量 24 MiB 限制的流式 ZIP 备份/快照，再完成实验取材人工入口与真机验收。历史 JSON 合并不迁移其余旧表；此前直接 UI 尚存未覆盖的普通鉴定编辑写入。
 
 
-## 17. 2026-12-22 第九批：ZIP 流式备份与人工取材（待 CI 验收）
+## 17. 2026-12-22 第九批：ZIP 流式备份与人工取材（已通过 CI）
 - 全量备份/保护快照切换为 v3 ZIP：21 张表及 manifest.json，胶图按独立 ZIP entry 分块流式写入与恢复，SHA-256/长度校验，拒绝未知、重复、路径穿越附件；不将胶图整体加载内存。新 ZIP 胶图合计 2 GiB、单张 256 MiB、最多 19999 附件，元数据仍限制 48 Mi 字符。磁盘不足、缺失胶图或验证不通过阻断写入。快照先写临时再同步重命名，共保留最近 30 份 JSON/ZIP；恢复不删除旧胶图，失败可能留孤立文件。旧 JSON v2/六表仍可恢复，旧 JSON 导出 API 保留。SAF 先生成/复制私有缓存文件以避免持有整包内存。大量快照仍占磁盘，去重/外部备份及真机 SAF 未验证。
 - 小鼠大盘多选 → 实验取材：展示内部 ID/剪趾号/笼号、部位/实验名称/日期/操作人/备注，整单写入 tissue_samplings 与审计，保护快照及事务，不改鼠状态、笼位、基因型或 genotype_tests。历史在审计中浏览，暂不提供编辑删除。
 - 人工判读、泳道映射、批量剪尾状态增加事务及样本/任务/胶图归属预校验、UI 异常反馈；未改 AI 自动判读禁令。暂不全面改造其他普通鉴定编辑。
-- 新增 5 个回归测试；真实 CI 结果待核验。Room v5 schema 不变，不触碰正式数据。
+- 新增 5 个回归测试；真实 CI 91/91 项全部通过，0 失败、0 错误、0 跳过。Room v5 schema 不变，不触碰正式数据。
+
+- 验收代码 `1e4dc5e`，[CI 50962220421](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50962220421) 最终 success；测试 2m13s，assembleDebug 54s；[离线 APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50962220421/artifacts/17505949053)、[测试报告](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50962220421/artifacts/17507136476) 均上传成功。26 MiB 合成胶图备份、快照、恢复后 SHA-256 一致性实际通过。本批未验证接近 2 GiB 的真实手机磁盘压力、真机 SAF/UI 或正式签名升级；旧 JSON 导出 API 仍有 24 MiB 限制，UI 已改用 ZIP。下一批集中正式版验收、存储空间及快照优化、剩余业务入口与真机操作；个人科研管理延后。

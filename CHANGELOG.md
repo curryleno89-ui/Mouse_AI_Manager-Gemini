@@ -4,7 +4,7 @@
 
 ## [Unreleased] - 2026-12-22
 ### Added
-- ZIP 流式全库及胶图库备份/保护快照，兼容旧 JSON；小鼠多选人工实验取材，判读及泳道事务（待 CI 验收）。
+- ZIP 流式全库及胶图库备份/保护快照，兼容旧 JSON；小鼠多选人工实验取材，判读及泳道事务（已通过 CI）。
 - AI 确认单整单事务、执行前保护快照与失败反馈；实验取材独立存储及审计详情（已通过 CI）。
 - 版本化全库备份、胶图校验、恢复预览、快照列表及高水位保护（已通过 CI 验收）。
 - 接通五种 AI 动作、增加未编号窝操作入口与数量保护；第四批 68/68 测试、打包通过。
@@ -19,6 +19,7 @@
 - 严格按内部 ID 或真实剪趾号消歧，不再猜测不存在的 ID、不同状态的重复号或错误来源笼；拒绝无效候选与不完整批量目标。
 - 接通窝号事务化重命名，保持小鼠内部 ID、关联及历史快照；新增 4 项回归测试。
 ### Verification
+- 第九批 CI 50962220421：91 项全绿，0 失败、0 错误、0 跳过；APK 构建和报告上传成功。[CI](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50962220421) · [离线 APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50962220421/artifacts/17505949053)。
 - 第八批 CI 50959407869：86 项全绿，0 失败、0 错误、0 跳过；APK 构建和报告上传成功。[CI](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50959407869) · [离线 APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50959407869/artifacts/17505816734)。
 - 第七批 CI 50956640312：80 项全绿（0 失败、0 错误、0 跳过），APK 构建和报告上传成功。[CI](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50956640312) · [离线 APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50956640312/artifacts/17504962597)。
 - 第六批 CI 50848960009：74 项测试全部通过（0 失败、0 错误、0 跳过），APK 构建、报告上传成功。[CI](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50848960009) · [离线 APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50848960009/artifacts/17459930171)。
