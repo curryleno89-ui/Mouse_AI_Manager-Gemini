@@ -21,6 +21,12 @@ jobs:
     timeout-minutes: 40
 
     steps:
+      - name: Check release signing availability
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/mouselab-v22-local' && contains(github.event.head_commit.message, '[publish-v2.2]')
+        env:
+          READY: ${{ secrets.MOUSELAB_V21_KEYSTORE_BASE64 != '' && secrets.MOUSELAB_V21_KEYSTORE_PASSWORD != '' && secrets.MOUSELAB_V21_KEY_ALIAS != '' && secrets.MOUSELAB_V21_KEY_PASSWORD != '' }}
+        run: test "$READY" = true
+
       - name: Check out source
         uses: actions/checkout@v4
         with:

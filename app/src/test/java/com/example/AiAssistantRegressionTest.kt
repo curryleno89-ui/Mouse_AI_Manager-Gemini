@@ -121,6 +121,9 @@ class AiAssistantRegressionTest {
         assertNotNull(pending)
         assertEquals("rule", pending!!.parseSource)
         assertTrue(pending.actions.isNotEmpty())
+        // The Room observer can publish before the save coroutine resumes.
+        val terminal = vm.aiState.first { it is AiUiState.Idle || it is AiUiState.Error }
+        assertEquals(AiUiState.Idle, terminal)
         assertEquals(AiUiState.Idle, vm.aiState.value)
 
         collectorJob.cancel()
@@ -148,7 +151,7 @@ class AiAssistantRegressionTest {
 
         // 2. Parse and confirm -> should execute, populate ExecutionResult, and update DB
         vm.parseCommand("E1笼新增一只雄鼠", forceRuleEngine = true)
-        val pendingConfirm = vm.pendingConfirmation.first { it != null }!!
+        val pendingConfirm = vm.pendingConfirmation.first { it != null && it.id != pendingReject.id }!!
         vm.confirmPending(pendingConfirm)
 
         val execResult = vm.executionResult.first { it != null }
