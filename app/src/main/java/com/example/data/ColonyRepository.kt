@@ -677,6 +677,17 @@ class ColonyRepository(
         recordAudit("DELETE_RACK", emptyList(), details = "删除空笼架 ${rack.code}")
     }
 
+    suspend fun createCage(cage: Cage): Unit = protectedWrite {
+        val id = cage.id.trim().uppercase(Locale.ROOT)
+        require(id.isNotBlank() && dao.getCages().none { it.id.equals(id, true) }) {
+            "此笼号已存在；当前数据库不支持跨架同名笼，请不要覆盖原笼"
+        }
+        val zone = cage.zone.ifBlank { dao.getSettings()?.defaultZone ?: "104副楼二楼鼠房" }
+        val rackCode = cage.rackCode.ifBlank { CageLayoutHelper.resolvePhysicalRack(id, zone) }
+        require(dao.getZones().any { it.name == zone }) { "目标分区不存在" }
+        dao.upsertCage(CageEntity.fromDomain(cage.copy(id = id, zone = zone, rackCode = rackCode)))
+    }
+
     suspend fun upsertCage(cage: Cage): Unit = protectedWrite {
         val zone = cage.zone.ifBlank { dao.getSettings()?.defaultZone ?: "104副楼二楼鼠房" }
         val rackCode = cage.rackCode.ifBlank { CageLayoutHelper.resolvePhysicalRack(cage.id, zone) }
@@ -729,6 +740,9 @@ class ColonyRepository(
         val src = dao.getCageById(sourceCageId)?.toDomain() ?: error("源笼不存在")
         require(dao.getZones().any { it.name == zone }) { "目标分区不存在" }
         val dst = dao.getCageById(targetCageId)?.toDomain()
+        require(dst == null || (dst.zone == zone && dst.rackCode.ifBlank { CageLayoutHelper.resolvePhysicalRack(dst.id, dst.zone) } == targetRackCode)) {
+            "目标笼号属于其他分区或笼架，未执行拖动"
+        }
         val now = nowIso()
         val allMice = dao.getMice()
         val srcMice = allMice.filter { it.cageId.equals(sourceCageId, ignoreCase = true) }
@@ -762,6 +776,14 @@ class ColonyRepository(
     }
 
     // ==================== Litters & Weaning ====================
+
+    suspend fun createLitter(litter: Litter): Unit = protectedWrite {
+        val id = normalizeLitterId(litter.id).ifBlank { getLitterStartInfo().nextSuggestion }
+        require(dao.getLitters().none { normalizeLitterId(it.id) == id }) { "窝号已存在，请编辑原窝而不是重复登记" }
+        require(litter.birthCount in 1..1000) { "出生总数无效" }
+        require(litter.birthDate.isBlank() || EntryInput.date(litter.birthDate) != null) { "出生日期无效" }
+        upsertLitterInternal(litter.copy(id = id))
+    }
 
     suspend fun upsertLitter(litter: Litter): Unit = protectedWrite { upsertLitterInternal(litter) }
 

@@ -69,8 +69,8 @@ import com.example.data.Mouse
 import com.example.data.MouseGender
 import com.example.data.ageInDays
 import com.example.data.buildNumberedIds
-import com.example.data.computeDuplicateToeKeys
-import com.example.data.isDuplicateToeMouse
+import com.example.data.computeZoneDuplicateMouseIds
+import com.example.data.isZoneDuplicateMouse
 import com.example.data.litterLabel
 import com.example.data.mousePrimaryLabel
 import com.example.data.nextMouseSerial
@@ -275,10 +275,10 @@ fun LitterManagerScreen(
                         }
 
                         if (weanedMice.isNotEmpty()) {
-                            val dupKeys = computeDuplicateToeKeys(colony.mice)
+                            val dupKeys = computeZoneDuplicateMouseIds(colony.mice)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 weanedMice.forEach { m ->
-                                    val isDup = isDuplicateToeMouse(m, dupKeys)
+                                    val isDup = isZoneDuplicateMouse(m, dupKeys)
                                     Surface(
                                         onClick = { onSelectMouse(m) },
                                         shape = MaterialTheme.shapes.small,

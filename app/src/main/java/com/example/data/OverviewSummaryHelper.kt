@@ -272,12 +272,12 @@ object OverviewSummaryHelper {
 
         // 3. Duplicate toe IDs among alive mice
         val aliveMice = colony.mice.filter { isMouseAlive(it.status) }
-        val dupKeys = computeDuplicateToeKeys(aliveMice, aliveOnly = true)
+        val dupKeys = computeZoneDuplicateMouseIds(aliveMice)
         if (dupKeys.isNotEmpty()) {
-            val dupMice = aliveMice.filter { toeKey(it.toeId) in dupKeys }
-            val grouped = dupMice.groupBy { toeKey(it.toeId) }
+            val dupMice = aliveMice.filter { it.id in dupKeys }
+            val grouped = dupMice.groupBy(::zoneToeKey)
                 .entries
-                .sortedWith { a, b -> naturalCompare(a.key, b.key) }
+                .sortedWith { a, b -> naturalCompare(a.key.second, b.key.second) }
 
             val toeLabels = grouped.map { entry ->
                 entry.value.first().toeId.trim().ifBlank { entry.value.first().id }

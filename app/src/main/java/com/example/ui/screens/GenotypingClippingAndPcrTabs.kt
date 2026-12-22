@@ -80,8 +80,8 @@ import com.example.data.PcrMixCalculator
 import com.example.data.PcrMixLineSnapshot
 import com.example.data.PcrProgramFormatter
 import com.example.data.PcrRecipeSnapshot
-import com.example.data.computeDuplicateToeKeys
-import com.example.data.isDuplicateToeMouse
+import com.example.data.computeZoneDuplicateMouseIds
+import com.example.data.isZoneDuplicateMouse
 import com.example.data.isMouseAlive
 import com.example.data.mousePrimaryLabel
 import com.example.data.todayIso
@@ -154,7 +154,7 @@ fun BatchClippingTab(
     }
     val genesById = remember(colony.genes) { colony.genes.associateBy { it.id } }
     val miceById = remember(colony.mice) { colony.mice.associateBy { it.id.uppercase() } }
-    val duplicateToeKeys = remember(colony.mice) { computeDuplicateToeKeys(colony.mice) }
+    val duplicateToeKeys = remember(colony.mice) { computeZoneDuplicateMouseIds(colony.mice) }
 
     val clippedCount = batchSamples.count { it.clipStatus == GenotypingStatuses.CLIP_CLIPPED }
     val unclippedCount = batchSamples.count { it.clipStatus == GenotypingStatuses.CLIP_UNCLIPPED }
@@ -245,7 +245,7 @@ fun BatchClippingTab(
 
         items(batchSamples, key = { it.id }) { sample ->
             val mouse = miceById[sample.mouseId.uppercase()]
-            val isDup = mouse != null && isDuplicateToeMouse(mouse, duplicateToeKeys)
+            val isDup = mouse != null && isZoneDuplicateMouse(mouse, duplicateToeKeys)
             val geneNames = sample.recommendedGeneIds.mapNotNull { genesById[it]?.shortName }
 
             ElevatedCard(

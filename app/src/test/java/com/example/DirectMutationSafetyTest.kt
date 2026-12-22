@@ -115,4 +115,30 @@ class DirectMutationSafetyTest {
         }.isFailure)
         assertEquals(before, db.colonyDao().getMice())
     }
+
+    @Test fun cageCreationAndCrossRackCollisionNeverOverwrite() = runBlocking {
+        val dao = db.colonyDao()
+        val zone = dao.getSettings()!!.defaultZone
+        repo.createCage(Cage(id = "ZZ1", zone = zone, rackCode = "1"))
+        repo.createCage(Cage(id = "ZZ2", zone = zone, rackCode = "2"))
+        val before = dao.getCages()
+        assertTrue(runCatching {
+            repo.createCage(Cage(id = "zz1", zone = zone, rackCode = "2"))
+        }.isFailure)
+        assertTrue(runCatching {
+            repo.swapOrMoveCage("ZZ2", "ZZ1", zone, "2")
+        }.isFailure)
+        assertEquals(before, dao.getCages())
+    }
+
+    @Test fun newLitterCannotOverwriteExisting() = runBlocking {
+        val dao = db.colonyDao()
+        val zone = dao.getSettings()!!.defaultZone
+        repo.createLitter(Litter(id = "9999", cageId = "A1", birthCount = 6, zone = zone))
+        val before = dao.getLitters()
+        assertTrue(runCatching {
+            repo.createLitter(Litter(id = "L9999", cageId = "A1", birthCount = 7, zone = zone))
+        }.isFailure)
+        assertEquals(before, dao.getLitters())
+    }
 }

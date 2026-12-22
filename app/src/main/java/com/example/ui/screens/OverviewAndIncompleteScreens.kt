@@ -51,8 +51,8 @@ import com.example.data.Mouse
 import com.example.data.MouseGender
 import com.example.data.MouseIncompleteHelper
 import com.example.data.OverviewSummaryHelper
-import com.example.data.computeDuplicateToeKeys
-import com.example.data.isDuplicateToeMouse
+import com.example.data.computeZoneDuplicateMouseIds
+import com.example.data.isZoneDuplicateMouse
 import com.example.data.mousePrimaryLabel
 import com.example.ui.AppRoute
 import com.example.ui.MainViewModel
@@ -266,7 +266,7 @@ fun IncompleteMiceScreen(
     onToggleFullscreen: (() -> Unit)? = null
 ) {
     val stats = remember(colony.mice) { MouseIncompleteHelper.getStats(colony.mice) }
-    val duplicateToeKeys = remember(colony.mice) { computeDuplicateToeKeys(colony.mice) }
+    val duplicateToeKeys = remember(colony.mice) { computeZoneDuplicateMouseIds(colony.mice) }
     var filterKey by remember { mutableStateOf("ALL") } // ALL | gender | genotype | litterId | cageId
     var selectedIds by remember { mutableStateOf(emptySet<String>()) }
     var batchModalOpen by remember { mutableStateOf(false) }
@@ -348,7 +348,7 @@ fun IncompleteMiceScreen(
                 items(filtered, key = { it.id }) { m ->
                     val missing = MouseIncompleteHelper.getIncompleteFields(m)
                     val checked = m.id in selectedIds
-                    val isDup = isDuplicateToeMouse(m, duplicateToeKeys)
+                    val isDup = isZoneDuplicateMouse(m, duplicateToeKeys)
                     Card(
                         colors = CardDefaults.cardColors(containerColor = SlateSurfaceContainer),
                         border = BorderStroke(1.dp, if (checked) IndigoPrimary else if (isDup) AmberAccent.copy(alpha = 0.6f) else SlateBorder),

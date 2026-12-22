@@ -664,6 +664,15 @@ fun computeDuplicateToeKeys(mice: List<Mouse>, aliveOnly: Boolean = false): Set<
         .keys
 }
 
+fun zoneToeKey(mouse: Mouse): Pair<String, String> = mouse.zone to toeKey(mouse.toeId)
+
+/** Individual IDs rather than bare toe numbers: no cross-zone false positive. */
+fun computeZoneDuplicateMouseIds(mice: List<Mouse>, aliveOnly: Boolean = true): Set<String> =
+    mice.filter { (!aliveOnly || isMouseAlive(it.status)) && toeKey(it.toeId).isNotEmpty() }
+        .groupBy(::zoneToeKey).values.filter { it.size > 1 }.flatten().map { it.id }.toSet()
+
+fun isZoneDuplicateMouse(mouse: Mouse, duplicateIds: Set<String>): Boolean = mouse.id in duplicateIds
+
 fun isDuplicateToeMouse(mouse: Mouse, duplicateKeys: Set<String>): Boolean {
     val k = toeKey(mouse.toeId)
     return k.isNotEmpty() && duplicateKeys.contains(k)
@@ -836,7 +845,7 @@ object CageLayoutHelper {
             "1" to listOf("A", "B", "C", "D", "E", "F", "G", "H"),
             "2" to listOf("A", "B", "C", "D", "E", "F", "G", "H")
         ),
-        slots = (1..7).toList()
+        slots = (1..8).toList()
     )
 
     val animalCenterLayout = RoomLayout(
@@ -858,7 +867,12 @@ object CageLayoutHelper {
     }
 
     fun rackGroupLetters(zoneName: String, rackNo: String): List<String> {
-        return if (rackNo == "1") listOf("E", "F", "G", "H") else listOf("A", "B", "C", "D")
+        return when {
+            zoneName.contains("104") && rackNo == "1" -> listOf("D", "E", "F", "G")
+            zoneName.contains("104") && rackNo == "2" -> listOf("A", "B", "C", "D'")
+            zoneName.contains("动物中心") -> listOf("A", "B", "C", "D", "E", "F", "G", "H")
+            else -> emptyList()
+        }
     }
 
     fun buildRackGrid(zoneName: String, rackNo: String): RackGridData {
@@ -881,8 +895,9 @@ object CageLayoutHelper {
         Regex("^([12])[A-Z]+'?\\d+").find(id)?.let { return it.groupValues[1] }
         if (zoneName.contains("104")) {
             val letter = Regex("^([A-Z])").find(id)?.groupValues?.get(1)
-            if (letter in listOf("E", "F", "G", "H")) return "1"
-            if (letter in listOf("A", "B", "C", "D")) return "2"
+            if (id.startsWith("D'")) return "2"
+            if (letter in listOf("D", "E", "F", "G", "H")) return "1"
+            if (letter in listOf("A", "B", "C")) return "2"
             return "1"
         }
         return "OTHER"

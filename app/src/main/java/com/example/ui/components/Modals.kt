@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -67,6 +68,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.ColonySnapshot
+import com.example.data.EntryInput
+import java.time.LocalDate
 import com.example.data.DataCenterExporter
 import com.example.data.ImportRowLike
 import com.example.data.ImportValidator
@@ -76,9 +79,9 @@ import com.example.data.MouseGender
 import com.example.data.MouseOrigin
 import com.example.data.MouseStatus
 import com.example.data.buildNumberedIds
-import com.example.data.computeDuplicateToeKeys
+import com.example.data.computeZoneDuplicateMouseIds
 import com.example.data.formatMouseDisambiguationHint
-import com.example.data.isDuplicateToeMouse
+import com.example.data.isZoneDuplicateMouse
 import com.example.data.isMouseAlive
 import com.example.data.mousePrimaryLabel
 import com.example.data.nextMouseSerial
@@ -116,36 +119,52 @@ fun NewMouseDialog(
     val scope = rememberCoroutineScope()
     val defaultNextNum = remember(colony.mice) { nextMouseSerial(colony.mice) }
     val presetCage = remember(initialCageId) { initialCageId.trim().uppercase() }
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("entry_form_defaults", Context.MODE_PRIVATE) }
+    fun remembered(key: String, fallback: String = "") = prefs.getString(key, fallback) ?: fallback
+    fun rememberedCage(key: String) = presetCage.ifBlank {
+        remembered(key).takeIf { id -> colony.cages.any { it.id == id } } ?: "待分笼"
+    }
+    var busy by remember { mutableStateOf(false) }
+    val strainOptions = remember(colony.mice) { colony.mice.map { it.strain }.filter { it.isNotBlank() }.distinct().sorted() }
 
     // Single mouse state
-    var toeId by remember { mutableStateOf("") }
-    var gender by remember { mutableStateOf(MouseGender.M) }
-    var strain by remember { mutableStateOf("ErbB4-flox") }
-    var genotype by remember { mutableStateOf("待鉴定") }
-    var cageId by remember(presetCage) { mutableStateOf(presetCage.ifBlank { "E1" }) }
-    var birthDate by remember { mutableStateOf(todayIso()) }
+    var toeId by remember { mutableStateOf(remembered("nextToe")) }
+    var gender by remember { mutableStateOf(remembered("gender", MouseGender.UNKNOWN)) }
+    var strain by remember { mutableStateOf(remembered("strain")) }
+    var genotype by remember { mutableStateOf(remembered("genotype", "待鉴定")) }
+    var cageId by remember(presetCage) { mutableStateOf(rememberedCage("cage")) }
+    var birthDate by remember { mutableStateOf(remembered("birthDate")) }
     var litterId by remember { mutableStateOf("") }
-    var origin by remember { mutableStateOf(MouseOrigin.BORN_HERE) }
+    var origin by remember { mutableStateOf(remembered("origin", MouseOrigin.BORN_HERE)) }
     var notes by remember { mutableStateOf("") }
     var showToeCalc by remember { mutableStateOf(false) }
     var showCagePicker by remember { mutableStateOf(false) }
 
     // Litter state
     var litId by remember { mutableStateOf("") }
-    var litCage by remember(presetCage) { mutableStateOf(presetCage.ifBlank { "E2" }) }
-    var litCount by remember { mutableStateOf("6") }
-    var litDate by remember { mutableStateOf(todayIso()) }
-    var litSire by remember { mutableStateOf("") }
-    var litDam by remember { mutableStateOf("") }
+    var litCage by remember(presetCage) { mutableStateOf(rememberedCage("litCage")) }
+    var litCount by remember { mutableStateOf(remembered("litCount", "6")) }
+    var litDate by remember { mutableStateOf(remembered("litDate", todayIso())) }
+    var quickBirth by remember { mutableStateOf(false) }
+    var birthAge by remember { mutableStateOf("2") }
+    var recordedDate by remember { mutableStateOf(todayIso()) }
+    val birthPreview = EntryInput.birth(litCount, birthAge, recordedDate)
     var litNotes by remember { mutableStateOf("") }
 
     // Fast batch state
-    var batchStart by remember { mutableStateOf(defaultNextNum.toString()) }
-    var batchCount by remember { mutableStateOf("4") }
-    var batchCage by remember(presetCage) { mutableStateOf(presetCage.ifBlank { "E3" }) }
-    var batchStrain by remember { mutableStateOf("C57BL/6J") }
+    var batchStart by remember { mutableStateOf(remembered("nextToe", defaultNextNum.toString())) }
+    var batchRange by remember { mutableStateOf(false) }
+    var batchEnd by remember { mutableStateOf("") }
+    var batchCount by remember { mutableStateOf(remembered("batchCount", "4")) }
+    var batchCage by remember(presetCage) { mutableStateOf(rememberedCage("batchCage")) }
+    var batchStrain by remember { mutableStateOf(remembered("batchStrain")) }
+    var batchGender by remember { mutableStateOf(remembered("batchGender", MouseGender.UNKNOWN)) }
+    var batchGenotype by remember { mutableStateOf(remembered("batchGenotype", "待鉴定")) }
+    var batchBirth by remember { mutableStateOf(remembered("batchBirth")) }
+    val batchPreview = EntryInput.batch(batchStart, if (batchRange) batchEnd else batchCount, batchRange)
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
@@ -157,13 +176,23 @@ fun NewMouseDialog(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("科研档案新建中心", style = MaterialTheme.typography.titleMedium)
-                    IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "关闭新建弹窗") }
+                    IconButton(onClick = onDismiss, enabled = !busy) { Icon(Icons.Rounded.Close, contentDescription = "关闭新建弹窗") }
                 }
 
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("默认沿用上次成功录入", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                    TextButton(enabled = !busy, onClick = {
+                        prefs.edit().clear().apply()
+                        toeId = ""; gender = MouseGender.UNKNOWN; strain = ""; genotype = "待鉴定"; birthDate = ""; origin = MouseOrigin.BORN_HERE
+                        cageId = presetCage.ifBlank { "待分笼" }; litCage = cageId; litCount = "6"; litDate = todayIso()
+                        batchStart = defaultNextNum.toString(); batchCount = "4"; batchCage = cageId; batchStrain = ""
+                        batchGender = MouseGender.UNKNOWN; batchGenotype = "待鉴定"; batchBirth = ""
+                    }) { Text("清除沿用") }
+                }
                 PrimaryTabRow(selectedTabIndex = tab) {
-                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("建卡建档") })
-                    Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("新窝登记") })
-                    Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("连号批录") })
+                    Tab(selected = tab == 0, onClick = { tab = 0 }, enabled = !busy, text = { Text("建卡建档") })
+                    Tab(selected = tab == 1, onClick = { tab = 1 }, enabled = !busy, text = { Text("新窝登记") })
+                    Tab(selected = tab == 2, onClick = { tab = 2 }, enabled = !busy, text = { Text("连号批录") })
                 }
 
                 Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -221,12 +250,10 @@ fun NewMouseDialog(
                                     Text("笼位树")
                                 }
                             }
-                            OutlinedTextField(value = strain, onValueChange = { strain = it }, label = { Text("品系") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                            OutlinedTextField(value = genotype, onValueChange = { genotype = it }, label = { Text("基因型") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(value = birthDate, onValueChange = { birthDate = it }, label = { Text("出生日期") }, modifier = Modifier.weight(1f), singleLine = true)
-                                OutlinedTextField(value = litterId, onValueChange = { litterId = it }, label = { Text("窝号（可选）") }, modifier = Modifier.weight(1f), singleLine = true)
-                            }
+                            EntryChoice(strain, { if (it != strain) genotype = "待鉴定"; strain = it }, "品系", strainOptions)
+                            EntryChoice(genotype, { genotype = it }, "基因型", listOf("待鉴定") + colony.mice.filter { it.strain == strain }.map { it.genotype }.distinct())
+                            DateEntry(birthDate, { birthDate = it }, "出生日期")
+                            OutlinedTextField(value = litterId, onValueChange = { litterId = it }, label = { Text("窝号（可选）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                             Text("来源", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(
@@ -238,98 +265,123 @@ fun NewMouseDialog(
                                 }
                             }
                             OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("备注") }, modifier = Modifier.fillMaxWidth())
-                            Button(
-                                onClick = {
-                                    viewModel.saveMouse(
-                                        Mouse(
-                                            id = "",
-                                            toeId = toeId,
-                                            gender = gender,
-                                            strain = strain,
-                                            genotype = genotype,
-                                            cageId = cageId,
-                                            origin = origin,
-                                            birthDate = birthDate,
-                                            litterId = litterId,
-                                            notes = notes
-                                        ),
-                                        isNew = true
-                                    )
-                                    onDismiss()
-                                },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("save_new_mouse_btn")
-                            ) { Text("确认建档保存") }
+
                         }
 
                         1 -> {
                             OutlinedTextField(value = litId, onValueChange = { litId = it }, label = { Text("窝号（留空自动顺延生成）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            OutlinedTextField(value = litCage, onValueChange = { litCage = it.uppercase() }, label = { Text("所在繁育笼") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(value = litCage, onValueChange = { litCage = it.uppercase() }, label = { Text("所在繁育笼") }, modifier = Modifier.weight(1f), singleLine = true)
-                                OutlinedTextField(value = litCount, onValueChange = { litCount = it }, label = { Text("出生总数") }, modifier = Modifier.weight(1f), singleLine = true)
+                                FilterChip(selected = !quickBirth, onClick = { quickBirth = false }, label = { Text("出生日期") })
+                                FilterChip(selected = quickBirth, onClick = { quickBirth = true }, label = { Text("数量·P日龄·记录日期") })
                             }
-                            OutlinedTextField(value = litDate, onValueChange = { litDate = it }, label = { Text("出生日期 YYYY-MM-DD") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(value = litSire, onValueChange = { litSire = it }, label = { Text("父本编号（可选）") }, modifier = Modifier.weight(1f), singleLine = true)
-                                OutlinedTextField(value = litDam, onValueChange = { litDam = it }, label = { Text("母本编号（可选）") }, modifier = Modifier.weight(1f), singleLine = true)
+                            if (quickBirth) {
+                                QuantityField(litCount, { litCount = it }, "出生总数", min = 1, modifier = Modifier.fillMaxWidth())
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("P", style = MaterialTheme.typography.titleMedium)
+                                    QuantityField(birthAge, { birthAge = it }, "出生天数", max = 3650, modifier = Modifier.weight(1f))
+                                }
+                                DateEntry(recordedDate, { recordedDate = it }, "本次记录日期", unknown = false)
+                                Text(birthPreview?.let { "登记 ${it.registered} · 出生 ${it.birth} · ${it.count} 只" } ?: "请检查数量、日龄和记录日期", color = if (birthPreview == null) RoseError else EmeraldAccent)
+                            } else BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                if (maxWidth >= 600.dp) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        QuantityField(litCount, { litCount = it }, "出生总数", min = 1, modifier = Modifier.weight(1f))
+                                        DateEntry(litDate, { litDate = it }, "出生日期", modifier = Modifier.weight(1.4f))
+                                    }
+                                } else Column {
+                                    QuantityField(litCount, { litCount = it }, "出生总数", min = 1, modifier = Modifier.fillMaxWidth())
+                                    DateEntry(litDate, { litDate = it }, "出生日期")
+                                }
                             }
                             OutlinedTextField(value = litNotes, onValueChange = { litNotes = it }, label = { Text("备注") }, modifier = Modifier.fillMaxWidth())
-                            Button(
-                                onClick = {
-                                    viewModel.upsertLitter(
-                                        Litter(
-                                            id = litId,
-                                            cageId = litCage,
-                                            birthCount = litCount.toIntOrNull() ?: 0,
-                                            birthDate = litDate,
-                                            sireId = litSire,
-                                            damId = litDam,
-                                            notes = litNotes
-                                        )
-                                    )
-                                    onDismiss()
-                                },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            ) { Text("登记新窝") }
+
                         }
 
                         else -> {
-                            Text("仅输入起始剪趾编号（可留空）与只数，系统自动分配唯一内部 ID 并列入「待补全档案」供后续补齐性别/基因型。", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(value = batchStart, onValueChange = { batchStart = it }, label = { Text("起始剪趾号（可留空）") }, modifier = Modifier.weight(1f), singleLine = true)
-                                OutlinedTextField(value = batchCount, onValueChange = { batchCount = it }, label = { Text("连续只数") }, modifier = Modifier.weight(1f), singleLine = true)
+                                FilterChip(selected = !batchRange, onClick = { batchRange = false }, label = { Text("起始 + 只数") })
+                                FilterChip(selected = batchRange, onClick = { batchRange = true }, label = { Text("起始 - 结束") })
                             }
+                            OutlinedTextField(batchStart, { batchStart = it }, label = { Text("起始剪趾号（只数模式可空）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            if (batchRange) OutlinedTextField(batchEnd, { batchEnd = it }, label = { Text("结束剪趾号") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            else QuantityField(batchCount, { batchCount = it }, "连续只数", min = 1, max = 50, modifier = Modifier.fillMaxWidth())
+                            Text(batchPreview?.let { "预计 ${it.size} 只 · ${it.first().ifBlank { "未编号" }} 至 ${it.last().ifBlank { "未编号" }}" } ?: "请输入有效号段（最多50只）", color = if (batchPreview == null) RoseError else EmeraldAccent)
                             OutlinedTextField(value = batchCage, onValueChange = { batchCage = it.uppercase() }, label = { Text("目标笼号（或 待分笼）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                            OutlinedTextField(value = batchStrain, onValueChange = { batchStrain = it }, label = { Text("默认品系") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            EntryChoice(batchStrain, { if (it != batchStrain) batchGenotype = "待鉴定"; batchStrain = it }, "默认品系", strainOptions)
+                            EntryChoice(batchGenotype, { batchGenotype = it }, "默认基因型", listOf("待鉴定") + colony.mice.filter { it.strain == batchStrain }.map { it.genotype }.distinct())
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(MouseGender.UNKNOWN to "未知", MouseGender.M to "公", MouseGender.F to "母").forEach { (g, label) ->
+                                    FilterChip(selected = batchGender == g, onClick = { batchGender = g }, label = { Text(label) })
+                                }
+                            }
+                            DateEntry(batchBirth, { batchBirth = it }, "出生日期")
+
+                        }
+                    }
+                }
+                when (tab) {
+                    0 -> {
                             Button(
+                                enabled = !busy && (birthDate.isBlank() || EntryInput.date(birthDate) != null),
                                 onClick = {
-                                    val c = (batchCount.toIntOrNull() ?: 1).coerceIn(1, 50)
-                                    val toes = if (batchStart.isBlank()) {
-                                        List(c) { "" }
-                                    } else {
-                                        val generated = buildNumberedIds(batchStart, c)
-                                        if (generated.isNotEmpty()) generated else List(c) { batchStart.trim() }
+                                    busy = true
+                                    val parsedBirth = EntryInput.date(birthDate)?.toString().orEmpty()
+                                    val draft = Mouse(toeId = toeId, gender = gender, strain = strain, genotype = genotype,
+                                        cageId = cageId, origin = origin, birthDate = parsedBirth, litterId = litterId, notes = notes)
+                                    scope.launch {
+                                        try {
+                                            viewModel.createMouseFromForm(draft)
+                                            prefs.edit().putString("nextToe", EntryInput.nextToe(draft.toeId))
+                                                .putString("gender", draft.gender).putString("strain", draft.strain).putString("genotype", draft.genotype)
+                                                .putString("cage", draft.cageId).putString("birthDate", draft.birthDate).putString("origin", draft.origin).apply()
+                                            onDismiss()
+                                        } catch (e: CancellationException) { throw e } catch(e: Exception) { viewModel.showNotice("建档失败：${e.localizedMessage}") }
+                                        finally { busy = false }
                                     }
-                                    val rows = toes.map { t ->
-                                        ImportRowLike(
-                                            mouseId = "",
-                                            toeId = t,
-                                            cageId = batchCage,
-                                            strain = batchStrain,
-                                            status = MouseStatus.ALIVE
-                                        )
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("save_new_mouse_btn")
+                            ) { Text("确认建档保存") }
+                    }
+                    1 -> {
+                            Button(
+                                enabled = !busy && litCage.isNotBlank() && (if (quickBirth) birthPreview != null else (litCount.toIntOrNull() ?: 0) in 1..1000 && (litDate.isBlank() || EntryInput.date(litDate) != null)),
+                                onClick = {
+                                    busy = true
+                                    val draft = Litter(id = litId, cageId = litCage, birthCount = litCount.toInt(), birthDate =
+                                        if (quickBirth) requireNotNull(birthPreview).birth.toString() else EntryInput.date(litDate)?.toString().orEmpty(), notes = litNotes)
+                                    scope.launch {
+                                        try {
+                                            viewModel.createLitterFromForm(draft)
+                                            prefs.edit().putString("litCage", draft.cageId).putString("litCount", draft.birthCount.toString()).putString("litDate", draft.birthDate).apply()
+                                            onDismiss()
+                                        } catch(e: CancellationException) { throw e } catch(e: Exception) { viewModel.showNotice("登记失败：${e.localizedMessage}") }
+                                        finally { busy = false }
                                     }
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) { Text("登记新窝") }
+                    }
+                    else -> {
+                            Button(enabled = !busy && batchPreview != null && (batchBirth.isBlank() || EntryInput.date(batchBirth) != null),
+                                onClick = {
+                                    val toes = requireNotNull(batchPreview)
+                                    val date = EntryInput.date(batchBirth)?.toString().orEmpty()
+                                    val rows = toes.map { t -> ImportRowLike(mouseId = "", toeId = t, cageId = batchCage, strain = batchStrain, gender = batchGender, genotype = batchGenotype, birthDate = date, status = MouseStatus.ALIVE) }
+                                    busy = true
                                     scope.launch {
                                         try {
                                             viewModel.batchImportMice(rows, autoPrefix = false, overwrite = false)
+                                            prefs.edit().putString("nextToe", EntryInput.nextToe(toes.last())).putString("batchCount", toes.size.toString())
+                                                .putString("batchCage", rows.first().cageId).putString("batchStrain", rows.first().strain)
+                                                .putString("batchGender", rows.first().gender).putString("batchGenotype", rows.first().genotype).putString("batchBirth", date).apply()
                                             onDismiss()
-                                        } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                                            viewModel.showNotice("导入失败：${e.localizedMessage}")
-                                        }
+                                        } catch (e: CancellationException) { throw e } catch (e: Exception) { viewModel.showNotice("导入失败：${e.localizedMessage}") }
+                                        finally { busy = false }
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) { Text("一键连号批录") }
-                        }
                     }
                 }
             }
@@ -372,11 +424,11 @@ fun MouseDetailDialog(
     var confirmDelete by remember { mutableStateOf(false) }
     var reviewConflict by remember { mutableStateOf<com.example.data.GenotypeTest?>(null) }
 
-    val duplicateToeKeys = remember(colony.mice) { computeDuplicateToeKeys(colony.mice) }
-    val isDuplicateToe = remember(mouse, duplicateToeKeys) { isDuplicateToeMouse(mouse, duplicateToeKeys) }
+    val duplicateToeKeys = remember(colony.mice) { computeZoneDuplicateMouseIds(colony.mice) }
+    val isDuplicateToe = remember(mouse, duplicateToeKeys) { isZoneDuplicateMouse(mouse, duplicateToeKeys) }
     val sameToePeers = remember(colony.mice, mouse) {
         if (mouse.toeId.isBlank()) emptyList()
-        else colony.mice.filter { !it.id.equals(mouse.id, true) && toeMatches(it.toeId, mouse.toeId) }
+        else colony.mice.filter { isMouseAlive(mouse.status) && isMouseAlive(it.status) && it.zone == mouse.zone && !it.id.equals(mouse.id, true) && toeMatches(it.toeId, mouse.toeId) }
     }
     val relatedTests = remember(colony.genotypeTests, mouse.id) {
         colony.genotypeTests.filter { it.mouseId.equals(mouse.id, ignoreCase = true) }
@@ -507,7 +559,7 @@ fun MouseDetailDialog(
                         ) {
                             Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("删档")
+                            Text("登记死亡")
                         }
                     }
                     Button(
@@ -562,13 +614,13 @@ fun MouseDetailDialog(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("永久删除档案？") },
-            text = { Text("确定永久删除 剪趾号「${mousePrimaryLabel(mouse)}」（内部ID：${mouse.id}）？实验记录追溯建议优先改状态为「已处死」而非物理删档。") },
+            title = { Text("确认登记死亡？") },
+            text = { Text("剪趾号「${mousePrimaryLabel(mouse)}」（内部ID：${mouse.id}）将标记为死亡，保留全部档案和历史记录，可撤销死亡。") },
             confirmButton = {
                 Button(
-                    onClick = { viewModel.deleteMicePermanently(listOf(mouse.id)); confirmDelete = false; onDismiss() },
+                    onClick = { viewModel.markMiceDead(listOf(mouse.id), MouseStatus.DEAD, "人工登记死亡"); confirmDelete = false; onDismiss() },
                     colors = ButtonDefaults.buttonColors(containerColor = RoseError)
-                ) { Text("永久删除") }
+                ) { Text("确认死亡") }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } }
         )

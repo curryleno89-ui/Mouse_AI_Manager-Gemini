@@ -334,6 +334,22 @@ class MainViewModel(
         }
     }
 
+    fun createCage(cage: Cage) = launchWrite {
+        repository.createCage(cage)
+        _bannerNotice.value = "已新建笼位 ${cage.id}"
+    }
+
+    suspend fun createMouseFromForm(mouse: Mouse) {
+        val saved = repository.saveMouse(mouse, true)
+        _bannerNotice.value = "已新建小鼠 ${saved.toeId.ifBlank { "未编号" }}"
+    }
+
+    suspend fun createLitterFromForm(litter: Litter) {
+        repository.createLitter(litter)
+        _litterStartInfo.value = repository.getLitterStartInfo()
+        _bannerNotice.value = "已登记新窝"
+    }
+
     fun upsertCage(cage: Cage) = launchWrite {
         repository.upsertCage(cage)
         _bannerNotice.value = "已保存笼位 ${cage.id}"

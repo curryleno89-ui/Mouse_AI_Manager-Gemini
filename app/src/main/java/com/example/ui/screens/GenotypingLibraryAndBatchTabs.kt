@@ -69,9 +69,9 @@ import com.example.data.InferenceStatus
 import com.example.data.Mouse
 import com.example.data.ParentalInheritanceEngine
 import com.example.data.PcrProgramFormatter
-import com.example.data.computeDuplicateToeKeys
+import com.example.data.computeZoneDuplicateMouseIds
 import com.example.data.formatMouseDisambiguationHint
-import com.example.data.isDuplicateToeMouse
+import com.example.data.isZoneDuplicateMouse
 import com.example.data.isMouseAlive
 import com.example.data.mousePrimaryLabel
 import com.example.data.normalizeLitterId
@@ -384,7 +384,7 @@ fun NewGenotypingBatchTab(
     val manualGeneOverrides = remember { mutableStateMapOf<String, Boolean>() } // geneId -> forced selected
     val inferenceSelectionState = remember { mutableStateMapOf<String, Boolean>() } // "${mouseId}_${geneId}" -> checked
 
-    val duplicateToeKeys = remember(colony.mice) { computeDuplicateToeKeys(colony.mice) }
+    val duplicateToeKeys = remember(colony.mice) { computeZoneDuplicateMouseIds(colony.mice) }
     val versionsById = remember(colony.geneAssayVersions) { colony.geneAssayVersions.associateBy { it.id } }
     val cagesById = remember(colony.cages) { colony.cages.associateBy { it.id.uppercase() } }
     val littersById = remember(colony.litters) { colony.litters.associateBy { normalizeLitterId(it.id).uppercase() } }
@@ -570,7 +570,7 @@ fun NewGenotypingBatchTab(
 
         items(filteredMice, key = { it.id }) { mouse ->
             val checked = mouse.id in selectedMouseIds
-            val isDup = isDuplicateToeMouse(mouse, duplicateToeKeys)
+            val isDup = isZoneDuplicateMouse(mouse, duplicateToeKeys)
             val litter = littersById[normalizeLitterId(mouse.litterId).uppercase()]
             val sireLabel = litter?.sireId?.let { sid -> miceById[sid.uppercase()]?.let { "${mousePrimaryLabel(it)}(${it.genotype})" } ?: sid } ?: "未关联"
             val damLabel = litter?.damId?.let { did -> miceById[did.uppercase()]?.let { "${mousePrimaryLabel(it)}(${it.genotype})" } ?: did } ?: "未关联"

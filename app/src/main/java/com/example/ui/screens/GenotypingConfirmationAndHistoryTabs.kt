@@ -64,8 +64,8 @@ import com.example.data.GenotypeConfirmation
 import com.example.data.GenotypingBatch
 import com.example.data.GenotypingStatuses
 import com.example.data.Mouse
-import com.example.data.computeDuplicateToeKeys
-import com.example.data.isDuplicateToeMouse
+import com.example.data.computeZoneDuplicateMouseIds
+import com.example.data.isZoneDuplicateMouse
 import com.example.ui.MainViewModel
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.StatusPill
@@ -103,7 +103,7 @@ fun GenotypingHistoryAndConfirmTab(
     val expandedBatchIds = remember { mutableStateMapOf<String, Boolean>() }
 
     val miceById = remember(colony.mice) { colony.mice.associateBy { it.id.uppercase() } }
-    val duplicateToeKeys = remember(colony.mice) { computeDuplicateToeKeys(colony.mice) }
+    val duplicateToeKeys = remember(colony.mice) { computeZoneDuplicateMouseIds(colony.mice) }
 
     LaunchedEffect(
         activeBatch?.id,
@@ -186,7 +186,7 @@ fun GenotypingHistoryAndConfirmTab(
 
                             previews.forEach { conf ->
                                 val mouse = miceById[conf.mouseId.uppercase()]
-                                val isDup = mouse != null && isDuplicateToeMouse(mouse, duplicateToeKeys)
+                                val isDup = mouse != null && isZoneDuplicateMouse(mouse, duplicateToeKeys)
                                 val hasValid = conf.locusResults.any { it.value !in GenotypingStatuses.NON_GENOTYPE_OPTIONS && it.value.isNotBlank() }
                                 val isChecked = conf.mouseId in selectedConfirmMouseIds
                                 val statusColor = when (conf.summaryStatus) {

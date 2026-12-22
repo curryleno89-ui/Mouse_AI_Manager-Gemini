@@ -114,10 +114,11 @@ import com.example.data.Mouse
 import com.example.data.MouseGender
 import com.example.data.ageInDays
 import com.example.data.buildNumberedIds
-import com.example.data.computeDuplicateToeKeys
+import com.example.data.computeZoneDuplicateMouseIds
+import com.example.ui.components.QuantityField
 import com.example.data.genderSymbol
 import com.example.data.isActiveForBoard
-import com.example.data.isDuplicateToeMouse
+import com.example.data.isZoneDuplicateMouse
 import com.example.data.isMouseAlive
 import com.example.data.litterLabel
 import com.example.data.mouseCompactLabel
@@ -549,7 +550,7 @@ fun CageBoardScreen(
         (colony.zones.map { it.name } + colony.cages.map { it.zone }.filter { it.isNotBlank() }).distinct()
             .ifEmpty { listOf("104副楼二楼鼠房", "动物中心") }
     }
-    var room by remember {
+    var room by rememberSaveable {
         mutableStateOf(
             if (selectedZone != "全部分区" && selectedZone in allRooms) selectedZone else allRooms.first()
         )
@@ -562,7 +563,7 @@ fun CageBoardScreen(
     val availableRacks = remember(colony, activeRoom) {
         collectRacksForZone(colony, activeRoom).ifEmpty { listOf("1") }
     }
-    var rackNo by remember { mutableStateOf(availableRacks.first()) }
+    var rackNo by rememberSaveable { mutableStateOf(availableRacks.first()) }
     val activeRackNo = if (rackNo in availableRacks) rackNo else availableRacks.first()
 
     LaunchedEffect(selectedZone, allRooms) {
@@ -573,16 +574,17 @@ fun CageBoardScreen(
     }
 
     // "cards" = 笼图卡片（真实物理行列对齐）, "grid" = 矩阵图, "compact" = 紧凑图
-    var viewMode by remember { mutableStateOf("cards") }
-    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var viewMode by rememberSaveable { mutableStateOf("cards") }
+    var zoomScale by rememberSaveable { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var contentSize by remember { mutableStateOf(IntSize.Zero) }
     var hasManualZoom by remember(activeRoom, activeRackNo, viewMode) { mutableStateOf(false) }
+    var fittedViewport by remember(activeRoom, activeRackNo, viewMode) { mutableStateOf(IntSize.Zero) }
     var dragMode by remember { mutableStateOf(false) }
     var toolbarExpanded by rememberSaveable { mutableStateOf(true) }
 
-    var activeCageId by remember { mutableStateOf<String?>(null) }
+    var activeCageId by rememberSaveable { mutableStateOf<String?>(null) }
     var showArchiveDialog by remember { mutableStateOf(false) }
     var showEditRackDialog by remember { mutableStateOf(false) }
     var creatingNewRack by remember { mutableStateOf(false) }
@@ -619,10 +621,10 @@ fun CageBoardScreen(
         colony.mice.filter { !isActiveForBoard(it.status) }
     }
     val duplicateToeKeys = remember(colony.mice) {
-        computeDuplicateToeKeys(colony.mice, aliveOnly = true)
+        computeZoneDuplicateMouseIds(colony.mice, aliveOnly = true)
     }
     val allDuplicateToeKeys = remember(colony.mice) {
-        computeDuplicateToeKeys(colony.mice, aliveOnly = false)
+        computeZoneDuplicateMouseIds(colony.mice, aliveOnly = false)
     }
 
     val fitBoardToViewport: (Boolean) -> Unit = { markManual ->
@@ -650,8 +652,9 @@ fun CageBoardScreen(
     }
 
     LaunchedEffect(viewportSize, contentSize, activeRoom, activeRackNo, viewMode) {
-        if (!hasManualZoom && viewportSize.width > 0 && contentSize.width > 0) {
+        if (!hasManualZoom && viewportSize.width > 0 && contentSize.width > 0 && fittedViewport != viewportSize) {
             fitBoardToViewport(false)
+            fittedViewport = viewportSize
         } else if (viewportSize.width > 0 && contentSize.width > 0) {
             panOffset = clampBoardPan(panOffset, zoomScale, viewportSize, contentSize)
         }
@@ -1557,14 +1560,14 @@ fun CageBoardScreen(
     activeCageId?.let { cid ->
         val cageObj = roomCages.find { it.id.equals(cid, true) }
             ?: colony.cages.find { it.id.equals(cid, true) }
-            ?: Cage(cid, CageType.NORMAL, activeRoom, 5, "", rackCode = activeRackNo)
-        CageDetailDialog(
+
+        if (cageObj != null) CageDetailDialog(
             cage = cageObj,
             colony = colony,
             viewModel = viewModel,
-            onSelectMouse = { activeCageId = null; onSelectMouse(it) },
-            onQuickAddMouse = { targetCid -> activeCageId = null; onQuickAddMouse(targetCid) },
-            onQuickAddLitter = { targetCid -> activeCageId = null; onQuickAddLitter(targetCid) },
+            onSelectMouse = onSelectMouse,
+            onQuickAddMouse = onQuickAddMouse,
+            onQuickAddLitter = onQuickAddLitter,
             onDismiss = { activeCageId = null }
         )
     }
@@ -1701,7 +1704,7 @@ fun CageBoardScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 Text(mousePrimaryLabel(m), style = MaterialTheme.typography.titleSmall)
-                                                if (isDuplicateToeMouse(m, allDuplicateToeKeys)) {
+                                                if (isZoneDuplicateMouse(m, allDuplicateToeKeys)) {
                                                     StatusPill("重号", AmberAccent)
                                                 }
                                                 MouseStatusBadge(m.status)
@@ -1828,10 +1831,10 @@ fun CageBoardScreen(
             },
             confirmButton = {
                 Button(
-                    enabled = newId.isNotBlank(),
+                    enabled = newId.isNotBlank() && colony.cages.none { it.id.equals(newId.trim(), true) },
                     onClick = {
                         val finalRack = newRackCode.trim().uppercase()
-                        viewModel.upsertCage(
+                        viewModel.createCage(
                             Cage(
                                 id = newId.trim().uppercase(),
                                 type = newType,
@@ -1957,7 +1960,7 @@ private fun BoardMatrixCell(
                 if (compactMode) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         cellMice.forEach { m ->
-                            val isDup = isDuplicateToeMouse(m, duplicateToeKeys)
+                            val isDup = isZoneDuplicateMouse(m, duplicateToeKeys)
                             val color = when (m.gender) {
                                 MouseGender.F -> FemalePink
                                 MouseGender.M -> MaleBlue
@@ -1981,7 +1984,7 @@ private fun BoardMatrixCell(
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         cellMice.forEach { m ->
-                            val isDup = isDuplicateToeMouse(m, duplicateToeKeys)
+                            val isDup = isZoneDuplicateMouse(m, duplicateToeKeys)
                             val color = when (m.gender) {
                                 MouseGender.F -> FemalePink
                                 MouseGender.M -> MaleBlue
@@ -2065,7 +2068,7 @@ private fun CageDetailDialog(
             }
     }
     val duplicateToeKeys = remember(colony.mice) {
-        computeDuplicateToeKeys(colony.mice, aliveOnly = true)
+        computeZoneDuplicateMouseIds(colony.mice, aliveOnly = true)
     }
     val cageLitters = remember(colony.litters, cage.id) {
         colony.litters.filter { it.cageId.equals(cage.id, true) }
@@ -2319,10 +2322,11 @@ private fun LitterQuickManageDialog(
 ) {
     val age = ageInDays(litter.birthDate)
     var mode by remember(litter.id) { mutableStateOf("") }
-    var number by remember(mode) { mutableStateOf("") }
+    var number by remember(mode) { mutableStateOf(if (mode == "correct" || mode == "remaining") litter.count.toString() else "1") }
     val quantity = number.toIntOrNull()
     val valid = when (mode) {
         "death" -> quantity != null && quantity in 1..litter.count
+        "remaining" -> quantity != null && quantity in 0 until litter.count
         "undo" -> quantity != null && quantity in 1..litter.deadCount
         "correct" -> quantity != null && quantity >= 0 && quantity.toLong() + litter.deadCount + litter.weanedCount <= Int.MAX_VALUE
         else -> false
@@ -2340,16 +2344,18 @@ private fun LitterQuickManageDialog(
                 OutlinedButton(onClick = onDetailedWean, enabled = litter.count > 0, modifier = Modifier.fillMaxWidth()) { Text("逐只录入 / 离乳分笼") }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected = mode == "death", onClick = { mode = "death" }, enabled = litter.count > 0, label = { Text("登记死亡") })
+                    FilterChip(selected = mode == "remaining", onClick = { mode = "remaining" }, enabled = litter.count > 0, label = { Text("填写剩余") })
                     FilterChip(selected = mode == "undo", onClick = { mode = "undo" }, enabled = litter.deadCount > 0, label = { Text("撤销死亡") })
                     FilterChip(selected = mode == "correct", onClick = { mode = "correct" }, label = { Text("盘点数量修正") })
                 }
                 if (mode.isNotEmpty()) {
-                    OutlinedTextField(value = number, onValueChange = { number = it }, singleLine = true,
-                        label = { Text(when (mode) { "death" -> "本次死亡只数"; "undo" -> "误记死亡只数"; else -> "实际剩余未编号只数" }) },
+                    QuantityField(number, { number = it }, when (mode) { "death" -> "本次死亡只数"; "undo" -> "误记死亡只数"; else -> "实际剩余未编号只数" },
+                        min = if (mode == "death" || mode == "undo") 1 else 0,
+                        max = when(mode) { "death", "remaining" -> litter.count; "undo" -> litter.deadCount; else -> 1000 },
                         modifier = Modifier.fillMaxWidth())
                     if (valid && quantity != null) {
                         val remaining = when (mode) { "death" -> litter.count - quantity; "undo" -> litter.count + quantity; else -> quantity }
-                        Text("保存后剩余未编号：$remaining 只" + if (mode == "correct") "（同步修正出生总数，不新增死亡）" else "",
+                        Text("保存后剩余未编号：$remaining 只" + if (mode == "correct") "（同步修正出生总数，不新增死亡）" else if (mode == "remaining") "（登记死亡 ${litter.count - quantity} 只）" else "",
                             color = TextSecondary, style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -2358,7 +2364,7 @@ private fun LitterQuickManageDialog(
         confirmButton = {
             if (mode.isNotEmpty()) Button(enabled = valid, onClick = {
                 val n = quantity ?: return@Button
-                when (mode) { "death" -> onAdjust(null, n); "undo" -> onAdjust(null, -n); else -> onAdjust(n, 0) }
+                when (mode) { "death" -> onAdjust(null, n); "remaining" -> onAdjust(null, litter.count - n); "undo" -> onAdjust(null, -n); else -> onAdjust(n, 0) }
             }) { Text("确认记录") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } }

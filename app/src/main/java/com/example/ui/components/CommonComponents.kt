@@ -97,9 +97,9 @@ import com.example.data.MouseGender
 import com.example.data.PendingConfirmation
 import com.example.data.ProposedAction
 import com.example.data.ageInDays
-import com.example.data.computeDuplicateToeKeys
+import com.example.data.computeZoneDuplicateMouseIds
 import com.example.data.genderSymbol
-import com.example.data.isDuplicateToeMouse
+import com.example.data.isZoneDuplicateMouse
 import com.example.data.isMouseAlive
 import com.example.data.litterLabel
 import com.example.data.mouseToeDisplay
@@ -1036,7 +1036,7 @@ fun RichCageDetailCard(
     val s = scaleFactor.coerceIn(0.45f, 2.20f)
     val isDense = compact || s < 0.72f
     val resolvedDupKeys = remember(mice, duplicateToeKeys) {
-        duplicateToeKeys + computeDuplicateToeKeys(mice)
+        duplicateToeKeys + computeZoneDuplicateMouseIds(mice)
     }
     val aliveMice = remember(mice) {
         mice.filter { isMouseAlive(it.status) }.sortedWith { a, b ->
@@ -1354,7 +1354,7 @@ private fun GenderMouseGroupSection(
         )
         mice.forEach { m ->
             val isHighlighted = highlightedMouseId != null && m.id.equals(highlightedMouseId, ignoreCase = true)
-            val isDupToe = isDuplicateToeMouse(m, duplicateToeKeys)
+            val isDupToe = isZoneDuplicateMouse(m, duplicateToeKeys)
             Surface(
                 shape = RoundedCornerShape(6.dp),
                 color = if (isHighlighted) IndigoPrimary.copy(alpha = 0.24f) else SlateSurfaceContainer.copy(alpha = 0.72f),

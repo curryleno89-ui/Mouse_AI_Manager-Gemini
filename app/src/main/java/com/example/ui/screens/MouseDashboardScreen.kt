@@ -65,8 +65,8 @@ import com.example.data.Mouse
 import com.example.data.MouseGender
 import com.example.data.MouseIncompleteHelper
 import com.example.data.ageInDays
-import com.example.data.computeDuplicateToeKeys
-import com.example.data.isDuplicateToeMouse
+import com.example.data.computeZoneDuplicateMouseIds
+import com.example.data.isZoneDuplicateMouse
 import com.example.data.isMouseAlive
 import com.example.data.mousePrimaryLabel
 import com.example.data.naturalCompare
@@ -111,7 +111,7 @@ fun MouseDashboardScreen(
     var showTissueSampling by remember { mutableStateOf(false) }
 
     val pinnedSet = remember(colony.settings.pinnedMouseIds) { colony.settings.pinnedMouseIds.toSet() }
-    val duplicateToeKeys = remember(colony.mice) { computeDuplicateToeKeys(colony.mice) }
+    val duplicateToeKeys = remember(colony.mice) { computeZoneDuplicateMouseIds(colony.mice) }
     val zoneChips = remember(colony.zones) {
         listOf("全部分区") + colony.zones.map { it.name }.distinct()
     }
@@ -318,7 +318,7 @@ fun MouseDashboardScreen(
                 items(filtered, key = { it.id }) { m ->
                     val isPinned = m.id in pinnedSet
                     val isSelected = m.id in selectedIds
-                    val isDupToe = isDuplicateToeMouse(m, duplicateToeKeys)
+                    val isDupToe = isZoneDuplicateMouse(m, duplicateToeKeys)
                     val age = ageInDays(m.birthDate)
                     Card(
                         colors = CardDefaults.cardColors(containerColor = SlateSurfaceContainer),

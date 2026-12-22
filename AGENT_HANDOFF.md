@@ -381,3 +381,6 @@
 - [独立离线 release APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50965444696/artifacts/17509027297)，ZIP 约 16.4 MB，2027-01-21 到期。APK SHA256：`ff75d500daa5ff00bb5b6ef2f7f6091628033f5a7893220c5f9d587cf1092ad5`。apksigner v2 验证通过，非 debuggable，包名 `com.aistudio.mouselab.krxpzm.v21`，versionCode 2，versionName 2.1。
 - Room schema v5（21 表、identity hash `a1e243444ccd7a3421408c9faf335173`）生成并核验，归档在 app/schemas/com.example.data.MouseLabDatabase/5.json。未改真实数据。
 - CI 实际使用临时签名；只能保证该 APK 签名有效，不保证后续构建可覆盖升级。未配置线上 Firebase；真机交互/SAF、Android Lint、实际旧版私有数据迁移仍未实测。首次安装不生成演示鼠群；保留旧版并先备份，再导入。
+
+## 2.2 集中修订（2026-12-22，开发分支）
+用户确认集中完成实际鼠房录入反馈，不拆成多个正式小版本。任务、首批范围及遗留见 PHASE_2_2.md。第一批保留 Room v5；新建笼位阻止同名覆盖，不代表已实现跨架同名 ID。快速登记三个独立输入，预览后保存。新增 EntryInputTest 和 DirectMutationSafetyTest 回归。此次仅开发验证，CI 尚待运行；主分支及已安装 2.1 不应受影响。下一批优先笼身份 Room 迁移与历史备份，随后选择操作、AI、群体用途、正式发行。维持本交接文档唯一权威入口，完成每批更新测试实际结果与遗留，禁止将真实数据、密钥或 APK 签名材料提交仓库。
