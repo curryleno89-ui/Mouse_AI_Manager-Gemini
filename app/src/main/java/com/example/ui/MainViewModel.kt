@@ -1,6 +1,7 @@
 package com.example.ui
 
 import androidx.lifecycle.ViewModel
+import com.example.BuildConfig
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.ai.MouseAiParser
@@ -102,7 +103,7 @@ class MainViewModel(
     init {
         viewModelScope.launch {
             try {
-                repository.ensureSeeded()
+                repository.ensureSeeded(demoOnFirstRun = false)
                 _litterStartInfo.value = repository.getLitterStartInfo()
             } catch (e: CancellationException) {
                 throw e
@@ -146,13 +147,17 @@ class MainViewModel(
         val clean = prompt.trim()
         if (clean.isEmpty()) return
 
-        if (forceRuleEngine) {
+        if (forceRuleEngine || BuildConfig.OFFLINE_ONLY) {
             viewModelScope.launch {
-                val currentMice = repository.getMiceSnapshot()
-                val raw = aiParser.parseWithRuleEngine(clean, "用户手动切换本地规则引擎解析")
-                val resolved = aiParser.resolveActionAmbiguities(raw, currentMice)
-                repository.savePendingConfirmation(resolved)
-                _aiState.value = AiUiState.Idle
+                try {
+                    val currentMice = repository.getMiceSnapshot()
+                    val reason = if (BuildConfig.OFFLINE_ONLY) "本版本使用本地规则引擎，无需联网" else "用户手动切换本地规则引擎解析"
+                    val raw = aiParser.parseWithRuleEngine(clean, reason)
+                    val resolved = aiParser.resolveActionAmbiguities(raw, currentMice)
+                    repository.savePendingConfirmation(resolved)
+                    _aiState.value = AiUiState.Idle
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { _aiState.value = AiUiState.Error(e.localizedMessage ?: "本地解析失败", clean) }
             }
             return
         }

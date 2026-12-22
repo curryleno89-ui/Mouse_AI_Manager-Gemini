@@ -30,6 +30,8 @@ class ColonyBackupStore(private val database: MouseLabDatabase, private val file
         private const val MAX_ZIP_IMAGE_BYTES = 2L * 1024 * 1024 * 1024
         private const val MAX_ENTRY_BYTES = 256L * 1024 * 1024
         private const val MAX_ENTRIES = 20000
+        private const val SNAPSHOT_BUDGET = 4L * 1024 * 1024 * 1024
+        private const val SNAPSHOT_COUNT = 30
         // Base64 JSON is bounded to avoid unbounded allocations on phones.
         const val MAX_JSON_CHARS = 48 * 1024 * 1024
         private const val MAX_IMAGE_BYTES = 24L * 1024 * 1024
@@ -356,8 +358,13 @@ class ColonyBackupStore(private val database: MouseLabDatabase, private val file
             require(temp.renameTo(dest)) { "保护快照保存失败" }
         } finally { temp.delete() }
         // File names generated exclusively here; unrelated files are untouched.
-        dir.listFiles()?.filter { it.isFile && it.name.startsWith("snapshot-") && (it.name.endsWith(".json") || it.name.endsWith(".zip")) }
-            ?.filter { it != dest }?.sortedByDescending { it.lastModified() }?.drop(29)?.forEach { it.delete() }
+        val older = dir.listFiles()?.filter { it.isFile && it != dest && it.name.startsWith("snapshot-") &&
+            (it.name.endsWith(".json") || it.name.endsWith(".zip")) }
+            ?.sortedWith(compareByDescending<File> { it.lastModified() }.thenByDescending { it.name }).orEmpty()
+        // The latest complete snapshot is always kept, even if it exceeds the target.
+        // Pruning only happens after a durable replacement exists.
+        val keep = snapshotRetentionCount(listOf(dest.length()) + older.map { it.length() }, SNAPSHOT_COUNT, SNAPSHOT_BUDGET)
+        older.drop(keep - 1).forEach { if (!it.delete()) android.util.Log.w("ColonyBackup", "Old snapshot could not be pruned") }
         return dest
     }
 
@@ -435,4 +442,19 @@ class ColonyBackupStore(private val database: MouseLabDatabase, private val file
         require(file.name.endsWith(".json")) { "ZIP 快照请使用文件恢复入口" }
         return withContext(Dispatchers.IO) { file.inputStream().use { readBounded(it) } }
     }
+}
+
+
+/** Lengths are newest-first. Retain a contiguous history, never delete the newest. */
+internal fun snapshotRetentionCount(lengths: List<Long>, maxCount: Int, budget: Long): Int {
+    require(maxCount > 0 && budget > 0 && lengths.all { it >= 0 })
+    if (lengths.isEmpty()) return 0
+    var count = 1
+    var used = lengths.first()
+    for (size in lengths.drop(1)) {
+        if (count >= maxCount || used > budget || size > budget - used) break
+        used += size
+        count++
+    }
+    return count
 }

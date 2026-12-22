@@ -5,16 +5,23 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
+// The original application ID remains the default for upgrades with the original key.
+// The standalone release uses a new ID so Android can keep 2.0 installed.
+val standalone = providers.gradleProperty("mouselabStandalone").orNull == "true"
+val offlineOnly = providers.gradleProperty("mouselabOffline").orNull == "true"
+
 android {
     namespace = "com.example"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.aistudio.mouselab.krxpzm"
+        applicationId = if (standalone) "com.aistudio.mouselab.krxpzm.v21" else "com.aistudio.mouselab.krxpzm"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "2.0"
+        versionCode = 2
+        versionName = "2.1"
+        buildConfigField("boolean", "OFFLINE_ONLY", offlineOnly.toString())
+        buildConfigField("boolean", "STANDALONE", standalone.toString())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -26,6 +33,12 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        create("standaloneRelease") {
+            storeFile = file(System.getenv("MOUSELAB_SIGNING_STORE") ?: "${rootDir}/debug.keystore")
+            storePassword = System.getenv("MOUSELAB_SIGNING_STORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
+            keyAlias = System.getenv("MOUSELAB_SIGNING_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "androiddebugkey"
+            keyPassword = System.getenv("MOUSELAB_SIGNING_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
+        }
     }
 
     buildTypes {
@@ -34,7 +47,7 @@ android {
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debugConfig")
+            signingConfig = signingConfigs.getByName(if (standalone) "standaloneRelease" else "debugConfig")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -64,6 +77,8 @@ android {
         }
     }
 }
+
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 dependencies {
     implementation(libs.androidx.core.ktx)

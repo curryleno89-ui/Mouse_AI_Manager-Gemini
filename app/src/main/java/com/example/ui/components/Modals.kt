@@ -49,6 +49,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.example.BuildConfig
 import androidx.compose.runtime.DisposableEffect
 import java.io.File
 import java.util.UUID
@@ -813,7 +814,7 @@ fun DataCenterDialog(
                                     try { localSnapshots = viewModel.listProtectionSnapshots() }
                                     catch (e: Exception) { viewModel.showNotice("读取保护快照失败：${e.localizedMessage}") }
                                 }
-                            }, enabled = !backupBusy, modifier = Modifier.fillMaxWidth()) { Text("本机保护快照（最多 30 份）") }
+                            }, enabled = !backupBusy, modifier = Modifier.fillMaxWidth()) { Text("本机保护快照（最多 30 份 / 目标 4 GiB）") }
                             if (backupBusy) Text("正在校验或备份，请等待", color = TextSecondary)
                             HorizontalDivider(color = SlateBorder)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -934,7 +935,7 @@ fun SettingsAndChangelogDialog(colony: ColonySnapshot, viewModel: MainViewModel,
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Info, contentDescription = null, tint = IndigoLight)
                         Spacer(Modifier.width(8.dp))
-                        Text("系统配置与版本日志 (v2.0 Android)", style = MaterialTheme.typography.titleMedium)
+                        Text("系统配置与版本日志 (v${BuildConfig.VERSION_NAME})", style = MaterialTheme.typography.titleMedium)
                     }
                     IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "关闭系统设置") }
                 }
@@ -947,26 +948,27 @@ fun SettingsAndChangelogDialog(colony: ColonySnapshot, viewModel: MainViewModel,
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         zones.forEach { name -> FilterChip(selected = name == zone, onClick = { zone = name }, label = { Text(name) }) }
                     }
+                    if (BuildConfig.STANDALONE) Text("独立安装：与 2.0 数据隔离。可从数据中心导入旧版备份，不要卸载旧版。", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     Text("下一内部流水号：${colony.settings.nextMouseSeq}（自动分配，不可编辑）", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     Button(enabled = canSave, onClick = { viewModel.saveDefaultSettings(operator, zone) },
                         modifier = Modifier.fillMaxWidth()) { Text("保存常用设置") }
                     HorizontalDivider(color = SlateBorder)
                     Card(colors = CardDefaults.cardColors(containerColor = SlateSurfaceContainer), border = BorderStroke(1.dp, SlateBorder)) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("AI 解析引擎：Firebase AI Logic", style = MaterialTheme.typography.titleSmall, color = EmeraldAccent)
-                            Text("• 主模型：gemini-4-hydrogen (ThinkingLevel.LOW)\n• 自动降级模型：gemini-3.5-flash-lite (ThinkingLevel.MINIMAL)\n• 离线兜底：内置 22 类科研指令规则引擎（无需手填 API Key）", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text(if (BuildConfig.OFFLINE_ONLY) "AI 解析引擎：本地离线规则" else "AI 解析引擎：Firebase AI Logic", style = MaterialTheme.typography.titleSmall, color = EmeraldAccent)
+                            Text(if (BuildConfig.OFFLINE_ONLY) "当前安装包未配置在线 Firebase，使用本地规则解析；所有写入仍需人工确认。" else "• 主模型：gemini-4-hydrogen (ThinkingLevel.LOW)\n• 自动降级模型：gemini-3.5-flash-lite (ThinkingLevel.MINIMAL)\n• 离线兜底：本地科研指令规则引擎", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                     }
                     Card(colors = CardDefaults.cardColors(containerColor = SlateSurfaceContainer), border = BorderStroke(1.dp, SlateBorder)) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("本地持久化与数据安全", style = MaterialTheme.typography.titleSmall, color = IndigoLight)
-                            Text("• 离线 Room SQLite 引擎 + 分区单点事实源 (Cage.zone SSOT)\n• 窝衍生计算与全窝死亡恢复保障\n• 支持无权限系统文件选择器导出 CSV 与全量 JSON 备份恢复", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text("• 离线 Room SQLite 引擎 + 分区单点事实源 (Cage.zone SSOT)\n• 窝衍生计算与全窝死亡恢复保障\n• 支持无权限系统文件选择器导出 CSV 与全量 ZIP 备份与旧 JSON 恢复", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                     }
                     Card(colors = CardDefaults.cardColors(containerColor = SlateSurfaceContainer), border = BorderStroke(1.dp, SlateBorder)) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("v2.0 更新亮点", style = MaterialTheme.typography.titleSmall)
-                            Text("• 完整重写为原生 Android Jetpack Compose Material 3 应用\n• 还原 104 副楼鼠房与动物中心物理笼架布局与笼位管理\n• 集成 PCR Master Mix 计算器、双反应分离判读与剪趾编号助手", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text("v${BuildConfig.VERSION_NAME} 更新亮点", style = MaterialTheme.typography.titleSmall)
+                            Text("• 独立内部编号，允许重复剪趾号\n• 高危操作事务与自动保护快照，ZIP 全量备份和恢复\n• 人工实验取材、未编号窝管理与 PCR 胶图判读", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                     }
                 }

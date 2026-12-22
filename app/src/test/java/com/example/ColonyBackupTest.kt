@@ -232,4 +232,12 @@ class ColonyBackupTest {
         assertEquals(1, db.colonyDao().getTissueSamplings().size)
     }
 
+
+    @Test fun snapshotRetentionKeepsNewestAndEnforcesCountAndByteBudget() {
+        assertEquals(2, snapshotRetentionCount(listOf(4L, 3L, 3L, 1L), 30, 9L))
+        assertEquals(1, snapshotRetentionCount(listOf(20L, 1L), 30, 9L))
+        assertEquals(30, snapshotRetentionCount(List(50) { 1L }, 30, 100L))
+        assertEquals(0, snapshotRetentionCount(emptyList(), 30, 100L))
+    }
+
 }

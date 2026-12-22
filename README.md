@@ -5,7 +5,7 @@
 > **AI Agent 接手开发**：请先阅读根目录 [`AGENTS.md`](AGENTS.md) 与 [`AGENT_HANDOFF.md`](AGENT_HANDOFF.md)。
 
 ## 当前平台范围
-- **已实现**：Android 原生应用（手机与平板自适应，`minSdk = 26`，`targetSdk = 36`，`versionName = 2.0`）。
+- **已实现**：Android 原生应用（手机与平板自适应，`minSdk = 26`，`targetSdk = 36`，`versionName = 2.1`）。
 - **尚未开发**：Windows 客户端、iOS APP、Web 管理端、自建后端服务、多设备云端同步。
 
 ## 核心特性
@@ -20,7 +20,7 @@
   - 25/27 孔 PCR 配液自动计算与手工覆盖留痕（支持双体系 `CONTROL::` 隔离）。
   - **胶图人工判读工作台**（严禁 AI 自动识别条带）：零权限 Photo Picker 选图并存至应用私有目录，参数持久化、泳道映射、模式 A/B 同步与修订历史。
   - 汇总确认与冲突拦截：未确认不写档案，存在冲突整批拦截并需人工显式确认。
-- **AI 自然语言辅助指令**：通过 Firebase AI Logic 调用 `gemini-4-hydrogen`（`ThinkingLevel.LOW`）与降级模型 `gemini-3.5-flash-lite`（`ThinkingLevel.MINIMAL`），附离线规则引擎兜底与重号消歧阻断，所有写操作均需人工确认（注：部分次要 `ActionType` 的实际写库逻辑仍在 P1 待补齐清单中，详见 `AGENT_HANDOFF.md`）。
+- **AI 自然语言辅助指令**：通过 Firebase AI Logic 调用 `gemini-4-hydrogen`（`ThinkingLevel.LOW`）与降级模型 `gemini-3.5-flash-lite`（`ThinkingLevel.MINIMAL`），附离线规则引擎兜底与重号消歧阻断，所有写操作均需人工确认（请参阅 `AGENT_HANDOFF.md` 的最新动作及验收记录）。
 - **数据中心与本地安全**：支持 UTF-8 BOM CSV 导出/导入、全量 JSON 备份恢复与历史单编号备份迁移演练；仅申请 `INTERNET` 权限。
 
 ## 环境要求
@@ -30,7 +30,7 @@
 
 ## 构建与测试
 ```bash
-# 运行全部本地单元测试（Robolectric SDK 36 + 磁盘 Room SQLite，共 51 项）
+# 运行全部本地单元测试（Robolectric SDK 36 + 磁盘 Room SQLite，实际结果见 CI）
 ./gradlew :app:testDebugUnitTest
 
 # 构建 Debug APK（输出路径：app/build/outputs/apk/debug/app-debug.apk）
@@ -48,3 +48,7 @@
 在维护分支及 main 的 GitHub Actions 中，Android CI 在单元测试和实际测试数检查通过后构建 Debug APK。进入 [Actions](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions)，选择成功运行，在 Artifacts 中下载 `android-ci-offline-debug-apk` ZIP（含 APK）。
 
 **注意：** 当前仓库未保存真实 Firebase 配置与原调试签名；CI 会生成占位配置和临时调试签名，因此该 APK 仅供离线验证，不代表在线 AI 可用，也不保证能覆盖原有安装。若 Android 提示签名不一致，**不要卸载原 APP 或清空数据**；正式升级需使用原签名和合法 Firebase 配置。
+
+### 2.1 独立安装版
+
+在 GitHub Actions 成功运行后下载 `MouseLab-AI-2.1-standalone-offline`（非 debuggable 的签名 release APK）。独立包名 `.v21` 与旧 2.0 并存，全新安装不注入演示鼠群；通过数据中心备份迁移旧数据。详细安装、签名限制及离线能力见 [RELEASE_2.1.md](RELEASE_2.1.md)。

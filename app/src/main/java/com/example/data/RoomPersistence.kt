@@ -847,7 +847,7 @@ interface ColonyDao {
         GenotypeConfirmationEntity::class
     ],
     version = 5,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class MouseLabDatabase : RoomDatabase() {
     abstract fun colonyDao(): ColonyDao

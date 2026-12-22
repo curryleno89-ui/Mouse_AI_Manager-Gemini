@@ -117,4 +117,35 @@ class StartupTabletTest {
         assertTrue(genes.any { it.id == "g1" })
         controller.pause().stop().destroy()
     }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w360dp-h800dp-port")
+    fun phonePortraitStartupDoesNotCrash() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertNotNull(controller.get())
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun productionFirstLaunchIsEmptyAndV5IdentityPreserved(): Unit = runBlocking {
+        val db = MouseLabDatabase.getInstance(context)
+        val repository = com.example.data.ColonyRepository(db.colonyDao(), db.genotypingDao(), db,
+            com.example.data.ColonyBackupStore(db, context.filesDir))
+        repository.ensureSeeded(demoOnFirstRun = false)
+        assertTrue(db.colonyDao().getMice().isEmpty())
+        assertTrue(db.colonyDao().getLitters().isEmpty())
+        assertTrue(db.colonyDao().getCages().isEmpty())
+        assertTrue(db.colonyDao().getZones().isNotEmpty())
+        assertTrue(db.genotypingDao().getGenes().isNotEmpty())
+        assertEquals(1L, db.colonyDao().getSettings()!!.nextMouseSeq)
+        repository.ensureSeeded(demoOnFirstRun = false)
+        assertTrue(db.colonyDao().getMice().isEmpty())
+        db.openHelper.writableDatabase.query("SELECT identity_hash FROM room_master_table WHERE id=42").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("a1e243444ccd7a3421408c9faf335173", it.getString(0))
+        }
+        assertEquals(5, db.openHelper.writableDatabase.version)
+    }
+
 }

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">MouseLab AI</string>
+    <string name="app_name">MouseLab AI 2.1</string>
     <string name="app_subtitle">科研小鼠群体智能管理系统</string>
     <string name="ai_bar_placeholder">输入科研指令，如：E3 笼断奶 2 雌 1 雄转至 D2…</string>
     <string name="ai_bar_send">AI 解析</string>

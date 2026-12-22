@@ -19,7 +19,7 @@
 
 ## 2. 当前开发状态
 
-- **当前版本**：`versionName = "2.0"`，`versionCode = 1`；Room SQLite Schema **v5**
+- **当前版本**：`versionName = "2.1"`，`versionCode = 2`；Room SQLite Schema **v5**
 - **当前开发阶段**：ChatGPT 已接管，基于 Gemini 同步到 `main` 的提交 `03676c6` 建立 `maintenance/chatgpt-stable-2026-12-21`。已恢复自动化测试和离线验证 APK 构建，分批改进 AI 确认链路与基因鉴定。旧 `fix/phase1-data-layer-recovery-2026-12-18` 分支保留历史参考，不直接合并。
 - **平台/端侧真实完成度**：
 
@@ -367,3 +367,10 @@
 - 新增 5 个回归测试；真实 CI 91/91 项全部通过，0 失败、0 错误、0 跳过。Room v5 schema 不变，不触碰正式数据。
 
 - 验收代码 `1e4dc5e`，[CI 50962220421](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50962220421) 最终 success；测试 2m13s，assembleDebug 54s；[离线 APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50962220421/artifacts/17505949053)、[测试报告](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/50962220421/artifacts/17507136476) 均上传成功。26 MiB 合成胶图备份、快照、恢复后 SHA-256 一致性实际通过。本批未验证接近 2 GiB 的真实手机磁盘压力、真机 SAF/UI 或正式签名升级；旧 JSON 导出 API 仍有 24 MiB 限制，UI 已改用 ZIP。下一批集中正式版验收、存储空间及快照优化、剩余业务入口与真机操作；个人科研管理延后。
+
+
+## 2.1 发行收尾（2026-12-22）
+- 本次目标为 Android 独立离线 release；`-PmouselabStandalone=true -PmouselabOffline=true`，包名 `com.aistudio.mouselab.krxpzm.v21`，保留旧包名的默认构建入口。
+- 新安装只初始化基础设置和基因库，不注入演示鼠群；Room 仍为 v5。签名与数据迁移规则见 `RELEASE_2.1.md`。
+- CI 必须验证测试、schema 身份、release 签名、包名、版本与非 debuggable 状态；实际结果以 CI 为准。尚无真机测试、联网 Firebase 验证，不宣称跨平台同步。
+- 后续任务：固定用户控制的独立签名密钥、真机迁移与功能验证、配置 Firebase（可选）；个人科研管理模块待鼠房核心实际落地后再开工。

@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   test-and-build:
-    name: Unit tests and debug APK
+    name: Unit tests and Android 2.1 APKs
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
@@ -71,6 +71,15 @@ jobs:
                   }
                 },
                 "api_key": [{"current_key": "CI_ONLY_NOT_A_REAL_API_KEY"}]
+              },
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000001",
+                  "android_client_info": {
+                    "package_name": "com.aistudio.mouselab.krxpzm.v21"
+                  }
+                },
+                "api_key": [{"current_key": "CI_ONLY_NOT_A_REAL_API_KEY"}]
               }
             ],
             "configuration_version": "1"
@@ -104,6 +113,82 @@ jobs:
 
       - name: Build debug APK after tests pass
         run: ./gradlew --no-daemon --stacktrace :app:assembleDebug
+
+
+      - name: Verify Room schema compatibility
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          files = list(Path("app/schemas").rglob("5.json"))
+          assert len(files) == 1, files
+          schema = json.loads(files[0].read_text())
+          db = schema["database"]
+          assert db["version"] == 5
+          assert db["identityHash"] == "a1e243444ccd7a3421408c9faf335173", db["identityHash"]
+          assert len(db["entities"]) == 21, len(db["entities"])
+          print("ROOM_SCHEMA_BEGIN")
+          print(files[0].read_text())
+          print("ROOM_SCHEMA_END")
+          PY
+
+      - name: Build signed standalone 2.1 release APK
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.MOUSELAB_V21_KEYSTORE_BASE64 }}
+          MOUSELAB_SIGNING_STORE_PASSWORD: ${{ secrets.MOUSELAB_V21_KEYSTORE_PASSWORD }}
+          MOUSELAB_SIGNING_KEY_ALIAS: ${{ secrets.MOUSELAB_V21_KEY_ALIAS }}
+          MOUSELAB_SIGNING_KEY_PASSWORD: ${{ secrets.MOUSELAB_V21_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$KEYSTORE_B64" ]]; then
+            test -n "$MOUSELAB_SIGNING_STORE_PASSWORD"
+            test -n "$MOUSELAB_SIGNING_KEY_ALIAS"
+            test -n "$MOUSELAB_SIGNING_KEY_PASSWORD"
+            umask 077
+            export MOUSELAB_SIGNING_STORE="$RUNNER_TEMP/mouselab-v21.keystore"
+            trap 'rm -f "$MOUSELAB_SIGNING_STORE"' EXIT
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$MOUSELAB_SIGNING_STORE"
+            echo "Using configured persistent standalone signing key"
+          else
+            unset MOUSELAB_SIGNING_STORE_PASSWORD MOUSELAB_SIGNING_KEY_ALIAS MOUSELAB_SIGNING_KEY_PASSWORD
+            echo "WARNING: Temporary CI signer; future in-place upgrades are not guaranteed."
+          fi
+          unset KEYSTORE_B64
+          ./gradlew --no-daemon --stacktrace :app:assembleRelease -PmouselabStandalone=true -PmouselabOffline=true
+
+      - name: Verify APK signature and manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools_dir=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          apk=app/build/outputs/apk/release/app-release.apk
+          "$tools_dir/apksigner" verify --verbose --print-certs "$apk"
+          "$tools_dir/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.aistudio.mouselab.krxpzm.v21' versionCode='2' versionName='2.1'" "$RUNNER_TEMP/badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
+          mkdir -p release-artifacts
+          cp "$apk" release-artifacts/MouseLab-AI-2.1-standalone-offline.apk
+          cp "$RUNNER_TEMP/badging.txt" release-artifacts/manifest.txt
+          cd release-artifacts
+          sha256sum MouseLab-AI-2.1-standalone-offline.apk | tee SHA256SUMS.txt
+
+      - name: Upload standalone 2.1 release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MouseLab-AI-2.1-standalone-offline
+          path: release-artifacts/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Room schema
+        uses: actions/upload-artifact@v4
+        with:
+          name: room-schema-v5
+          path: app/schemas/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload unit test reports
         if: always()

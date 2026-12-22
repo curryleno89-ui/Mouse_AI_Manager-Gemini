@@ -189,7 +189,13 @@ class ColonyRepository(
 
     // ==================== Seeding & ID Allocation ====================
 
-    suspend fun ensureSeeded() {
+    suspend fun ensureSeeded(demoOnFirstRun: Boolean = true) {
+        val db = database
+        if (db != null) db.withTransaction { initializeIfNeeded(demoOnFirstRun) }
+        else initializeIfNeeded(demoOnFirstRun)
+    }
+
+    private suspend fun initializeIfNeeded(demoOnFirstRun: Boolean) {
         // A present settings row also marks an intentionally empty database.
         // Do not silently recreate demo mice after clearing/restoring empty data.
         val hasAny = dao.getZones().isNotEmpty() || dao.getCages().isNotEmpty() || dao.getMice().isNotEmpty()
@@ -198,7 +204,16 @@ class ColonyRepository(
             return
         }
         if (!hasAny) {
-            seedDemo(1L, preserveSeedIds = true)
+            if (demoOnFirstRun) seedDemo(1L, preserveSeedIds = true)
+            else {
+                // Production starts with room/rack templates and gene definitions only.
+                // Never silently mix demonstration animals or litters into research data.
+                dao.upsertZones(SeedData.defaultZones().map { FacilityZoneEntity.fromDomain(it) })
+                dao.upsertRacks(SeedData.defaultRacks().map { FacilityRackEntity.fromDomain(it) })
+                dao.upsertPrimerLoci(SeedData.defaultPrimerLoci().map { PrimerLocusEntity.fromDomain(it) })
+                dao.upsertSettings(SystemSettingsEntity.fromDomain(SystemSettings(nextMouseSeq = 1L)))
+                genotyping?.seedIfEmpty()
+            }
         } else {
             val maxSeq = dao.getMice().maxOfOrNull { extractInternalMouseSeq(it.id) } ?: 0L
             dao.upsertSettings(SystemSettingsEntity.fromDomain(SystemSettings(nextMouseSeq = maxSeq + 1L)))
