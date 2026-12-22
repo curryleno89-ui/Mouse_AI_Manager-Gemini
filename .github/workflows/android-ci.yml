@@ -87,6 +87,9 @@ jobs:
           JSON
           fi
 
+      - name: Check strain library and entry defaults
+        run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest --tests '*StrainLibraryTest'
+
       - name: Run all Android unit tests
         run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
 

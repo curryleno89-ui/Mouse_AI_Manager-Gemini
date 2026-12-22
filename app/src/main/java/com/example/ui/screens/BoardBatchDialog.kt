@@ -9,6 +9,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.data.*
 import com.example.ui.components.CageTreePickerDialog
+import com.example.ui.components.rememberLibrary
+import com.example.ui.components.roomKey
+import com.example.ui.components.enabledIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -77,7 +80,7 @@ internal fun BoardBatchDialog(
                         }
                         BoardBatchKind.STRAIN -> {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                colony.mice.map { it.strain }.filter { it.isNotBlank() }.distinct().sorted().take(20).forEach { strain ->
+                                rememberLibrary().records.enabledIn(mice.map { colony.roomKey(it.zone) }.toSet()).forEach { strain ->
                                     FilterChip(selected = value == strain, onClick = { value = strain }, label = { Text(strain) })
                                 }
                             }

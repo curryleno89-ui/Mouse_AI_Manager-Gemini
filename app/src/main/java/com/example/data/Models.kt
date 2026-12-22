@@ -500,7 +500,8 @@ data class ImportRowLike(
     val birthDate: String = "",
     val litterId: String = "",
     val status: String = MouseStatus.ALIVE,
-    val notes: String = ""
+    val notes: String = "",
+    val newCageZone: String = ""
 )
 
 @Immutable

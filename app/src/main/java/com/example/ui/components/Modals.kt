@@ -50,6 +50,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import com.example.BuildConfig
 import androidx.compose.runtime.DisposableEffect
 import java.io.File
@@ -121,48 +122,57 @@ fun NewMouseDialog(
     val defaultNextNum = remember(colony.mice) { nextMouseSerial(colony.mice) }
     val presetCage = remember(initialCageId) { initialCageId.trim().uppercase() }
     val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences("entry_form_defaults", Context.MODE_PRIVATE) }
-    fun remembered(key: String, fallback: String = "") = prefs.getString(key, fallback) ?: fallback
+    val global by viewModel.selectedGlobalZone.collectAsState()
+    val fallback = global.takeIf { name -> colony.zones.any { it.name == name } } ?: colony.settings.defaultZone
+    val startRoom = colony.entryRoom(presetCage, fallback)
+    fun defaults(room: String) = colony.entryDefaults(context, room)
     fun rememberedCage(key: String) = presetCage.ifBlank {
-        runCatching { CageIdentity.resolve(colony.cages, remembered(key))?.id?.let(CageIdentity::explicit) }.getOrNull() ?: "待分笼"
+        val ref = defaults(startRoom).getString(key, "").orEmpty()
+        runCatching { CageIdentity.resolve(colony.cages, ref) }.getOrNull()
+            ?.takeIf { it.zone == startRoom }?.id?.let(CageIdentity::explicit) ?: "待分笼"
     }
+    var cageId by remember(presetCage) { mutableStateOf(rememberedCage("cage")) }
+    var litCage by remember(presetCage) { mutableStateOf(rememberedCage("litCage")) }
+    var batchCage by remember(presetCage) { mutableStateOf(rememberedCage("batchCage")) }
+    val singleRoom = colony.entryRoom(cageId, startRoom)
+    val batchRoom = colony.entryRoom(batchCage, startRoom)
+    val litterRoom = colony.entryRoom(litCage, startRoom)
+    val room = when (tab) { 1 -> litterRoom; 2 -> batchRoom; else -> singleRoom }
+    val prefs = defaults(room)
+    fun remembered(zone: String, key: String, fallback: String = "") = defaults(zone).getString(key, fallback) ?: fallback
     var busy by remember { mutableStateOf(false) }
-    val strainOptions = remember(colony.mice) { colony.mice.map { it.strain }.filter { it.isNotBlank() }.distinct().sorted() }
 
     // Single mouse state
-    var toeId by remember { mutableStateOf(remembered("nextToe")) }
-    var gender by remember { mutableStateOf(remembered("gender", MouseGender.UNKNOWN)) }
-    var strain by remember { mutableStateOf(remembered("strain")) }
-    var genotype by remember { mutableStateOf(remembered("genotype", "待鉴定")) }
-    var cageId by remember(presetCage) { mutableStateOf(rememberedCage("cage")) }
-    var birthDate by remember { mutableStateOf(remembered("birthDate")) }
+    var toeId by remember(singleRoom) { mutableStateOf(remembered(singleRoom, "nextToe")) }
+    var gender by remember(singleRoom) { mutableStateOf(remembered(singleRoom, "gender", MouseGender.UNKNOWN)) }
+    var strain by remember(singleRoom) { mutableStateOf(remembered(singleRoom, "strain")) }
+    var genotype by remember(singleRoom) { mutableStateOf(remembered(singleRoom, "genotype", "待鉴定")) }
+    var birthDate by remember(singleRoom) { mutableStateOf(remembered(singleRoom, "birthDate")) }
     var litterId by remember { mutableStateOf("") }
-    var origin by remember { mutableStateOf(remembered("origin", MouseOrigin.BORN_HERE)) }
+    var origin by remember(singleRoom) { mutableStateOf(remembered(singleRoom, "origin", MouseOrigin.BORN_HERE)) }
     var notes by remember { mutableStateOf("") }
     var showToeCalc by remember { mutableStateOf(false) }
     var showCagePicker by remember { mutableStateOf(false) }
 
     // Litter state
     var litId by remember { mutableStateOf("") }
-    var litCage by remember(presetCage) { mutableStateOf(rememberedCage("litCage")) }
-    var litCount by remember { mutableStateOf(remembered("litCount", "6")) }
-    var litDate by remember { mutableStateOf(remembered("litDate", todayIso())) }
-    var quickBirth by remember { mutableStateOf(prefs.getBoolean("quickBirth", false)) }
-    var birthAge by remember { mutableStateOf(remembered("birthAge", "2")) }
+    var litCount by remember(litterRoom) { mutableStateOf(remembered(litterRoom, "litCount", "6")) }
+    var litDate by remember(litterRoom) { mutableStateOf(remembered(litterRoom, "litDate", todayIso())) }
+    var quickBirth by remember(litterRoom) { mutableStateOf(defaults(litterRoom).getBoolean("quickBirth", false)) }
+    var birthAge by remember(litterRoom) { mutableStateOf(remembered(litterRoom, "birthAge", "2")) }
     var recordedDate by remember { mutableStateOf(todayIso()) }
     val birthPreview = EntryInput.birth(litCount, birthAge, recordedDate)
     var litNotes by remember { mutableStateOf("") }
 
     // Fast batch state
-    var batchStart by remember { mutableStateOf(remembered("nextToe", defaultNextNum.toString())) }
-    var batchRange by remember { mutableStateOf(false) }
-    var batchEnd by remember { mutableStateOf("") }
-    var batchCount by remember { mutableStateOf(remembered("batchCount", "4")) }
-    var batchCage by remember(presetCage) { mutableStateOf(rememberedCage("batchCage")) }
-    var batchStrain by remember { mutableStateOf(remembered("batchStrain")) }
-    var batchGender by remember { mutableStateOf(remembered("batchGender", MouseGender.UNKNOWN)) }
-    var batchGenotype by remember { mutableStateOf(remembered("batchGenotype", "待鉴定")) }
-    var batchBirth by remember { mutableStateOf(remembered("batchBirth")) }
+    var batchStart by remember(batchRoom) { mutableStateOf(remembered(batchRoom, "nextToe", defaultNextNum.toString())) }
+    var batchRange by remember(batchRoom) { mutableStateOf(false) }
+    var batchEnd by remember(batchRoom) { mutableStateOf("") }
+    var batchCount by remember(batchRoom) { mutableStateOf(remembered(batchRoom, "batchCount", "4")) }
+    var batchStrain by remember(batchRoom) { mutableStateOf(remembered(batchRoom, "batchStrain")) }
+    var batchGender by remember(batchRoom) { mutableStateOf(remembered(batchRoom, "batchGender", MouseGender.UNKNOWN)) }
+    var batchGenotype by remember(batchRoom) { mutableStateOf(remembered(batchRoom, "batchGenotype", "待鉴定")) }
+    var batchBirth by remember(batchRoom) { mutableStateOf(remembered(batchRoom, "batchBirth")) }
     val batchPreview = EntryInput.batch(batchStart, if (batchRange) batchEnd else batchCount, batchRange)
 
     Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -181,7 +191,7 @@ fun NewMouseDialog(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("默认沿用上次成功录入", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                    Text("$room · 沿用上次录入", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
                     TextButton(enabled = !busy, onClick = {
                         prefs.edit().clear().apply()
                         toeId = ""; gender = MouseGender.UNKNOWN; strain = ""; genotype = "待鉴定"; birthDate = ""; origin = MouseOrigin.BORN_HERE
@@ -252,8 +262,7 @@ fun NewMouseDialog(
                                     Text("笼位树")
                                 }
                             }
-                            EntryChoice(strain, { if (it != strain) genotype = "待鉴定"; strain = it }, "品系", strainOptions)
-                            EntryChoice(genotype, { genotype = it }, "基因型", listOf("待鉴定") + colony.mice.filter { it.strain == strain }.map { it.genotype }.distinct())
+                            LibraryFields(colony, singleRoom, strain, { if (it != strain) genotype = "待鉴定"; strain = it }, genotype) { genotype = it }
                             DateEntry(birthDate, { birthDate = it }, "出生日期")
                             OutlinedTextField(value = litterId, onValueChange = { litterId = it }, label = { Text("窝号（可选）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                             Text("来源", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
@@ -316,8 +325,7 @@ fun NewMouseDialog(
                                 OutlinedTextField(value = batchCage, onValueChange = { batchCage = it.uppercase() }, label = { Text("目标笼号（或 待分笼）") }, supportingText = { Text(CageIdentity.referencePreview(colony.cages, batchCage)) }, modifier = Modifier.weight(1f), singleLine = true)
                                 OutlinedButton(onClick = { showCagePicker = true }) { Text("选择笼位") }
                             }
-                            EntryChoice(batchStrain, { if (it != batchStrain) batchGenotype = "待鉴定"; batchStrain = it }, "默认品系", strainOptions)
-                            EntryChoice(batchGenotype, { batchGenotype = it }, "默认基因型", listOf("待鉴定") + colony.mice.filter { it.strain == batchStrain }.map { it.genotype }.distinct())
+                            LibraryFields(colony, batchRoom, batchStrain, { if (it != batchStrain) batchGenotype = "待鉴定"; batchStrain = it }, batchGenotype) { batchGenotype = it }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(MouseGender.UNKNOWN to "未知", MouseGender.M to "公", MouseGender.F to "母").forEach { (g, label) ->
                                     FilterChip(selected = batchGender == g, onClick = { batchGender = g }, label = { Text(label) })
@@ -336,7 +344,7 @@ fun NewMouseDialog(
                                     busy = true
                                     val parsedBirth = EntryInput.date(birthDate)?.toString().orEmpty()
                                     val draft = Mouse(toeId = toeId, gender = gender, strain = strain, genotype = genotype,
-                                        cageId = cageId, origin = origin, birthDate = parsedBirth, litterId = litterId, notes = notes)
+                                        cageId = cageId, zone = singleRoom, origin = origin, birthDate = parsedBirth, litterId = litterId, notes = notes)
                                     scope.launch {
                                         try {
                                             viewModel.createMouseFromForm(draft)
@@ -358,7 +366,7 @@ fun NewMouseDialog(
                                     busy = true
                                     val usedQuick = quickBirth
                                     val usedAge = birthAge
-                                    val draft = Litter(id = litId, cageId = litCage, birthCount = litCount.toInt(), birthDate =
+                                    val draft = Litter(id = litId, cageId = litCage, zone = litterRoom, birthCount = litCount.toInt(), birthDate =
                                         if (quickBirth) requireNotNull(birthPreview).birth.toString() else EntryInput.date(litDate)?.toString().orEmpty(), notes = litNotes)
                                     scope.launch {
                                         try {
@@ -377,7 +385,7 @@ fun NewMouseDialog(
                                 onClick = {
                                     val toes = requireNotNull(batchPreview)
                                     val date = EntryInput.date(batchBirth)?.toString().orEmpty()
-                                    val rows = toes.map { t -> ImportRowLike(mouseId = "", toeId = t, cageId = batchCage, strain = batchStrain, gender = batchGender, genotype = batchGenotype, birthDate = date, status = MouseStatus.ALIVE) }
+                                    val rows = toes.map { t -> ImportRowLike(mouseId = "", toeId = t, cageId = batchCage, newCageZone = batchRoom, strain = batchStrain, gender = batchGender, genotype = batchGenotype, birthDate = date, status = MouseStatus.ALIVE) }
                                     busy = true
                                     scope.launch {
                                         try {
@@ -522,11 +530,8 @@ fun MouseDetailDialog(
                         }
                     }
 
-                    OutlinedTextField(value = genotype, onValueChange = { genotype = it }, label = { Text("基因型") }, modifier = Modifier.fillMaxWidth())
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = strain, onValueChange = { strain = it }, label = { Text("品系") }, modifier = Modifier.weight(1f), singleLine = true)
-                        OutlinedTextField(value = litterId, onValueChange = { litterId = it }, label = { Text("窝号") }, modifier = Modifier.weight(1f), singleLine = true)
-                    }
+                    LibraryFields(colony, colony.entryRoom(cageId, mouse.zone), strain, { strain = it }, genotype) { genotype = it }
+                    OutlinedTextField(value = litterId, onValueChange = { litterId = it }, label = { Text("窝号") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(value = birthDate, onValueChange = { birthDate = it }, label = { Text("出生日期") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
 
                     Text("生存与实验状态", style = MaterialTheme.typography.labelSmall, color = TextSecondary)

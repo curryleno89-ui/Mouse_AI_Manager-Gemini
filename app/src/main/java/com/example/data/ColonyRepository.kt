@@ -1703,7 +1703,7 @@ class ColonyRepository(
                 continue
             }
 
-            val target = ensureCageExists(row.cageId)
+            val target = ensureCageExists(row.cageId, row.newCageZone)
             val effToe = if (autoPrefixWithCage && row.toeId.isNotBlank() && target != null) {
                 "${CageIdentity.display(target)}-${row.toeId}"
             } else row.toeId
