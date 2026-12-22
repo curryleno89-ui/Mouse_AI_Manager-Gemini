@@ -22,6 +22,8 @@ class EntryInputTest {
         assertEquals(LocalDate.of(2026, 12, 31), EntryInput.date("1231", jan))
         assertNull(EntryInput.date("2026-12-23", now))
         assertNull(EntryInput.date("0230", now))
+        assertNull(EntryInput.date("0229", LocalDate.of(2024, 1, 1)))
+        assertEquals(LocalDate.of(2024, 2, 29), EntryInput.date("0229", LocalDate.of(2024, 3, 1)))
         assertNull(EntryInput.birth("0", "2", "1214", now))
         assertNull(EntryInput.birth("7", "-1", "1214", now))
     }

@@ -11,8 +11,8 @@ object EntryInput {
             val parsed = if (value.matches(Regex("[0-9]{4}"))) {
                 val month = value.substring(0, 2).toInt()
                 val day = value.substring(2).toInt()
-                val candidate = LocalDate.of(reference.year, month, day)
-                if (candidate > reference) candidate.minusYears(1) else candidate
+                val year = if (month > reference.monthValue || (month == reference.monthValue && day > reference.dayOfMonth)) reference.year - 1 else reference.year
+                LocalDate.of(year, month, day)
             } else LocalDate.parse(value)
             parsed.takeIf { it <= reference && it.year >= 1900 }
         }.getOrNull()
@@ -24,7 +24,8 @@ object EntryInput {
         val n = count.toIntOrNull()?.takeIf { it in 1..1000 } ?: return null
         val days = age.toLongOrNull()?.takeIf { it in 0..3650 } ?: return null
         val reg = date(recorded, reference) ?: return null
-        return BirthPreview(n, reg, reg.minusDays(days))
+        val birth = reg.minusDays(days).takeIf { it.year >= 1900 } ?: return null
+        return BirthPreview(n, reg, birth)
     }
 
     /** Empty start means unnumbered in count mode. Reject malformed / overflowed ranges. */

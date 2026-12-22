@@ -845,7 +845,7 @@ object CageLayoutHelper {
             "1" to listOf("A", "B", "C", "D", "E", "F", "G", "H"),
             "2" to listOf("A", "B", "C", "D", "E", "F", "G", "H")
         ),
-        slots = (1..8).toList()
+        slots = (1..7).toList()
     )
 
     val animalCenterLayout = RoomLayout(
@@ -868,10 +868,10 @@ object CageLayoutHelper {
 
     fun rackGroupLetters(zoneName: String, rackNo: String): List<String> {
         return when {
-            zoneName.contains("104") && rackNo == "1" -> listOf("D", "E", "F", "G")
+            zoneName.contains("104") && rackNo == "1" -> listOf("D", "E", "F", "G", "H")
             zoneName.contains("104") && rackNo == "2" -> listOf("A", "B", "C", "D'")
-            zoneName.contains("动物中心") -> listOf("A", "B", "C", "D", "E", "F", "G", "H")
-            else -> emptyList()
+            rackNo == "1" -> listOf("E", "F", "G", "H")
+            else -> listOf("A", "B", "C", "D")
         }
     }
 

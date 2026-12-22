@@ -146,8 +146,8 @@ fun NewMouseDialog(
     var litCage by remember(presetCage) { mutableStateOf(rememberedCage("litCage")) }
     var litCount by remember { mutableStateOf(remembered("litCount", "6")) }
     var litDate by remember { mutableStateOf(remembered("litDate", todayIso())) }
-    var quickBirth by remember { mutableStateOf(false) }
-    var birthAge by remember { mutableStateOf("2") }
+    var quickBirth by remember { mutableStateOf(prefs.getBoolean("quickBirth", false)) }
+    var birthAge by remember { mutableStateOf(remembered("birthAge", "2")) }
     var recordedDate by remember { mutableStateOf(todayIso()) }
     val birthPreview = EntryInput.birth(litCount, birthAge, recordedDate)
     var litNotes by remember { mutableStateOf("") }
@@ -184,7 +184,7 @@ fun NewMouseDialog(
                     TextButton(enabled = !busy, onClick = {
                         prefs.edit().clear().apply()
                         toeId = ""; gender = MouseGender.UNKNOWN; strain = ""; genotype = "待鉴定"; birthDate = ""; origin = MouseOrigin.BORN_HERE
-                        cageId = presetCage.ifBlank { "待分笼" }; litCage = cageId; litCount = "6"; litDate = todayIso()
+                        cageId = presetCage.ifBlank { "待分笼" }; litCage = cageId; litCount = "6"; litDate = todayIso(); quickBirth = false; birthAge = "2"; recordedDate = todayIso()
                         batchStart = defaultNextNum.toString(); batchCount = "4"; batchCage = cageId; batchStrain = ""
                         batchGender = MouseGender.UNKNOWN; batchGenotype = "待鉴定"; batchBirth = ""
                     }) { Text("清除沿用") }
@@ -348,12 +348,14 @@ fun NewMouseDialog(
                                 enabled = !busy && litCage.isNotBlank() && (if (quickBirth) birthPreview != null else (litCount.toIntOrNull() ?: 0) in 1..1000 && (litDate.isBlank() || EntryInput.date(litDate) != null)),
                                 onClick = {
                                     busy = true
+                                    val usedQuick = quickBirth
+                                    val usedAge = birthAge
                                     val draft = Litter(id = litId, cageId = litCage, birthCount = litCount.toInt(), birthDate =
                                         if (quickBirth) requireNotNull(birthPreview).birth.toString() else EntryInput.date(litDate)?.toString().orEmpty(), notes = litNotes)
                                     scope.launch {
                                         try {
                                             viewModel.createLitterFromForm(draft)
-                                            prefs.edit().putString("litCage", draft.cageId).putString("litCount", draft.birthCount.toString()).putString("litDate", draft.birthDate).apply()
+                                            prefs.edit().putString("litCage", draft.cageId).putString("litCount", draft.birthCount.toString()).putString("litDate", draft.birthDate).putBoolean("quickBirth", usedQuick).putString("birthAge", usedAge).apply()
                                             onDismiss()
                                         } catch(e: CancellationException) { throw e } catch(e: Exception) { viewModel.showNotice("登记失败：${e.localizedMessage}") }
                                         finally { busy = false }
