@@ -610,9 +610,11 @@ class GenotypingRepositorySupport(
 
             sampleInterps.forEach { it ->
                 locusMap[it.geneName] = it.resultValue
-                if (it.isNonGenotypeStatus) {
+                if (it.isNonGenotypeStatus || it.resultValue.isBlank() ||
+                    it.resultValue.trim() in GenotypingStatuses.NON_GENOTYPE_OPTIONS ||
+                    it.resultValue.trim() in setOf("未测", "未知", "待鉴定", "待复核")) {
                     hasNonGeno = true
-                } else if (it.resultValue.isNotBlank()) {
+                } else {
                     validUpdates[it.geneName] = it.resultValue
                 }
             }
@@ -623,11 +625,10 @@ class GenotypingRepositorySupport(
             val hasBeforeFormal = beforeTrim.isNotEmpty() && beforeTrim != "待鉴定" && beforeTrim != "待测" && beforeTrim != "未知"
             val hasConflict = hasBeforeFormal && validUpdates.isNotEmpty() && beforeTrim != after.trim()
             val summaryStatus = when {
-                hasNonGeno && validUpdates.isEmpty() -> GenotypingStatuses.SUMMARY_PENDING_REVIEW
-                hasNonGeno -> GenotypingStatuses.SUMMARY_PARTIAL
-                batch.selectedGeneIds.isNotEmpty() && sampleInterps.size >= batch.selectedGeneIds.size -> GenotypingStatuses.SUMMARY_COMPLETE
-                validUpdates.isNotEmpty() -> GenotypingStatuses.SUMMARY_COMPLETE
-                else -> GenotypingStatuses.SUMMARY_PENDING_REVIEW
+                validUpdates.isEmpty() -> GenotypingStatuses.SUMMARY_PENDING_REVIEW
+                hasNonGeno || !sampleInterps.map { it.geneId }.containsAll(batch.selectedGeneIds) ->
+                    GenotypingStatuses.SUMMARY_PARTIAL
+                else -> GenotypingStatuses.SUMMARY_COMPLETE
             }
             val prev = existingConfs[s.mouseId]
             GenotypeConfirmation(
@@ -689,7 +690,8 @@ class GenotypingRepositorySupport(
         val affectedIds = mutableListOf<String>()
 
         for (conf in filtered) {
-            if (conf.afterGenotype.isBlank() || conf.afterGenotype == "待鉴定") {
+            if (conf.summaryStatus == GenotypingStatuses.SUMMARY_PENDING_REVIEW ||
+                conf.afterGenotype.isBlank() || conf.afterGenotype == "待鉴定") {
                 skippedCount++
                 continue
             }

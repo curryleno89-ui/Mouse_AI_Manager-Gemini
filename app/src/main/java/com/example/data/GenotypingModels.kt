@@ -399,9 +399,12 @@ data class GeneAssayVersion(
         if (genotypeRules.isEmpty()) return GenotypingStatuses.NON_GENO_ANOMALY_REVIEW
         val bandLabels = expectedBands.map { it.label.trim() }.filter { it.isNotEmpty() }
         if (bandLabels.isEmpty() || !presentMap.keys.containsAll(bandLabels)) return GenotypingStatuses.NON_GENO_ANOMALY_REVIEW
+        // A lone absent observation cannot establish a valid reaction.
+        if (bandLabels.size == 1 && presentMap[bandLabels.single()] != true)
+            return GenotypingStatuses.NON_GENO_ANOMALY_REVIEW
         val matched = genotypeRules.firstOrNull { rule ->
             bandLabels.all { label ->
-                val expected = rule.bandStates[label] ?: false
+                val expected = rule.bandStates[label] ?: return@all false
                 val actual = presentMap.getValue(label)
                 expected == actual
             }

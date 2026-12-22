@@ -65,6 +65,7 @@ import com.example.data.CageIdentity
 import com.example.data.ColonySnapshot
 import com.example.data.DataCenterExporter
 import com.example.data.Gene
+import com.example.data.linkedGenes
 import com.example.data.GeneAssayVersion
 import com.example.data.InferenceStatus
 import com.example.data.Mouse
@@ -454,6 +455,9 @@ fun NewGenotypingBatchTab(
         }
     }
 
+    val linkedGeneIds = remember(selectedMouseIds.toList(), colony) {
+        colony.linkedGenes(selectedMouseIds.toSet())
+    }
     val recommendedGeneIds = remember(effectiveInferences, manualGeneOverrides.toMap(), colony.genes) {
         val fromInferences = effectiveInferences.filter { it.selectedForTest && it.geneId.isNotBlank() }.map { it.geneId }
         val fromManual = colony.genes.filter { manualGeneOverrides[it.id] == true }.map { it.id }
@@ -692,9 +696,7 @@ fun NewGenotypingBatchTab(
                         Text("步骤 4 · 人工确认本批次最终检测基因（可手动增减）", style = MaterialTheme.typography.labelLarge, color = IndigoLight)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             colony.genes.forEach { g ->
-                                val linked = colony.mice.any { m -> m.id in selectedMouseIds &&
-                                    colony.strains.any { it.enabled && it.id == m.strainId && g.id in it.genes }
-                                } && versionsById[g.currentVersionId]?.geneId == g.id
+                                val linked = g.id in linkedGeneIds
                                 val isSelected = g.id in recommendedGeneIds
                                 FilterChip(
                                     selected = isSelected,

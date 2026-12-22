@@ -373,6 +373,13 @@ class GenotypingModuleTest {
         val taskErb = g.createPcrTask(batch.id, "ErbB4", "gene_erbb4_flox", samples.map { it.id }, 25)
         val taskCre = g.createPcrTask(batch.id, "VillinCre", "gene_villin_cre", samples.map { it.id }, 25)
 
+        // A non-result cannot confirm or rewrite a previous genotype, even if the flag is absent.
+        val unchanged = repo.getMiceSnapshot().first { it.id == mDup2.id }
+        g.saveInterpretations(taskErb.id, listOf(
+            InterpretationEntryInput(samples[1].id, 2, "", null, GenotypingStatuses.NON_GENO_FAILED, false)))
+        assertEquals(0, g.confirmBatchResults(batch.id, acceptConflicts = true).confirmedCount)
+        assertEquals(unchanged, repo.getMiceSnapshot().first { it.id == mDup2.id })
+
         // mDup1 only completed ErbB4-flox (Villin-Cre is 未检测) -> partial completion!
         // mDup2 gets ErbB4-flox F/+ -> conflicts with existing ErbB4-flox F/F!
         g.saveInterpretations(
@@ -592,6 +599,10 @@ class GenotypingModuleTest {
 
         assertEquals(GenotypingStatuses.NON_GENO_ANOMALY_REVIEW, version.evaluateBandCombination(mapOf("内参" to true)))
         assertEquals(GenotypingStatuses.NON_GENO_ANOMALY_REVIEW, version.evaluateBandCombination(emptyMap()))
+        val single = version.copy(expectedBands = listOf(optionalBand),
+            genotypeRules = listOf(GenotypeComboRule("missing", "阴性", mapOf("Cre" to false))))
+        assertEquals(GenotypingStatuses.NON_GENO_ANOMALY_REVIEW, single.evaluateBandCombination(emptyMap()))
+        assertEquals(GenotypingStatuses.NON_GENO_ANOMALY_REVIEW, single.evaluateBandCombination(mapOf("Cre" to false)))
         assertEquals("转基因阳性(Cre+/-)", version.evaluateBandCombination(mapOf("Cre" to true, "内参" to true)))
         assertEquals("野生型阴性(Cre-/-)", version.evaluateBandCombination(mapOf("Cre" to false, "内参" to true)))
         // Cre band present without internal control -> anomaly/review

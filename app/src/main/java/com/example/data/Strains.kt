@@ -97,3 +97,10 @@ fun ColonySnapshot.entryZone(cage: String, preferred: String): FacilityZone? {
         ?: zones.singleOrNull { it.name == preferred }
         ?: zones.singleOrNull { it.name == settings.defaultZone }
 }
+
+fun ColonySnapshot.linkedGenes(mouseIds: Set<String>): Set<String> {
+    val selected = mice.filter { it.id in mouseIds }.map { it.strainId }.toSet()
+    val linked = strains.filter { it.enabled && it.id in selected }.flatMap { it.genes }.toSet()
+    val active = geneAssayVersions.filter { it.isActive }.associateBy { it.id }
+    return genes.filter { it.id in linked && active[it.currentVersionId]?.geneId == it.id }.map { it.id }.toSet()
+}

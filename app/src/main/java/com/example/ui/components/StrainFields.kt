@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 fun StrainPicker(colony: ColonySnapshot, zones: List<FacilityZone>, value: String, id: String,
                  select: (String, String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    var global by remember { mutableStateOf(false) }
+    var global by remember(zones) { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val linked = colony.strains.find { it.id == id }
     val scope = zones.joinToString("、") { it.name }.ifBlank { "未指定分区" }
@@ -39,15 +39,15 @@ fun StrainPicker(colony: ColonySnapshot, zones: List<FacilityZone>, value: Strin
                         s.enabled && (global || zones.isNotEmpty() && zones.all { it.id in s.zones }) &&
                             listOf(s.name, s.category, s.aliases, s.notes).any { it.contains(query, true) }
                     }.forEach { s ->
-                        TextButton({ select(s.name, s.id); expanded = false }) { Text(s.name + " · " + s.category) }
+                        TextButton({ select(s.name, s.id); expanded = false; query = ""; global = false }) { Text(s.name + " · " + s.category) }
                     }
                     if (global) colony.mice.map { it.strain }.distinct().filter { it.isNotBlank() && it.contains(query, true) }.forEach {
-                        TextButton({ select(it, ""); expanded = false }) { Text("仅文本 · $it") }
+                        TextButton({ select(it, ""); expanded = false; query = ""; global = false }) { Text("仅文本 · $it") }
                     }
                 }
             }
         },
-        confirmButton = { TextButton({ select(query.trim(), ""); expanded = false }) { Text(if (query.isBlank()) "清空" else "使用自填文本") } },
+        confirmButton = { TextButton({ select(query.trim(), ""); expanded = false; query = ""; global = false }) { Text(if (query.isBlank()) "清空" else "使用自填文本") } },
         dismissButton = { TextButton({ expanded = false }) { Text("取消") } }
     )
 }
@@ -58,11 +58,17 @@ fun GenotypePicker(colony: ColonySnapshot, id: String, value: String, change: (S
     val labels = listOf("待鉴定", "未测", "未知")
     val loci = profile?.genes.orEmpty()
     if (loci.size > 1) {
+        val names = loci.associateWith { gene ->
+            colony.genes.find { it.id == gene }?.let { it.shortName.ifBlank { it.name } } ?: gene
+        }
         val parts = value.split("; ").associate { it.substringBefore(": ") to it.substringAfter(": ", "待鉴定") }
-        val names = loci.associateWith { gene -> colony.genes.find { it.id == gene }?.shortName?.ifBlank { gene } ?: gene }
-        loci.forEach { gene ->
+        val structured = names.values.distinct().size == names.size && parts.keys == names.values.toSet() &&
+            value.split("; ").size == names.size && value.split("; ").all { ": " in it }
+        if (structured || value in labels || value.isBlank()) loci.forEach { gene ->
             val name = names.getValue(gene)
-            val choices = colony.strains.firstOrNull { it.enabled && it.genes == listOf(gene) && it.choices.isNotBlank() }?.choices.orEmpty()
+            val choices = colony.strains.singleOrNull {
+                it.enabled && it.genes == listOf(gene) && it.choices.isNotBlank()
+            }?.choices.orEmpty()
             EntryChoice(parts[name] ?: "待鉴定", { choice ->
                 change(loci.joinToString("; ") {
                     val key = names.getValue(it)

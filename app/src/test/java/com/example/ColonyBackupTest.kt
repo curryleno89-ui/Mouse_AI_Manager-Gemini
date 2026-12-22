@@ -58,6 +58,19 @@ class ColonyBackupTest {
         assertTrue(changed in Strains.decode(db.colonyDao().getSettings()!!.strainLibraryJson))
     }
 
+    @Test fun recommendationsRequireExplicitLinksAndActiveVersions() {
+        val combo = Strains.defaults.single { it.id == "cko" }
+        val snapshot = ColonySnapshot(
+            mice = listOf(Mouse(id = "one", strain = combo.name), Mouse(id = "two", strainId = combo.id)),
+            genes = combo.genes.map { Gene(id = it, currentVersionId = "v-$it") },
+            geneAssayVersions = combo.genes.map { GeneAssayVersion(id = "v-$it", geneId = it) }
+        )
+        assertTrue(snapshot.linkedGenes(setOf("one")).isEmpty())
+        assertEquals(combo.genes.toSet(), snapshot.linkedGenes(setOf("two")))
+        val inactive = snapshot.geneAssayVersions.map { it.copy(isActive = false) }
+        assertTrue(snapshot.copy(geneAssayVersions = inactive).linkedGenes(setOf("two")).isEmpty())
+    }
+
     @Test fun cageOverridesGlobalZoneAndMemoryIsSeparated() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val zones = SeedData.defaultZones()
@@ -114,6 +127,9 @@ class ColonyBackupTest {
         val json = backup.export()
         val tables = JSONObject(json).getJSONObject("tables")
         assertEquals(21, tables.length())
+        val frozen = tables.getJSONArray("system_settings").getJSONObject(0).getString("strainLibraryJson")
+        assertTrue(frozen.isNotEmpty())
+        assertEquals(Strains.defaults, Strains.decode(frozen))
         assertEquals(1, tables.getJSONArray("genotype_tests").length())
         assertEquals(1, tables.getJSONArray("genotyping_samples").length())
         val later = repo.allocateNextMouseIds(10).last()

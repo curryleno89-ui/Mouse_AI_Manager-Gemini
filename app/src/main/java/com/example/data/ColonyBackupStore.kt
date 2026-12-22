@@ -80,6 +80,9 @@ class ColonyBackupStore(private val database: MouseLabDatabase, private val file
                         }
                         row.put(c.getColumnName(i), value)
                     }
+                    // Freeze the bundled directory too, so a later release restores exactly this catalog.
+                    if (table == "system_settings" && row.getString("strainLibraryJson").isEmpty())
+                        row.put("strainLibraryJson", Strains.encode(Strains.defaults))
                     add(row)
                 }
             }.toMutableList()
