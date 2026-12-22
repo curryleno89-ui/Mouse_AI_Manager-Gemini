@@ -161,6 +161,7 @@ jobs:
           new_files = list(Path("app/schemas").rglob("9.json"))
           assert len(new_files) == 1
           v9 = json.loads(new_files[0].read_text())["database"]
+          assert v9["identityHash"] == "ebab454d2ce88a16bbb91122b2e56658"
           assert v9["version"] == 9 and len(v9["entities"]) == 21
           mice9 = next(e for e in v9["entities"] if e["tableName"] == "mice")
           assert {f["columnName"] for f in mice9["fields"]} == {f["columnName"] for f in mice["fields"]} | {"breedingRole", "plannedExperiment"}
