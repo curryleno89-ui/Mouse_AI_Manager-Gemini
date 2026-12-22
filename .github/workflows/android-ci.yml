@@ -141,7 +141,7 @@ jobs:
           PY
 
       - name: Build signed standalone 2.1 release APK
-        if: ${{ !startsWith(github.ref, 'refs/heads/feature/chatgpt-v22') }}
+        if: ${{ !startsWith(github.ref, 'refs/heads/feature/chatgpt-v22') && !startsWith(github.ref, 'refs/heads/feature/mouselab-v22') }}
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.MOUSELAB_V21_KEYSTORE_BASE64 }}
@@ -167,7 +167,7 @@ jobs:
           ./gradlew --no-daemon --stacktrace :app:assembleRelease -PmouselabStandalone=true -PmouselabOffline=true
 
       - name: Verify APK signature and manifest
-        if: ${{ !startsWith(github.ref, 'refs/heads/feature/chatgpt-v22') }}
+        if: ${{ !startsWith(github.ref, 'refs/heads/feature/chatgpt-v22') && !startsWith(github.ref, 'refs/heads/feature/mouselab-v22') }}
         shell: bash
         run: |
           set -euo pipefail
@@ -184,7 +184,7 @@ jobs:
           sha256sum MouseLab-AI-2.1-standalone-offline.apk | tee SHA256SUMS.txt
 
       - name: Upload standalone 2.1 release APK
-        if: ${{ !startsWith(github.ref, 'refs/heads/feature/chatgpt-v22') }}
+        if: ${{ !startsWith(github.ref, 'refs/heads/feature/chatgpt-v22') && !startsWith(github.ref, 'refs/heads/feature/mouselab-v22') }}
         uses: actions/upload-artifact@v4
         with:
           name: MouseLab-AI-2.1-standalone-offline
