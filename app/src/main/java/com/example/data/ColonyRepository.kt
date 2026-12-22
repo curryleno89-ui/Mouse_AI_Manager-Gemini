@@ -512,6 +512,31 @@ class ColonyRepository(
         )
     }
 
+    suspend fun applyBoardBatch(edit: BoardBatchEdit): Unit = protectedWrite {
+        edit.validate()
+        val ids = edit.mice.map { it.id }
+        // The UI preview is an immutable snapshot. Re-read every record before any change.
+        require(edit.mice.all { expected ->
+            dao.getMouseById(expected.id)?.toDomain()?.copy(zone = "") == expected.copy(zone = "")
+        }) { "预览后小鼠档案已变化，请关闭并重新选择；未执行" }
+        val sourceIds = edit.mice.map { it.cageId }.distinct()
+        val currentSources = sourceIds.mapNotNull { dao.getCageById(it)?.toDomain() }.toSet()
+        require(currentSources == edit.sourceCages.toSet()) { "预览后来源笼位已变化，请重新选择" }
+        when (edit.kind) {
+            BoardBatchKind.MOVE -> {
+                val target = requireNotNull(edit.target)
+                require(dao.getCageById(target.id)?.toDomain() == target) { "目标笼位已变化，请重新选择" }
+                batchUpdateMiceInternal(ids, targetCage = CageIdentity.explicit(target.id))
+            }
+            BoardBatchKind.GENDER -> batchUpdateMiceInternal(ids, gender = edit.value)
+            BoardBatchKind.STRAIN -> {
+                dao.upsertMice(edit.mice.map { MouseEntity.fromDomain(it.copy(strain = edit.value.trim(), updatedAt = nowIso())) })
+                recordAudit(ActionType.UPDATE_MOUSE, ids, details = "批量修改品系为 " + edit.value.trim())
+            }
+            BoardBatchKind.DEATH -> markMiceDeadInternal(ids, MouseStatus.DEAD, edit.value.trim())
+        }
+    }
+
     suspend fun batchUpdateMice(mouseIds: List<String>, targetCage: String? = null, gender: String? = null, genotype: String? = null, litterId: String? = null, status: String? = null): Unit = protectedWrite { batchUpdateMiceInternal(mouseIds, targetCage, gender, genotype, litterId, status) }
 
     private suspend fun batchUpdateMiceInternal(

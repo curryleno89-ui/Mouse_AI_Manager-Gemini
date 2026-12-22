@@ -421,6 +421,9 @@ fun MouseDetailDialog(
     viewModel: MainViewModel,
     onDismiss: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf<String?>(null) }
     var toeId by remember(mouse) { mutableStateOf(mouse.toeId) }
     var gender by remember(mouse) { mutableStateOf(mouse.gender) }
     var strain by remember(mouse) { mutableStateOf(mouse.strain) }
@@ -444,7 +447,7 @@ fun MouseDetailDialog(
         colony.genotypeTests.filter { it.mouseId.equals(mouse.id, ignoreCase = true) }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
@@ -473,7 +476,7 @@ fun MouseDetailDialog(
                         )
                         Text("分区：${mouse.zone} · 建档：${mouse.createdAt}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                     }
-                    IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "关闭小鼠详情") }
+                    IconButton(onClick = onDismiss, enabled = !busy) { Icon(Icons.Rounded.Close, contentDescription = "关闭小鼠详情") }
                 }
 
                 Column(
@@ -555,15 +558,18 @@ fun MouseDetailDialog(
                     }
                 }
 
+                saveError?.let { Text(it, color = RoseError) }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!isMouseAlive(mouse.status)) {
                         OutlinedButton(
                             onClick = { viewModel.restoreMiceAlive(listOf(mouse.id)); onDismiss() },
+                            enabled = !busy,
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) { Text("恢复存活") }
                     } else {
                         OutlinedButton(
                             onClick = { confirmDelete = true },
+                            enabled = !busy,
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseError),
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
@@ -573,8 +579,13 @@ fun MouseDetailDialog(
                         }
                     }
                     Button(
+                        enabled = !busy,
                         onClick = {
-                            viewModel.updateMouseFields(
+                            busy = true
+                            saveError = null
+                            scope.launch {
+                              try {
+                            viewModel.updateMouseFromForm(
                                 mouseId = mouse.id,
                                 toeId = toeId,
                                 gender = gender,
@@ -587,9 +598,13 @@ fun MouseDetailDialog(
                                 notes = notes
                             )
                             onDismiss()
+                              } catch (e: CancellationException) { throw e }
+                              catch (e: Exception) { saveError = e.localizedMessage ?: "保存未完成" }
+                              finally { busy = false }
+                            }
                         },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("mouse_detail_save_btn")
-                    ) { Text("保存更改") }
+                    ) { Text(if (busy) "保存中…" else "保存更改") }
                 }
             }
         }

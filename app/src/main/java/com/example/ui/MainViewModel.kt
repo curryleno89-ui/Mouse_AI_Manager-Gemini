@@ -285,6 +285,21 @@ class MainViewModel(
         status: String? = null,
         notes: String? = null
     ) = launchWrite {
+        updateMouseFromForm(mouseId, toeId, gender, strain, genotype, cageId, birthDate, litterId, status, notes)
+    }
+
+    suspend fun updateMouseFromForm(
+        mouseId: String,
+        toeId: String? = null,
+        gender: String? = null,
+        strain: String? = null,
+        genotype: String? = null,
+        cageId: String? = null,
+        birthDate: String? = null,
+        litterId: String? = null,
+        status: String? = null,
+        notes: String? = null
+    ) {
         repository.updateMouseFields(
             mouseId = mouseId,
             toeId = toeId,
@@ -298,6 +313,11 @@ class MainViewModel(
             notes = notes
         )
         _bannerNotice.value = "已保存 $mouseId 档案更改"
+    }
+
+    suspend fun applyBoardBatch(edit: com.example.data.BoardBatchEdit) {
+        repository.applyBoardBatch(edit)
+        _bannerNotice.value = "已完成${edit.kind.title}：${edit.mice.size} 只小鼠"
     }
 
     fun batchUpdateMice(

@@ -182,4 +182,68 @@ class DirectMutationSafetyTest {
         }.isFailure)
         assertEquals(before, dao.getLitters())
     }
+    @Test fun boardSelectionKeepsDuplicateToeIdsIndependentAndTogglesGroups() = runBlocking {
+        val m1 = repo.saveMouse(Mouse(toeId = "board-duplicate", cageId = "A1"), true)
+        val m2 = repo.saveMouse(Mouse(toeId = "board-duplicate", cageId = "A2"), true)
+        val a = BoardMouseSelection.toggle(emptyList(), m1.id)
+        val both = BoardMouseSelection.toggleGroup(a, listOf(m1.id, m2.id))
+        assertEquals(listOf(m1.id, m2.id), both)
+        assertEquals(listOf(m2.id), BoardMouseSelection.toggle(both, m1.id))
+        assertTrue(BoardMouseSelection.toggleGroup(both, listOf(m1.id, m2.id)).isEmpty())
+        assertEquals(listOf(m1.id), BoardMouseSelection.activeIds(both + "missing", listOf(m1, m2.copy(status = MouseStatus.DEAD))))
+    }
+
+    @Test fun boardBatchMovesOnlyExplicitIdsAndRejectsStalePreview() = runBlocking {
+        val dao = db.colonyDao()
+        val zone = dao.getSettings()!!.defaultZone
+        val a = repo.createCage(Cage(id = "BQ1", zone = zone, rackCode = "1"))
+        val b = repo.createCage(Cage(id = "BQ1", zone = zone, rackCode = "2"))
+        val m1 = repo.saveMouse(Mouse(toeId = "board-same", cageId = CageIdentity.explicit(a.id)), true)
+        val m2 = repo.saveMouse(Mouse(toeId = "board-same", cageId = CageIdentity.explicit(a.id)), true)
+        val edit = BoardBatchEdit(listOf(m1), listOf(a), BoardBatchKind.MOVE, b)
+        repo.applyBoardBatch(edit)
+        assertEquals(b.id, dao.getMouseById(m1.id)!!.cageId)
+        assertEquals(a.id, dao.getMouseById(m2.id)!!.cageId)
+        val before = dao.getMice()
+        val audits = dao.getAuditLogs()
+        assertTrue(runCatching { repo.applyBoardBatch(edit) }.isFailure)
+        assertEquals(before, dao.getMice())
+        assertEquals(audits, dao.getAuditLogs())
+    }
+
+    @Test fun boardBatchRejectsRenamedTargetAndNoPartialWrites() = runBlocking {
+        val dao = db.colonyDao()
+        val zone = dao.getSettings()!!.defaultZone
+        val a = repo.createCage(Cage(id = "BR1", zone = zone, rackCode = "1"))
+        val b = repo.createCage(Cage(id = "BR2", zone = zone, rackCode = "1"))
+        val m1 = repo.saveMouse(Mouse(toeId = "board-a", cageId = CageIdentity.explicit(a.id)), true)
+        val m2 = repo.saveMouse(Mouse(toeId = "board-b", cageId = CageIdentity.explicit(a.id)), true)
+        repo.upsertCage(b.copy(label = "BR3"))
+        val before = dao.getMice()
+        assertTrue(runCatching { repo.applyBoardBatch(BoardBatchEdit(listOf(m1, m2), listOf(a), BoardBatchKind.MOVE, b)) }.isFailure)
+        assertEquals(before, dao.getMice())
+        repo.updateMouseFields(m2.id, notes = "changed")
+        val edited = dao.getMice()
+        assertTrue(runCatching { repo.applyBoardBatch(BoardBatchEdit(listOf(m1, m2), listOf(a), BoardBatchKind.DEATH)) }.isFailure)
+        assertEquals(edited, dao.getMice())
+    }
+
+    @Test fun boardBatchEditsPreserveIdsAndRecordsAndDeathCanBeUndone() = runBlocking {
+        val dao = db.colonyDao()
+        val m = repo.saveMouse(Mouse(toeId = "board-edit", cageId = "A1"), true)
+        val sources = listOf(dao.getCageById(m.cageId)!!.toDomain())
+        repo.applyBoardBatch(BoardBatchEdit(listOf(m), sources, BoardBatchKind.STRAIN, value = "test strain"))
+        val afterStrain = dao.getMouseById(m.id)!!.toDomain()
+        assertEquals("test strain", afterStrain.strain)
+        assertEquals(m.genotype, afterStrain.genotype)
+        repo.applyBoardBatch(BoardBatchEdit(listOf(afterStrain), sources, BoardBatchKind.GENDER, value = MouseGender.F))
+        val afterGender = dao.getMouseById(m.id)!!.toDomain()
+        assertEquals(MouseGender.F, afterGender.gender)
+        repo.applyBoardBatch(BoardBatchEdit(listOf(afterGender), sources, BoardBatchKind.DEATH, value = "test reason"))
+        assertEquals(MouseStatus.DEAD, dao.getMouseById(m.id)!!.status)
+        assertTrue(dao.getMouseById(m.id)!!.notes.contains("test reason"))
+        repo.restoreMiceAlive(listOf(m.id))
+        assertEquals(MouseStatus.ALIVE, dao.getMouseById(m.id)!!.status)
+        assertEquals(m.toeId, dao.getMouseById(m.id)!!.toeId)
+    }
 }

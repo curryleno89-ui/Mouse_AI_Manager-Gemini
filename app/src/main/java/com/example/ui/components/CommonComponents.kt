@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1025,6 +1027,9 @@ fun RichCageDetailCard(
     litters: List<Litter>,
     modifier: Modifier = Modifier,
     highlightedMouseId: String? = null,
+    selectedMouseIds: Set<String> = emptySet(),
+    onToggleMouse: ((Mouse) -> Unit)? = null,
+    onToggleGroup: ((List<String>) -> Unit)? = null,
     duplicateToeKeys: Set<String> = emptySet(),
     showTransferAction: Boolean = false,
     dragMode: Boolean = false,
@@ -1165,6 +1170,12 @@ fun RichCageDetailCard(
                 )
             }
 
+            if (onToggleGroup != null && aliveMice.isNotEmpty() && !dragMode) {
+                TextButton(onClick = { onToggleGroup(aliveMice.map { it.id }) }) {
+                    Text(if (aliveMice.all { it.id in selectedMouseIds }) "取消本笼全选" else "本笼全选")
+                }
+            }
+
             // Gender-Grouped Mouse Rows
             if (aliveMice.isEmpty()) {
                 Surface(
@@ -1188,6 +1199,8 @@ fun RichCageDetailCard(
                         symbolColor = FemalePink,
                         mice = femaleMice,
                         highlightedMouseId = highlightedMouseId,
+                        selectedMouseIds = selectedMouseIds,
+                        onToggleMouse = onToggleMouse,
                         duplicateToeKeys = resolvedDupKeys,
                         showTransferAction = showTransferAction,
                         dragMode = dragMode,
@@ -1203,6 +1216,8 @@ fun RichCageDetailCard(
                         symbolColor = MaleBlue,
                         mice = maleMice,
                         highlightedMouseId = highlightedMouseId,
+                        selectedMouseIds = selectedMouseIds,
+                        onToggleMouse = onToggleMouse,
                         duplicateToeKeys = resolvedDupKeys,
                         showTransferAction = showTransferAction,
                         dragMode = dragMode,
@@ -1218,6 +1233,8 @@ fun RichCageDetailCard(
                         symbolColor = AmberAccent,
                         mice = unknownMice,
                         highlightedMouseId = highlightedMouseId,
+                        selectedMouseIds = selectedMouseIds,
+                        onToggleMouse = onToggleMouse,
                         duplicateToeKeys = resolvedDupKeys,
                         showTransferAction = showTransferAction,
                         dragMode = dragMode,
@@ -1332,6 +1349,7 @@ fun RichCageDetailCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GenderMouseGroupSection(
     headerLabel: String,
@@ -1339,6 +1357,8 @@ private fun GenderMouseGroupSection(
     symbolColor: Color,
     mice: List<Mouse>,
     highlightedMouseId: String?,
+    selectedMouseIds: Set<String>,
+    onToggleMouse: ((Mouse) -> Unit)?,
     duplicateToeKeys: Set<String> = emptySet(),
     showTransferAction: Boolean,
     dragMode: Boolean = false,
@@ -1357,7 +1377,7 @@ private fun GenderMouseGroupSection(
             modifier = Modifier.padding(start = 2.dp, bottom = 1.dp)
         )
         mice.forEach { m ->
-            val isHighlighted = highlightedMouseId != null && m.id.equals(highlightedMouseId, ignoreCase = true)
+            val isHighlighted = m.id in selectedMouseIds || (highlightedMouseId != null && m.id.equals(highlightedMouseId, ignoreCase = true))
             val isDupToe = isZoneDuplicateMouse(m, duplicateToeKeys)
             Surface(
                 shape = RoundedCornerShape(6.dp),
@@ -1373,7 +1393,7 @@ private fun GenderMouseGroupSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(6.dp))
-                    .clickable(enabled = !dragMode) { onSelectMouse(m) }
+                    .combinedClickable(enabled = !dragMode, onClick = { if (onToggleMouse != null) onToggleMouse(m) else onSelectMouse(m) }, onDoubleClick = if (onToggleMouse != null) ({ onSelectMouse(m) }) else null)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.5.dp),

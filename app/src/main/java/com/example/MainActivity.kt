@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,6 +98,7 @@ fun MouseLabAppShell(viewModel: MainViewModel) {
     val bannerNotice by viewModel.bannerNotice.collectAsStateWithLifecycle()
     val executionResult by viewModel.executionResult.collectAsStateWithLifecycle()
 
+    val boardStateHolder = rememberSaveableStateHolder()
     var currentRoute by rememberSaveable { mutableStateOf(AppRoute.OVERVIEW) }
     var isFullscreen by rememberSaveable { mutableStateOf(false) }
     var showAiPanel by rememberSaveable { mutableStateOf(false) }
@@ -268,7 +270,7 @@ fun MouseLabAppShell(viewModel: MainViewModel) {
                                     onToggleFullscreen = { isFullscreen = !isFullscreen }
                                 )
 
-                                AppRoute.BOARD -> CageBoardScreen(
+                                AppRoute.BOARD -> boardStateHolder.SaveableStateProvider("cage_board") { CageBoardScreen(
                                     colony = colony,
                                     selectedZone = selectedZone,
                                     viewModel = viewModel,
@@ -284,6 +286,8 @@ fun MouseLabAppShell(viewModel: MainViewModel) {
                                     isFullscreen = isFullscreen,
                                     onToggleFullscreen = { isFullscreen = !isFullscreen }
                                 )
+
+                                }
 
                                 AppRoute.LITTERS -> LitterManagerScreen(
                                     colony = colony,

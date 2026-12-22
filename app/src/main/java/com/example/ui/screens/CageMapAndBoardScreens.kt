@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
@@ -75,6 +77,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,6 +106,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import com.example.data.Cage
+import com.example.data.BoardMouseSelection
 import com.example.data.CageIdentity
 import com.example.data.CageLayoutHelper
 import com.example.data.CageType
@@ -577,10 +581,12 @@ fun CageBoardScreen(
     // "cards" = 笼图卡片（真实物理行列对齐）, "grid" = 矩阵图, "compact" = 紧凑图
     var viewMode by rememberSaveable { mutableStateOf("cards") }
     var zoomScale by rememberSaveable { mutableFloatStateOf(1f) }
-    var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var panOffset by rememberSaveable(stateSaver = Saver<Offset, ArrayList<Float>>(
+        save = { arrayListOf(it.x, it.y) }, restore = { Offset(it[0], it[1]) }
+    )) { mutableStateOf(Offset.Zero) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var contentSize by remember { mutableStateOf(IntSize.Zero) }
-    var hasManualZoom by remember(activeRoom, activeRackNo, viewMode) { mutableStateOf(false) }
+    var hasManualZoom by rememberSaveable(activeRoom, activeRackNo, viewMode) { mutableStateOf(false) }
     var fittedViewport by remember(activeRoom, activeRackNo, viewMode) { mutableStateOf(IntSize.Zero) }
     var dragMode by remember { mutableStateOf(false) }
     var toolbarExpanded by rememberSaveable { mutableStateOf(true) }
@@ -595,7 +601,25 @@ fun CageBoardScreen(
     var litterActionTarget by remember { mutableStateOf<Litter?>(null) }
     var batchNumLitter by remember { mutableStateOf<Litter?>(null) }
     var detailedLitter by remember { mutableStateOf<Litter?>(null) }
-    var highlightedMouseId by remember { mutableStateOf<String?>(null) }
+    var selectedMouseIds by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var batchMice by remember { mutableStateOf<List<Mouse>?>(null) }
+    val activeSelectedIds = BoardMouseSelection.activeIds(selectedMouseIds, colony.mice)
+    val selection = activeSelectedIds.toSet()
+    LaunchedEffect(colony.mice, selectedMouseIds) {
+        if (selectedMouseIds != activeSelectedIds) selectedMouseIds = ArrayList(activeSelectedIds)
+    }
+    val toggleMouse: (Mouse) -> Unit = { m ->
+        selectedMouseIds = ArrayList(BoardMouseSelection.toggle(BoardMouseSelection.activeIds(selectedMouseIds, colony.mice), m.id))
+    }
+    val toggleGroup: (List<String>) -> Unit = { ids ->
+        selectedMouseIds = ArrayList(BoardMouseSelection.toggleGroup(BoardMouseSelection.activeIds(selectedMouseIds, colony.mice), ids))
+    }
+    val openBatch: () -> Unit = {
+        val selected = colony.mice.filter { it.id in selection && isMouseAlive(it.status) }
+        if (selected.isNotEmpty()) batchMice = selected
+    }
+    val selectedSingle = colony.mice.singleOrNull { it.id in selection }.takeIf { selection.size == 1 }
+
 
     // Drag & drop state across cells/cards & rack chips
     var boardRootTopLeft by remember { mutableStateOf(Offset.Zero) }
@@ -653,7 +677,7 @@ fun CageBoardScreen(
     }
 
     LaunchedEffect(viewportSize, contentSize, activeRoom, activeRackNo, viewMode) {
-        if (!hasManualZoom && viewportSize.width > 0 && contentSize.width > 0 && fittedViewport != viewportSize) {
+        if (!hasManualZoom && viewportSize.width > 0 && contentSize.width > 0 && fittedViewport.width != viewportSize.width) {
             fitBoardToViewport(false)
             fittedViewport = viewportSize
         } else if (viewportSize.width > 0 && contentSize.width > 0) {
@@ -799,6 +823,11 @@ fun CageBoardScreen(
                 }
             }
 
+            if (selection.isNotEmpty()) {
+                BoardSelectionBar(selection.size, { selectedMouseIds = arrayListOf() },
+                    selectedSingle?.let { m -> { onSelectMouse(m) } }, openBatch)
+            }
+
             // Dynamic room & rack chips (collapsible, auto-shown when dragging a cage to drop onto racks)
             AnimatedVisibility(visible = toolbarExpanded || draggingCageId != null) {
                 LazyRow(
@@ -931,6 +960,7 @@ fun CageBoardScreen(
                         panOffset = clampBoardPan(rawNextPan, newZoom, viewportSize, contentSize)
                     },
                     onSingleFingerPan = { delta ->
+                        hasManualZoom = true
                         panOffset = clampBoardPan(panOffset + delta, zoomScale, viewportSize, contentSize)
                     },
                     onCancelActiveDrag = {
@@ -1199,16 +1229,15 @@ fun CageBoardScreen(
                                                                 cage = c,
                                                                 mice = cellMice,
                                                                 litters = cellLitters,
-                                                                highlightedMouseId = highlightedMouseId,
+                                                                selectedMouseIds = selection,
+                                                                onToggleMouse = toggleMouse,
+                                                                onToggleGroup = toggleGroup,
                                                                 duplicateToeKeys = duplicateToeKeys,
                                                                 dragMode = dragMode,
                                                                 compact = false,
                                                                 scaleFactor = 1f,
                                                                 modifier = Modifier.fillMaxSize(),
-                                                                onSelectMouse = { m ->
-                                                                    highlightedMouseId = m.id
-                                                                    onSelectMouse(m)
-                                                                },
+                                                                onSelectMouse = onSelectMouse,
                                                                 onQuickAddMouse = { onQuickAddMouse(CageIdentity.explicit(c.id)) },
                                                                 onQuickAddLitter = { onQuickAddLitter(CageIdentity.explicit(c.id)) },
                                                                 onManageLitter = { litterActionTarget = it },
@@ -1307,16 +1336,15 @@ fun CageBoardScreen(
                                                                 cage = c,
                                                                 mice = cellMice,
                                                                 litters = cellLitters,
-                                                                highlightedMouseId = highlightedMouseId,
+                                                                selectedMouseIds = selection,
+                                                                onToggleMouse = toggleMouse,
+                                                                onToggleGroup = toggleGroup,
                                                                 duplicateToeKeys = duplicateToeKeys,
                                                                 dragMode = dragMode,
                                                                 compact = false,
                                                                 scaleFactor = 1f,
                                                                 modifier = Modifier.fillMaxSize(),
-                                                                onSelectMouse = { m ->
-                                                                    highlightedMouseId = m.id
-                                                                    onSelectMouse(m)
-                                                                },
+                                                                onSelectMouse = onSelectMouse,
                                                                 onQuickAddMouse = { onQuickAddMouse(CageIdentity.explicit(c.id)) },
                                                                 onQuickAddLitter = { onQuickAddLitter(CageIdentity.explicit(c.id)) },
                                                                 onManageLitter = { litterActionTarget = it },
@@ -1389,6 +1417,9 @@ fun CageBoardScreen(
                                                 cellMice = cellMice,
                                                 cellLitters = cellLitters,
                                                 duplicateToeKeys = duplicateToeKeys,
+                                                selectedMouseIds = selection,
+                                                onToggleMouse = toggleMouse,
+                                                onOpenMouse = onSelectMouse,
                                                 colWidth = colWidth,
                                                 minHeight = cellMinHeight,
                                                 compactMode = compactMode,
@@ -1437,6 +1468,9 @@ fun CageBoardScreen(
                                             cellMice = cellMice,
                                             cellLitters = cellLitters,
                                             duplicateToeKeys = duplicateToeKeys,
+                                            selectedMouseIds = selection,
+                                            onToggleMouse = toggleMouse,
+                                            onOpenMouse = onSelectMouse,
                                             colWidth = colWidth,
                                             minHeight = cellMinHeight,
                                             compactMode = compactMode,
@@ -1556,10 +1590,22 @@ fun CageBoardScreen(
             colony = colony,
             viewModel = viewModel,
             onSelectMouse = onSelectMouse,
+            selectedMouseIds = selection,
+            onToggleMouse = toggleMouse,
+            onToggleGroup = toggleGroup,
+            onClearSelection = { selectedMouseIds = arrayListOf() },
+            onOpenBatch = openBatch,
+            onOpenSingleBatch = { m -> batchMice = listOf(m) },
             onQuickAddMouse = onQuickAddMouse,
             onQuickAddLitter = onQuickAddLitter,
             onDismiss = { activeCageId = null }
         )
+    }
+
+    batchMice?.let { frozen ->
+        BoardBatchDialog(frozen, colony, viewModel::applyBoardBatch,
+            onSuccess = { selectedMouseIds = ArrayList(selectedMouseIds.filterNot { id -> frozen.any { it.id == id } }); batchMice = null },
+            onDismiss = { batchMice = null })
     }
 
     if (showEditRackDialog) {
@@ -1597,13 +1643,7 @@ fun CageBoardScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = rackCapInput,
-                        onValueChange = { rackCapInput = it },
-                        label = { Text("设计笼位容量") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    QuantityField(rackCapInput, { rackCapInput = it }, "设计笼位容量", min = 1, modifier = Modifier.fillMaxWidth())
                     if (!creatingNewRack) {
                         Text(
                             "保存后，当前分区中所有属于「${activeRackNo}号架」的笼位都会自动同步迁移到新架号。",
@@ -1615,7 +1655,7 @@ fun CageBoardScreen(
             },
             confirmButton = {
                 Button(
-                    enabled = rackCodeInput.isNotBlank(),
+                    enabled = rackCodeInput.isNotBlank() && (rackCapInput.toIntOrNull() ?: 0) in 1..1000,
                     onClick = {
                         val nextCode = rackCodeInput.trim().uppercase()
                         viewModel.upsertRack(
@@ -1815,13 +1855,13 @@ fun CageBoardScreen(
                             FilterChip(selected = newType == t, onClick = { newType = t }, label = { Text(t) })
                         }
                     }
-                    OutlinedTextField(value = newCap, onValueChange = { newCap = it }, label = { Text("额定容量") }, singleLine = true)
+                    QuantityField(newCap, { newCap = it }, "额定容量", min = 1)
                     OutlinedTextField(value = newNotes, onValueChange = { newNotes = it }, label = { Text("备注") })
                 }
             },
             confirmButton = {
                 Button(
-                    enabled = newId.isNotBlank() && CageIdentity.slotMatches(colony.cages, newZone, newRackCode.trim(), newId).isEmpty(),
+                    enabled = newId.isNotBlank() && (newCap.toIntOrNull() ?: 0) in 1..1000 && CageIdentity.slotMatches(colony.cages, newZone, newRackCode.trim(), newId).isEmpty(),
                     onClick = {
                         val finalRack = newRackCode.trim().uppercase()
                         viewModel.createCage(
@@ -1847,6 +1887,7 @@ fun CageBoardScreen(
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BoardMatrixCell(
     cid: String,
@@ -1854,6 +1895,9 @@ private fun BoardMatrixCell(
     cellMice: List<Mouse>,
     cellLitters: List<Litter>,
     duplicateToeKeys: Set<String> = emptySet(),
+    selectedMouseIds: Set<String>,
+    onToggleMouse: (Mouse) -> Unit,
+    onOpenMouse: (Mouse) -> Unit,
     colWidth: androidx.compose.ui.unit.Dp,
     minHeight: androidx.compose.ui.unit.Dp,
     compactMode: Boolean,
@@ -1958,8 +2002,9 @@ private fun BoardMatrixCell(
                             }
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
-                                color = color.copy(alpha = 0.14f),
-                                border = BorderStroke(if (isDup) 0.8.dp else 0.5.dp, if (isDup) AmberAccent.copy(alpha = 0.7f) else color.copy(alpha = 0.35f))
+                                color = if (m.id in selectedMouseIds) IndigoPrimary.copy(alpha = 0.35f) else color.copy(alpha = 0.14f),
+                                border = BorderStroke(if (m.id in selectedMouseIds) 2.dp else if (isDup) 0.8.dp else 0.5.dp, if (m.id in selectedMouseIds) IndigoLight else if (isDup) AmberAccent.copy(alpha = 0.7f) else color.copy(alpha = 0.35f)),
+                                modifier = Modifier.combinedClickable(enabled = !dragMode, onClick = { onToggleMouse(m) }, onDoubleClick = { onOpenMouse(m) })
                             ) {
                                 Text(
                                     "${mouseCompactLabel(m)}${if (isDup) "·重" else ""}${genderSymbol(m.gender)}",
@@ -1982,9 +2027,9 @@ private fun BoardMatrixCell(
                             }
                             Surface(
                                 shape = RoundedCornerShape(5.dp),
-                                color = color.copy(alpha = 0.14f),
-                                border = BorderStroke(if (isDup) 0.8.dp else 0.5.dp, if (isDup) AmberAccent.copy(alpha = 0.7f) else color.copy(alpha = 0.35f)),
-                                modifier = Modifier.fillMaxWidth()
+                                color = if (m.id in selectedMouseIds) IndigoPrimary.copy(alpha = 0.35f) else color.copy(alpha = 0.14f),
+                                border = BorderStroke(if (m.id in selectedMouseIds) 2.dp else if (isDup) 0.8.dp else 0.5.dp, if (m.id in selectedMouseIds) IndigoLight else if (isDup) AmberAccent.copy(alpha = 0.7f) else color.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth().combinedClickable(enabled = !dragMode, onClick = { onToggleMouse(m) }, onDoubleClick = { onOpenMouse(m) })
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 2.5.dp),
@@ -2046,6 +2091,12 @@ private fun CageDetailDialog(
     colony: ColonySnapshot,
     viewModel: MainViewModel,
     onSelectMouse: (Mouse) -> Unit,
+    selectedMouseIds: Set<String>,
+    onToggleMouse: (Mouse) -> Unit,
+    onToggleGroup: (List<String>) -> Unit,
+    onClearSelection: () -> Unit,
+    onOpenBatch: () -> Unit,
+    onOpenSingleBatch: (Mouse) -> Unit,
     onQuickAddMouse: (String) -> Unit,
     onQuickAddLitter: (String) -> Unit,
     onDismiss: () -> Unit
@@ -2074,7 +2125,6 @@ private fun CageDetailDialog(
     var editCap by remember(cage) { mutableStateOf(cage.capacity.toString()) }
     var editNotes by remember(cage) { mutableStateOf(cage.notes) }
 
-    var transferTargetMouse by remember { mutableStateOf<Mouse?>(null) }
     var litterActionTarget by remember { mutableStateOf<Litter?>(null) }
     var batchNumLitter by remember { mutableStateOf<Litter?>(null) }
     var detailedLitter by remember { mutableStateOf<Litter?>(null) }
@@ -2131,14 +2181,22 @@ private fun CageDetailDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if (selectedMouseIds.isNotEmpty()) {
+                        val single = colony.mice.singleOrNull { it.id in selectedMouseIds }
+                        BoardSelectionBar(selectedMouseIds.size, onClearSelection,
+                            single?.let { m -> { onSelectMouse(m) } }, onOpenBatch)
+                    }
                     RichCageDetailCard(
                         cage = cage,
+                        selectedMouseIds = selectedMouseIds,
+                        onToggleMouse = onToggleMouse,
+                        onToggleGroup = onToggleGroup,
                         mice = cageMice,
                         litters = cageLitters,
                         duplicateToeKeys = duplicateToeKeys,
                         showTransferAction = true,
                         onSelectMouse = onSelectMouse,
-                        onTransferMouse = { transferTargetMouse = it },
+                        onTransferMouse = onOpenSingleBatch,
                         onQuickAddMouse = { onQuickAddMouse(CageIdentity.explicit(cage.id)) },
                         onQuickAddLitter = { onQuickAddLitter(CageIdentity.explicit(cage.id)) },
                         onManageLitter = { litterActionTarget = it },
@@ -2199,19 +2257,13 @@ private fun CageDetailDialog(
                                         FilterChip(selected = editType == t, onClick = { editType = t }, label = { Text(t) })
                                     }
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(
-                                        value = editCap,
-                                        onValueChange = { editCap = it },
-                                        label = { Text("容量") },
-                                        modifier = Modifier.width(100.dp),
-                                        singleLine = true
-                                    )
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    QuantityField(editCap, { editCap = it }, "容量", min = 1, modifier = Modifier.fillMaxWidth())
                                     OutlinedTextField(
                                         value = editNotes,
                                         onValueChange = { editNotes = it },
                                         label = { Text("笼位备注") },
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                 }
 
@@ -2229,6 +2281,7 @@ private fun CageDetailDialog(
                                         Text("删除笼位")
                                     }
                                     Button(
+                                        enabled = editLabel.isNotBlank() && (editCap.toIntOrNull() ?: 0) in 1..1000,
                                         onClick = {
                                             viewModel.upsertCage(
                                                 cage.copy(
@@ -2255,21 +2308,6 @@ private fun CageDetailDialog(
                 }
             }
         }
-    }
-
-    transferTargetMouse?.let { m ->
-        CageTreePickerDialog(
-            cages = colony.cages,
-            mice = colony.mice,
-            zones = colony.zones,
-            racks = colony.racks,
-            currentCageId = m.cageId,
-            onSelect = { dst ->
-                viewModel.batchUpdateMice(listOf(m.id), targetCage = dst)
-                transferTargetMouse = null
-            },
-            onDismiss = { transferTargetMouse = null }
-        )
     }
 
     litterActionTarget?.let { l ->
