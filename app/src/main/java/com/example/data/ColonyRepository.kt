@@ -266,6 +266,8 @@ class ColonyRepository(
 
     // ==================== Queries ====================
 
+    suspend fun getAssistantCages(): List<Cage> = dao.getCages().map { it.toDomain() }
+
     suspend fun getMiceSnapshot(): List<Mouse> {
         val zoneByCage = dao.getCages().associate { it.id.uppercase(Locale.ROOT) to it.zone }
         return dao.getMice().map { m -> m.toDomain { zoneByCage[it.uppercase(Locale.ROOT)].orEmpty() } }
@@ -1228,6 +1230,29 @@ class ColonyRepository(
         }
         if (conf.actions.any { runCatching { JSONObject(it.payloadJson) }.isFailure }) {
             return ExecutionResult(summary = "确认单含无效操作数据，未执行")
+        }
+        for (action in conf.actions) {
+            val p = action.payloadObj()
+            if (action.missingFields.isNotEmpty() || p.has("ambiguousCandidates"))
+                return ExecutionResult(summary = "仍有待澄清信息，未执行")
+            val locations = p.optJSONObject("_locations")
+            locations?.keys()?.forEach { field ->
+                val cage = dao.getCageById(p.optString(field).removePrefix("@"))?.toDomain()
+                if (cage == null || CageIdentity.qualified(cage) != locations.optString(field))
+                    return ExecutionResult(summary = "笼位已变化，请重新解析，未执行")
+            }
+            val targets = p.optJSONObject("_targets")
+            targets?.keys()?.forEach { id ->
+                val m = dao.getMouseById(id)
+                if (m == null || JSONArray(listOf(m.toeId, m.cageId, m.status, m.updatedAt)).toString() != targets.optJSONArray(id)?.toString())
+                    return ExecutionResult(summary = "候选小鼠已变化，请重新解析，未执行")
+            }
+            if (p.optBoolean("_occupants")) {
+                val source = p.optString("sourceCage").removePrefix("@")
+                val current = dao.getMice().filter { it.cageId == source && isMouseAlive(it.status) }.map { it.id }.toSet()
+                if (current != targets?.keys()?.asSequence()?.toSet())
+                    return ExecutionResult(summary = "源笼成员已变化，未执行")
+            }
         }
         // Snapshot before any destructive or bulk action. For production the
         // backup service is always supplied by MainActivity; failure blocks execution.

@@ -3,6 +3,8 @@ package com.example.ai
 import android.util.Log
 import com.example.data.ActionType
 import com.example.data.Mouse
+import com.example.data.Cage
+import com.example.data.CageIdentity
 import com.example.data.PendingConfirmation
 import com.example.data.ProposedAction
 import com.example.data.buildNumberedIds
@@ -58,7 +60,7 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "deadline exceeded"
 )
 
-private const val SYSTEM_INSTRUCTION = """
+internal const val SYSTEM_INSTRUCTION = """
 你是一位极其严谨的实验室小鼠管理 AI 助理。
 你的唯一职责是将用户的自然语言指令解析为结构化的操作 JSON。
 
@@ -212,6 +214,10 @@ class MouseAiParser {
             return Result.failure(e)
         }
 
+        return decodeOnline(cleanPrompt, rawJson, usedModel)
+    }
+
+    internal fun decodeOnline(cleanPrompt: String, rawJson: String, usedModel: String): Result<PendingConfirmation> {
         if (rawJson.isBlank()) {
             return Result.failure(Exception("模型返回了空内容，请重试或改用规则引擎解析。"))
         }
@@ -219,26 +225,30 @@ class MouseAiParser {
         return try {
             val root = JSONObject(rawJson)
             val parsedSummary = root.optString("parsedSummary", "AI 解析完成")
-            val arr = root.optJSONArray("actions") ?: JSONArray()
+            val arr = root.getJSONArray("actions")
+            require(arr.length() in 1..100)
             val parsedActions = mutableListOf<ProposedAction>()
             for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val type = obj.optString("type", ActionType.CREATE_MOUSE)
+                val obj = arr.getJSONObject(i)
+                val type = obj.getString("type")
+                require(type in ActionType.ALL)
                 val payloadJson = when {
                     obj.has("payloadJson") -> obj.optString("payloadJson", "{}")
                     obj.optJSONObject("payload") != null -> obj.getJSONObject("payload").toString()
-                    else -> "{}"
+                    else -> error("缺少参数")
                 }
+                val payload = JSONObject(payloadJson)
+                require(payload.length() > 0 && payload.keys().asSequence().none { it.startsWith("_") || it == "ambiguousCandidates" })
                 val mfArr = obj.optJSONArray("missingFields")
                 val missing = if (mfArr != null) (0 until mfArr.length()).map { mfArr.optString(it) } else emptyList()
                 parsedActions.add(
                     ProposedAction(
-                        id = obj.optString("id").ifBlank { "act-${System.currentTimeMillis()}-$i" },
-                        type = if (type in ActionType.ALL) type else ActionType.CREATE_MOUSE,
+                        id = newActId(),
+                        type = type,
                         summary = obj.optString("summary", "待确认操作"),
                         payloadJson = payloadJson,
                         missingFields = missing,
-                        needsClarification = obj.optBoolean("needsClarification", false),
+                        needsClarification = missing.isNotEmpty() || obj.optBoolean("needsClarification", false),
                         clarificationPrompt = obj.optString("clarificationPrompt", ""),
                         warning = obj.optString("warning", "")
                     )
@@ -260,8 +270,7 @@ class MouseAiParser {
                 )
             )
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to parse structured JSON from Gemini: $rawJson", e)
-            Result.failure(Exception("AI 返回结构化解析失败：${e.localizedMessage}", e))
+            Result.failure(Exception("AI 响应不完整或包含未知操作，请重新解析。"))
         }
     }
 
@@ -294,7 +303,7 @@ class MouseAiParser {
      *     populates `ambiguousCandidates` in payloadJson and descriptive `clarificationPrompt`.
      */
     fun resolveActionAmbiguities(conf: PendingConfirmation, mice: List<Mouse>): PendingConfirmation {
-        val updatedActions = conf.actions.map { act -> resolveSingleActionRefs(act, mice) }
+        val updatedActions = conf.actions.map { act -> resolveScopedRefs(act, mice) }
         return conf.copy(
             actions = updatedActions,
             hasClarificationNeeded = updatedActions.any { it.needsClarification }
@@ -309,7 +318,7 @@ class MouseAiParser {
     ): List<Mouse> {
         val clean = ref.trim()
         if (clean.isEmpty()) return emptyList()
-        val cleanCage = cageHint?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanCage = cageHint?.trim()?.removePrefix("@")?.takeIf { it.isNotEmpty() }
         fun matchesCage(mouse: Mouse): Boolean =
             cleanCage == null || mouse.cageId.equals(cleanCage, ignoreCase = true)
 
@@ -325,7 +334,7 @@ class MouseAiParser {
         return if (preferAlive) rawHits.sortedByDescending { isMouseAlive(it.status) } else rawHits
     }
 
-    private fun buildCandidateJson(m: Mouse): JSONObject = JSONObject().apply {
+    private fun buildCandidateJson(m: Mouse, cages: Map<String, Cage>, zone: String): JSONObject = JSONObject().apply {
         put("mouseId", m.id)
         put("toeId", m.toeId)
         put("cageId", m.cageId)
@@ -335,11 +344,13 @@ class MouseAiParser {
         put("status", m.status)
         put(
             "displayLabel",
-            "${m.toeId.ifBlank { "未编号" }} · ${formatMouseDisambiguationHint(m)}"
+            (if (zone.isNotBlank() && m.zone == zone) "当前区 · " else "") +
+                (cages[m.cageId]?.let(CageIdentity::qualified) ?: m.cageId) +
+                " · " + m.toeId.ifBlank { "未编号" } + " · " + m.id + " · " + genderDisplay(m.gender) + " · " + m.status
         )
     }
 
-    private fun resolveSingleActionRefs(action: ProposedAction, mice: List<Mouse>): ProposedAction {
+    internal fun resolveScopedRefs(action: ProposedAction, mice: List<Mouse>, cages: Map<String, Cage> = emptyMap(), zone: String = ""): ProposedAction {
         if (action.type in setOf(
                 ActionType.BATCH_CAGE_ENTRY,
                 ActionType.CREATE_MOUSE,
@@ -391,7 +402,7 @@ class MouseAiParser {
                             JSONObject().apply {
                                 put("queryRef", ref)
                                 put("itemIndex", i)
-                                put("candidates", JSONArray().apply { hits.forEach { put(buildCandidateJson(it)) } })
+                                put("candidates", JSONArray().apply { hits.forEach { put(buildCandidateJson(it, cages, zone)) } })
                             }
                         )
                         val candText = hits.joinToString("、") {
@@ -459,7 +470,7 @@ class MouseAiParser {
                     ambGroups.put(
                         JSONObject().apply {
                             put("queryRef", ref)
-                            put("candidates", JSONArray().apply { hits.forEach { put(buildCandidateJson(it)) } })
+                            put("candidates", JSONArray().apply { hits.forEach { put(buildCandidateJson(it, cages, zone)) } })
                         }
                     )
                     val candText = hits.joinToString("、") {
@@ -922,6 +933,14 @@ class MouseAiParser {
         val seg = p.replace(Regex("""^第[一二三四五六七八九十0-9]+[行条项篇位组段次批][：:]\s*""", RegexOption.IGNORE_CASE), "").trim()
         if (seg.isEmpty()) return emptyList()
 
+        val scopedMove = Regex("""(?:请)?(?:把|将)?(?:从|由)?\s*([12]?[A-Za-z][\'’]?\d{1,3})(?:\s+|\s*笼的?|的)\s*(?:剪趾号|编号|小鼠)?\s*(\d{1,4})号?\s*(?:小鼠)?\s*(?:调|移|转|换|转移|移动|调笼)(?:到|至|入)\s*([12]?[A-Za-z][\'’]?\d{1,3})笼?[。！]?""").matchEntire(seg)
+        if (scopedMove != null) {
+            val (from, toe, to) = scopedMove.destructured
+            return listOf(ProposedAction(id = newActId(), type = ActionType.TRANSFER_CAGE,
+                summary = "将 $from 笼 $toe 号移至 $to",
+                payloadJson = JSONObject().put("sourceCage", from.uppercase()).put("targetCage", to.uppercase())
+                    .put("mouseIds", JSONArray(listOf(toe))).toString()))
+        }
         val breeding = Regex("""^([A-Za-z][A-Za-z0-9'-]*\d[A-Za-z']*)\s*笼?\s*(开始|结束|停止)\s*配繁$""", RegexOption.IGNORE_CASE).matchEntire(seg)
         if (breeding != null) {
             val cage = breeding.groupValues[1].uppercase()

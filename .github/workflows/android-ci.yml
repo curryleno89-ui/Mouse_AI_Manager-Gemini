@@ -87,8 +87,8 @@ jobs:
           JSON
           fi
 
-      - name: Verify strain, backup and migration regressions
-        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests '*ColonyBackupTest' --tests '*StartupTabletTest' --tests '*GenotypingModuleTest'
+      - name: Verify AI, strain, backup and migration regressions
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests '*AiAssistantRegressionTest' --tests '*ColonyBackupTest' --tests '*StartupTabletTest' --tests '*GenotypingModuleTest'
 
       - name: Run all Android unit tests
         run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest

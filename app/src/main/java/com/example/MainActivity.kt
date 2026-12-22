@@ -375,6 +375,7 @@ fun MouseLabAppShell(viewModel: MainViewModel) {
                 prompt = aiPrompt,
                 onPromptChange = { aiPrompt = it },
                 aiState = aiState,
+                onSubmitDeepSeek = { key -> viewModel.parseCommand(aiPrompt, deepSeekKey = key) },
                 onSubmitGemini = { viewModel.parseCommand(aiPrompt, forceRuleEngine = false) },
                 onSubmitRuleEngine = { viewModel.parseCommand(aiPrompt, forceRuleEngine = true) },
                 onOpenTemplates = { showTemplates = true },

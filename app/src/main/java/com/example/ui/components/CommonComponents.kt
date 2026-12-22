@@ -778,7 +778,7 @@ fun ConfirmationReviewDialog(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("科研指令二次复核确认", style = MaterialTheme.typography.titleMedium)
                             StatusPill(
-                                if (confirmation.parseSource == "ai") "Gemini AI (${confirmation.modelUsed})" else "规则引擎",
+                                if (confirmation.parseSource == "ai") "在线 AI (${confirmation.modelUsed})" else "规则引擎",
                                 if (confirmation.parseSource == "ai") IndigoLight else AmberAccent
                             )
                         }
@@ -829,6 +829,14 @@ fun ConfirmationReviewDialog(
                                     }
                                 }
                                 Text(act.summary, style = MaterialTheme.typography.bodyMedium)
+                                payloadObj.optJSONObject("_locations")?.let { locations ->
+                                    for ((field, title) in listOf("sourceCage" to "源笼", "targetCage" to "目标笼", "cageId" to "笼位")) {
+                                        if (locations.has(field)) Text(title + " · " + locations.getString(field))
+                                    }
+                                }
+                                payloadObj.optJSONObject("_targets")?.let { targets ->
+                                    Text("涉及个体 · " + targets.keys().asSequence().joinToString("、"))
+                                }
                                 if (act.needsClarification && act.clarificationPrompt.isNotBlank()) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Icon(Icons.Rounded.Warning, contentDescription = null, tint = AmberAccent, modifier = Modifier.size(16.dp))
@@ -843,7 +851,12 @@ fun ConfirmationReviewDialog(
                                         if (qRef.isNotBlank() && candidates.length() > 0) {
                                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 Text(
-                                                    "消歧「$qRef」— 请点选要操作的具体个体：",
+                                                    when (qRef) {
+                                                        "cage:sourceCage" -> "选择源笼"
+                                                        "cage:targetCage" -> "选择目标笼"
+                                                        "cage:cageId" -> "选择操作笼位"
+                                                        else -> "剪趾号 $qRef · 选择具体个体"
+                                                    },
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = AmberAccent
                                                 )
@@ -853,7 +866,7 @@ fun ConfirmationReviewDialog(
                                                 ) {
                                                     for (cIdx in 0 until candidates.length()) {
                                                         val cand = candidates.optJSONObject(cIdx) ?: continue
-                                                        val mid = cand.optString("mouseId")
+                                                        val mid = cand.optString("mouseId").ifBlank { cand.optString("cageId") }
                                                         val label = cand.optString("displayLabel").ifBlank { mid }
                                                         Surface(
                                                             onClick = { onResolveCandidate(act.id, qRef, mid) },

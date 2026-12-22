@@ -5,6 +5,11 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.ai.MouseAiParser
 import com.example.data.ActionType
+import com.example.ai.AssistantScope
+import com.example.ai.DeepSeek
+import com.example.data.Cage
+import com.example.data.CageIdentity
+import org.json.JSONObject
 import com.example.data.Litter
 import com.example.data.MouseGender
 import com.example.data.Mouse
@@ -269,6 +274,81 @@ class AiAssistantRegressionTest {
         repo.rejectPendingConfirmation(conf.id)
         assertTrue(repo.executeConfirmation(conf).summary.contains("未重复执行"))
         assertEquals(before, repo.getMiceSnapshot().size)
+    }
+
+    @Test
+    fun sameLabelSourceRequiresExplicitCageBeforeResolvingToe() = runTest {
+        repo.ensureSeeded()
+        val zone = db.colonyDao().getSettings()!!.defaultZone
+        val a = repo.createCage(Cage(id = "A99", zone = zone, rackCode = "1"))
+        val b = repo.createCage(Cage(id = "A99", zone = zone, rackCode = "2"))
+        val first = repo.saveMouse(Mouse(toeId = "007", cageId = CageIdentity.explicit(a.id)), true)
+        val second = repo.saveMouse(Mouse(toeId = "007", cageId = CageIdentity.explicit(b.id)), true)
+        val parser = MouseAiParser()
+        val scope = AssistantScope(repo.getMiceSnapshot(), repo.getAssistantCages(), zone)
+        val raw = parser.parseWithRuleEngine("把A99笼的剪趾号007移到E3")
+        val pending = scope.prepare(parser, raw)
+        assertTrue(pending.hasClarificationNeeded)
+        val id = pending.actions.single().id
+        assertEquals(pending, scope.choose(parser, pending, id, "cage:sourceCage", "E1"))
+        val chosen = scope.choose(parser, pending, id, "cage:sourceCage", b.id)
+        assertFalse(chosen.hasClarificationNeeded)
+        assertEquals(second.id, chosen.actions.single().payloadObj().getJSONArray("mouseIds").getString(0))
+        repo.savePendingConfirmation(chosen)
+        assertEquals(b.id, db.colonyDao().getMouseById(second.id)?.cageId)
+        assertTrue(repo.executeConfirmation(chosen).committed)
+        assertEquals("E3", db.colonyDao().getMouseById(second.id)?.cageId)
+        assertEquals(a.id, db.colonyDao().getMouseById(first.id)?.cageId)
+    }
+
+    @Test
+    fun zoneIsOnlyAPreferenceAndOldSelectionsCannotMoveChangedMice() = runTest {
+        repo.ensureSeeded()
+        val local = repo.saveMouse(Mouse(toeId = "0098", cageId = "E1"), true)
+        val other = repo.saveMouse(Mouse(toeId = "0098", cageId = "1A1"), true)
+        val parser = MouseAiParser()
+        val scope = AssistantScope(repo.getMiceSnapshot(), repo.getAssistantCages(), "动物中心")
+        val pending = scope.prepare(parser, confirmation(action(ActionType.TRANSFER_CAGE,
+            """{"mouseIds":["0098"],"targetCage":"E3"}""")))
+        val act = pending.actions.single()
+        val choices = act.payloadObj().getJSONArray("ambiguousCandidates").getJSONObject(0).getJSONArray("candidates")
+        assertEquals(2, choices.length())
+        assertEquals(other.id, choices.getJSONObject(0).getString("mouseId"))
+        assertTrue(choices.getJSONObject(0).getString("displayLabel").contains("动物中心"))
+        val chosen = scope.choose(parser, pending, act.id, "0098", local.id)
+        repo.savePendingConfirmation(chosen)
+        repo.updateMouseFields(local.id, cageId = "E2")
+        assertFalse(repo.executeConfirmation(chosen).committed)
+        assertEquals("E2", db.colonyDao().getMouseById(local.id)?.cageId)
+    }
+
+    @Test
+    fun wholeCagePreviewRejectsNewOccupants() = runTest {
+        repo.ensureSeeded()
+        val parser = MouseAiParser()
+        val scope = AssistantScope(repo.getMiceSnapshot(), repo.getAssistantCages(), "全部分区")
+        val pending = scope.prepare(parser, parser.parseWithRuleEngine("E1笼全部转到E3"))
+        assertTrue(pending.actions.single().payloadObj().getBoolean("_occupants"))
+        repo.savePendingConfirmation(pending)
+        repo.saveMouse(Mouse(toeId = "0100", cageId = "E1"), true)
+        assertFalse(repo.executeConfirmation(pending).committed)
+    }
+
+    @Test
+    fun onlineContractRejectsUnknownOrPartialActionsWithoutFallbackCreation() {
+        val parser = MouseAiParser()
+        val prompt = "把007移到E3"
+        val body = JSONObject(DeepSeek.request(prompt))
+        assertEquals(prompt, body.getJSONArray("messages").getJSONObject(1).getString("content"))
+        assertFalse(body.has("api_key"))
+        val valid = """{"type":"transfer_cage","payload":{"mouseIds":["007"],"targetCage":"E3"}}"""
+        val parsed = parser.decodeOnline(prompt, """{"actions":[$valid]}""", DeepSeek.MODEL).getOrThrow()
+        assertEquals("pending", parsed.status)
+        assertEquals(DeepSeek.MODEL, parsed.modelUsed)
+        for (bad in listOf("null", "{}", """{"type":"unknown","payload":{"id":"X"}}""",
+            """{"type":"transfer_cage","payload":{"_targets":{}}}""")) {
+            assertTrue(parser.decodeOnline(prompt, """{"actions":[$valid,$bad]}""", DeepSeek.MODEL).isFailure)
+        }
     }
 
     @Test

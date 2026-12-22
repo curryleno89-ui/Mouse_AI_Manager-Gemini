@@ -42,6 +42,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import com.example.BuildConfig
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -106,6 +116,7 @@ fun AiAssistantPanel(
     prompt: String,
     onPromptChange: (String) -> Unit,
     aiState: AiUiState,
+    onSubmitDeepSeek: (String) -> Unit,
     onSubmitGemini: () -> Unit,
     onSubmitRuleEngine: () -> Unit,
     onOpenTemplates: () -> Unit,
@@ -127,6 +138,7 @@ fun AiAssistantPanel(
                 prompt = prompt,
                 onPromptChange = onPromptChange,
                 aiState = aiState,
+                onSubmitDeepSeek = onSubmitDeepSeek,
                 onSubmitGemini = onSubmitGemini,
                 onSubmitRuleEngine = onSubmitRuleEngine,
                 onOpenTemplates = onOpenTemplates,
@@ -165,7 +177,8 @@ fun AiAssistantPanel(
                     prompt = prompt,
                     onPromptChange = onPromptChange,
                     aiState = aiState,
-                    onSubmitGemini = onSubmitGemini,
+                    onSubmitDeepSeek = onSubmitDeepSeek,
+                onSubmitGemini = onSubmitGemini,
                     onSubmitRuleEngine = onSubmitRuleEngine,
                     onOpenTemplates = onOpenTemplates,
                     onDismissError = onDismissError,
@@ -191,6 +204,7 @@ private fun AiAssistantPanelBody(
     prompt: String,
     onPromptChange: (String) -> Unit,
     aiState: AiUiState,
+    onSubmitDeepSeek: (String) -> Unit,
     onSubmitGemini: () -> Unit,
     onSubmitRuleEngine: () -> Unit,
     onOpenTemplates: () -> Unit,
@@ -198,8 +212,32 @@ private fun AiAssistantPanelBody(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showKey by remember { mutableStateOf(false) }
     val isBusy = aiState is AiUiState.Loading || aiState is AiUiState.Streaming
     val contextSamplePrompt = contextSamplePromptForRoute(currentRoute)
+    if (showKey && !BuildConfig.OFFLINE_ONLY) {
+        var key by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showKey = false },
+            title = { Text("DeepSeek · 单次授权") },
+            text = {
+                Column {
+                    Text("将发送当前指令至 DeepSeek，可能产生费用。不会附加本地鼠库。请勿输入敏感数据。密钥不保存。")
+                    OutlinedTextField(key, { key = it }, singleLine = true,
+                        label = { Text("API Key") }, visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                }
+            },
+            confirmButton = {
+                Button(enabled = key.isNotBlank() && !isBusy && prompt.isNotBlank(), onClick = {
+                    onSubmitDeepSeek(key.trim())
+                    key = ""
+                    showKey = false
+                }) { Text("发送并解析") }
+            },
+            dismissButton = { TextButton({ showKey = false }) { Text("取消") } }
+        )
+    }
 
     Column(
         modifier = modifier
@@ -284,7 +322,7 @@ private fun AiAssistantPanelBody(
                 ) {
                     Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                     Text(
-                        text = "Gemini AI 调用失败：${aiState.message}",
+                        text = "${aiState.message}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
@@ -295,7 +333,7 @@ private fun AiAssistantPanelBody(
                 }
                 Spacer(Modifier.heightIn(min = MouseLabSpacing.xs))
                 Row(horizontalArrangement = Arrangement.spacedBy(MouseLabSpacing.xs)) {
-                    OutlinedButton(
+                    if (aiState.message.startsWith("Gemini") && !BuildConfig.OFFLINE_ONLY) OutlinedButton(
                         onClick = onSubmitGemini,
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
@@ -355,6 +393,13 @@ private fun AiAssistantPanelBody(
             }
         }
 
+        if (!BuildConfig.OFFLINE_ONLY) {
+            Text("可选在线解析 · 发送当前指令到所选服务", style = MaterialTheme.typography.labelSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(MouseLabSpacing.sm)) {
+                OutlinedButton(onSubmitGemini, enabled = !isBusy && prompt.isNotBlank()) { Text("Gemini") }
+                OutlinedButton({ showKey = true }, enabled = !isBusy && prompt.isNotBlank()) { Text("DeepSeek") }
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(MouseLabSpacing.sm)
@@ -367,8 +412,8 @@ private fun AiAssistantPanelBody(
                     .testTag("ai_templates_button")
             )
             MouseLabPrimaryButton(
-                text = if (isBusy) "解析中…" else "解析指令",
-                onClick = onSubmitGemini,
+                text = if (isBusy) "解析中…" else "离线解析",
+                onClick = onSubmitRuleEngine,
                 enabled = prompt.isNotBlank() && !isBusy,
                 modifier = Modifier
                     .weight(1f)

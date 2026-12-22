@@ -143,47 +143,38 @@ class MainViewModel(
 
     // ===== AI Parsing & Confirmation Lifecycle =====
 
-    fun parseCommand(prompt: String, forceRuleEngine: Boolean = false) {
+    private suspend fun assistantScope(zone: String) = com.example.ai.AssistantScope(
+        repository.getMiceSnapshot(), repository.getAssistantCages(), zone
+    )
+
+    fun parseCommand(prompt: String, forceRuleEngine: Boolean = false, deepSeekKey: String? = null) {
         val clean = prompt.trim()
-        if (clean.isEmpty()) return
-
-        if (forceRuleEngine || BuildConfig.OFFLINE_ONLY) {
-            viewModelScope.launch {
-                try {
-                    val currentMice = repository.getMiceSnapshot()
-                    val reason = if (BuildConfig.OFFLINE_ONLY) "本版本使用本地规则引擎，无需联网" else "用户手动切换本地规则引擎解析"
-                    val raw = aiParser.parseWithRuleEngine(clean, reason)
-                    val resolved = aiParser.resolveActionAmbiguities(raw, currentMice)
-                    repository.savePendingConfirmation(resolved)
-                    _aiState.value = AiUiState.Idle
-                } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { _aiState.value = AiUiState.Error(e.localizedMessage ?: "本地解析失败", clean) }
-            }
-            return
-        }
-
+        if (clean.isEmpty() || _aiState.value is AiUiState.Loading || _aiState.value is AiUiState.Streaming) return
+        val zone = selectedGlobalZone.value
+        _aiState.value = AiUiState.Loading
         viewModelScope.launch {
-            _aiState.value = AiUiState.Loading
             try {
-                val result = aiParser.parseWithGemini(clean) { partial ->
-                    _aiState.value = AiUiState.Streaming(partial.length)
-                }
-                result.fold(
-                    onSuccess = { conf ->
-                        val currentMice = repository.getMiceSnapshot()
-                        val resolved = aiParser.resolveActionAmbiguities(conf, currentMice)
-                        repository.savePendingConfirmation(resolved)
-                        _aiState.value = AiUiState.Idle
-                    },
-                    onFailure = { err ->
-                        val msg = err.localizedMessage ?: "Gemini AI 解析失败"
-                        _aiState.value = AiUiState.Error(msg, clean)
+                val raw = when {
+                    forceRuleEngine || BuildConfig.OFFLINE_ONLY -> aiParser.parseWithRuleEngine(clean)
+                    deepSeekKey != null -> {
+                        val response = com.example.ai.DeepSeek.complete(clean, deepSeekKey)
+                        aiParser.decodeOnline(clean, response, com.example.ai.DeepSeek.MODEL).getOrThrow()
                     }
-                )
+                    else -> aiParser.parseWithGemini(clean) { partial ->
+                        _aiState.value = AiUiState.Streaming(partial.length)
+                    }.getOrThrow()
+                }
+                repository.savePendingConfirmation(assistantScope(zone).prepare(aiParser, raw))
+                _aiState.value = AiUiState.Idle
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _aiState.value = AiUiState.Error(e.localizedMessage ?: "AI 解析异常", clean)
+                val message = when {
+                    deepSeekKey != null -> "DeepSeek 未能完成请求，请检查密钥或改用本地规则"
+                    forceRuleEngine || BuildConfig.OFFLINE_ONLY -> "本地解析失败，请核对指令"
+                    else -> "Gemini 调用失败，请重试或改用本地规则"
+                }
+                _aiState.value = AiUiState.Error(message, clean)
             }
         }
     }
@@ -206,7 +197,16 @@ class MainViewModel(
 
     fun updatePendingAction(conf: PendingConfirmation, updatedAction: ProposedAction) {
         viewModelScope.launch {
-            val updatedList = conf.actions.map { if (it.id == updatedAction.id) updatedAction else it }
+            val checked = runCatching {
+                assistantScope(selectedGlobalZone.value).prepare(aiParser, conf.copy(
+                    actions = listOf(updatedAction.copy(missingFields = emptyList(), clarificationPrompt = ""))
+                )).actions.single()
+            }.getOrElse {
+                if (it is CancellationException) throw it
+                showNotice("参数无效，未更改确认单")
+                return@launch
+            }
+            val updatedList = conf.actions.map { if (it.id == updatedAction.id) checked else it }
             repository.updatePendingConfirmation(
                 conf.copy(
                     actions = updatedList,
@@ -223,14 +223,13 @@ class MainViewModel(
         chosenMouseId: String
     ) {
         viewModelScope.launch {
-            val currentMice = repository.getMiceSnapshot()
-            val updated = aiParser.resolvePendingActionCandidate(
-                conf = conf,
-                actionId = actionId,
-                queryRef = queryRef,
-                chosenMouseId = chosenMouseId,
-                mice = currentMice
+            val updated = assistantScope(selectedGlobalZone.value).choose(
+                aiParser, conf, actionId, queryRef, chosenMouseId
             )
+            if (updated == conf) {
+                showNotice("候选已变化，请重新解析")
+                return@launch
+            }
             repository.updatePendingConfirmation(updated)
         }
     }
