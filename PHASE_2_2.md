@@ -13,7 +13,9 @@
 - 鼠群管理用途：保种、配繁、C57、实验、待孕、待鉴定、待分流等可配置用途及阶段；出生、离乳、分性别、样品批次、结果分流、历史记录；不自动处置动物，不混用生命状态和用途。
 - 统一验收：真实旧备份的副本迁移、Room schema、测试、真机、独立发行签名与数据保留。未经验收不替换 2.1。
 
-## 第二批（CI 待验证）
+## 第二批（CI 已通过）
 - Room v6 加 label，旧笼主键和鼠/窝引用不变，旧 D' 不自动修改。新建 UUID 笼，跨架同名允许、同架同名拒绝；重命名及拖动/互换不改笼 ID。保留旧隐式建笼兼容。
 - 笼位树 @ID 精确选择，裸重名阻断；板图按显示槽名，关联按内部 ID。新周单、样本、CSV 包含位置标识；v5 备份补字段，v6 全量备份仍保护事务。
-- 尚须 CI、真实手机及旧数据副本验收；物理槽位配置、AI 完整语义消歧和全部 UI 细节未完成。见 AGENT_HANDOFF.md。
+- 尚须真实手机及旧数据副本验收；物理槽位配置、AI 完整语义消歧和全部 UI 细节未完成。见 AGENT_HANDOFF.md。
+
+- 最终验收：代码 `aaf4035d7e6111606af4b140865862682eac114c`，[CI 51032145249](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51032145249) success；104/104 测试通过（0 failed/error/skipped），测试 2m57s、assembleDebug 1m10s；Room v5 历史 hash 校验及 v6（21表，identityHash `7d9866192fe08c1f123ca4505cebcbb9`）成功。真实生成的 6.json 已归档。[调试 APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51032145249/artifacts/17536815341)、[测试报告](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51032145249/artifacts/17534648954) 上传成功。阶段二代码 CI 通过，尚未真机/真实备份副本验收。未发 release、未合并 main。下一批为批量选择/双击详情/视图状态与批操作预览。
