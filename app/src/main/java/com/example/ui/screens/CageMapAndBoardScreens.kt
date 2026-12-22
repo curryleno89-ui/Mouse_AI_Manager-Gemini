@@ -1344,13 +1344,13 @@ fun CageBoardScreen(
                             buildSet {
                                 for (y in 0 until grid.rowCount) {
                                     for (x in 0 until grid.colCount) {
-                                        add(grid.slotLabel(x, y).uppercase())
+                                        add(CageIdentity.slotKey(grid.slotLabel(x, y), activeRackNo))
                                     }
                                 }
                             }
                         }
                         val extraRackCages = remember(rackCages, gridSlotIds) {
-                            rackCages.filter { CageIdentity.display(it).uppercase() !in gridSlotIds }
+                            rackCages.groupBy { CageIdentity.slotKey(CageIdentity.display(it), activeRackNo) }.flatMap { (slot, cages) -> if (slot in gridSlotIds) cages.drop(1) else cages }
                         }
 
                         val finishMatrixDrag = {
@@ -1378,7 +1378,7 @@ fun CageBoardScreen(
                                     Row(horizontalArrangement = Arrangement.spacedBy(cellSpacing)) {
                                         for (x in 0 until grid.colCount) {
                                             val cid = grid.slotLabel(x, y)
-                                            val cageObj = rackCages.firstOrNull { CageIdentity.display(it).equals(cid, true) }
+                                            val cageObj = CageIdentity.slotMatches(rackCages, activeRoom, activeRackNo, cid).firstOrNull()
                                             val actualId = cageObj?.id
                                             val targetKey = actualId?.let(CageIdentity::explicit) ?: cid
                                             val cellMice = if (actualId == null) emptyList() else colony.mice.filter { it.cageId.equals(actualId, true) && isActiveForBoard(it.status) }

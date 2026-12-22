@@ -1064,13 +1064,13 @@ object DataCenterExporter {
     fun buildCageChangeSheetCsv(sheet: CageChangeSheet): String {
         val sb = StringBuilder("\uFEFF")
         sb.appendLine("鼠房,${csvEscape(sheet.room)},笼架,${csvEscape(sheet.rackCode)},日期,${csvEscape(sheet.dateStart)},第${sheet.weekNo}周,换笼人,${csvEscape(sheet.operator)}")
-        sb.appendLine("笼号,笼架,现有情况,本周操作,新窝号,新生幼鼠数,死亡数,核对状态,备注")
+        sb.appendLine("笼号,笼架,现有情况,本周操作,新窝号,新生幼鼠数,死亡数,核对状态,备注,笼位内部ID")
         for (r in sheet.records) {
             sb.appendLine(
                 listOf(
                     r.cageLabelSnapshot.ifBlank { r.cageId }, r.rackCode, r.existingSummary, r.operation,
                     r.newLitterId, r.pupCount.toString(), r.deathCount.toString(),
-                    r.confirmStatus, r.note
+                    r.confirmStatus, r.note, r.cageId
                 ).joinToString(",") { csvEscape(it) }
             )
         }

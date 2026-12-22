@@ -325,6 +325,14 @@ class ColonyRepository(
         // Keep compatibility with legacy implicit creation via typed names and old import APIs.
         val newCage = Cage(id = trimmed, type = CageType.NORMAL, zone = zone, capacity = 5,
             rackCode = CageLayoutHelper.resolvePhysicalRack(trimmed, zone))
+        // Legacy direct entry can precede application initialization on an empty database.
+        // Only initialize known facility templates, never invent an unknown zone or demo mice.
+        if (dao.getZones().isEmpty() && SeedData.defaultZones().any { it.name == zone }) {
+            dao.upsertZones(SeedData.defaultZones().map { FacilityZoneEntity.fromDomain(it) })
+            if (dao.getRacks().isEmpty()) {
+                dao.upsertRacks(SeedData.defaultRacks().map { FacilityRackEntity.fromDomain(it) })
+            }
+        }
         validateCageSlot(newCage)
         dao.upsertCage(CageEntity.fromDomain(newCage))
         return newCage
@@ -1035,7 +1043,7 @@ class ColonyRepository(
             val weaningDue = cageLitters.any { (ageInDays(it.birthDate) ?: 0) >= 21 }
             CageChangeRecord(
                 cageId = cage.id,
-                cageLabelSnapshot = CageIdentity.display(cage),
+                cageLabelSnapshot = if (room == "ALL") "${cage.zone} / ${CageIdentity.display(cage)}" else CageIdentity.display(cage),
                 rackCode = cage.rackCode.ifBlank { CageIdentity.rack(cage) },
                 existingSummary = "${cageMice.size}只成鼠" + if (cageLitters.isNotEmpty()) " · ${cageLitters.sumOf { it.count }}只幼鼠" else "",
                 operation = if (prefillOperations) "常规换笼" else "无需换笼",
@@ -1670,12 +1678,13 @@ class ColonyRepository(
                 continue
             }
 
-            val effToe = if (autoPrefixWithCage && row.toeId.isNotBlank() && row.cageId.isNotBlank() && row.cageId != "待分笼") {
-                "${row.cageId}-${row.toeId}"
+            val target = ensureCageExists(row.cageId)
+            val effToe = if (autoPrefixWithCage && row.toeId.isNotBlank() && target != null) {
+                "${CageIdentity.display(target)}-${row.toeId}"
             } else row.toeId
 
             val newId = allocateNextMouseIdsLocked(1).first()
-            val cage = ensureCageExists(row.cageId)?.id ?: "待分笼"
+            val cage = target?.id ?: "待分笼"
             dao.upsertMouse(
                 MouseEntity(
                     id = newId,

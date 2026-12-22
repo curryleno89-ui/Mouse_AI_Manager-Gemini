@@ -128,6 +128,7 @@ class DirectMutationSafetyTest {
         assertEquals(a.label, b.label)
         val before = dao.getCages()
         assertTrue(runCatching { repo.createCage(Cage(id = "zz1", zone = zone, rackCode = "2")) }.isFailure)
+        assertTrue(runCatching { repo.createCage(Cage(id = "1ZZ01", zone = zone, rackCode = "1")) }.isFailure)
         assertTrue(runCatching { repo.moveCageToRack(a.id, zone, "2") }.isFailure)
         assertTrue(runCatching { repo.swapOrMoveCage(b.id, CageIdentity.explicit(a.id), zone, "2") }.isFailure)
         assertEquals(before, dao.getCages())
@@ -154,6 +155,21 @@ class DirectMutationSafetyTest {
         val bMouse = repo.saveMouse(Mouse(toeId = "explicit-b", cageId = CageIdentity.explicit(b.id)), true)
         assertEquals("ZZ8", dao.getMouseById(aMouse.id)?.cageId)
         assertEquals(b.id, dao.getMouseById(bMouse.id)?.cageId)
+    }
+
+    @Test fun renamedLegacyCageRequiresExplicitKeyAndCsvPreservesBothIdentities() = runBlocking {
+        val dao = db.colonyDao()
+        val zone = dao.getSettings()!!.defaultZone
+        repo.upsertCage(Cage(id = "ZZ7", zone = zone, rackCode = "1"))
+        repo.upsertCage(Cage(id = "ZZ7", label = "ZZ9", zone = zone, rackCode = "1"))
+        assertTrue(runCatching { repo.saveMouse(Mouse(toeId = "old-label", cageId = "ZZ7"), true) }.isFailure)
+        val mouse = repo.saveMouse(Mouse(toeId = "current-label", cageId = "ZZ9"), true)
+        assertEquals("ZZ7", mouse.cageId)
+        val csv = DataCenterExporter.buildFlatCsv(listOf(mouse), dao.getCages().map { it.toDomain() })
+        val parsed = ImportValidator.parseCsvOrJsonImportRows(csv).single()
+        assertEquals("@ZZ7", parsed.cageId)
+        assertTrue(csv.contains("ZZ9"))
+        assertEquals(mouse.id, parsed.mouseId)
     }
 
     @Test fun newLitterCannotOverwriteExisting() = runBlocking {

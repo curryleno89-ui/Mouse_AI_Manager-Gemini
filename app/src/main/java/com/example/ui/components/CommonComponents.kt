@@ -372,6 +372,7 @@ fun CageTreePickerDialog(
 ) {
     var search by remember { mutableStateOf("") }
     var manualCage by remember(currentCageId) { mutableStateOf(currentCageId) }
+    val manualResolution = remember(cages, manualCage) { runCatching { CageIdentity.resolve(cages, manualCage) } }
     val tree = remember(cages, mice, zones, racks) {
         DataCenterExporter.buildCageTree(cages, mice, zones, racks)
     }
@@ -416,14 +417,16 @@ fun CageTreePickerDialog(
                     )
                     Button(
                         onClick = {
-                            if (manualCage.isNotBlank()) onSelect(manualCage.trim().uppercase())
+                            if (manualCage.isNotBlank() && manualResolution.isSuccess) onSelect(manualResolution.getOrNull()?.id?.let(CageIdentity::explicit) ?: manualCage.trim().uppercase())
                         },
+                        enabled = manualCage.isNotBlank() && manualResolution.isSuccess,
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Text("确定")
                     }
                 }
 
+                manualResolution.exceptionOrNull()?.let { Text(it.message ?: "请选择明确笼位", color = RoseError, style = MaterialTheme.typography.labelSmall) }
                 HorizontalDivider(color = SlateBorder)
 
                 LazyColumn(

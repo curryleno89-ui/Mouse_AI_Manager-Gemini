@@ -11,8 +11,18 @@ object CageIdentity {
     fun rack(cage: Cage): String = cage.rackCode.ifBlank { CageLayoutHelper.resolvePhysicalRack(display(cage), cage.zone) }
     fun qualified(cage: Cage): String = "${cage.zone} / ${rack(cage)}号架 / ${display(cage)}"
     fun normalizeLabel(input: String): String = input.trim().uppercase(Locale.ROOT).replace(Regex("[’′`]"), "'")
+    // Physical coordinates with and without the matching numeric rack prefix
+    // describe the same slot (e.g. 1D01 and D1 on rack 1).
+    fun slotKey(label: String, rackCode: String): String {
+        val normalized = normalizeLabel(label)
+        val match = Regex("^([0-9]*)([A-Z]+'?)([0-9]+)$").matchEntire(normalized) ?: return normalized
+        val prefix = match.groupValues[1]
+        if (prefix.isNotEmpty() && prefix != rackCode) return normalized
+        val row = match.groupValues[3].trimStart('0').ifBlank { "0" }
+        return match.groupValues[2] + row
+    }
     fun sameSlot(a: Cage, b: Cage): Boolean =
-        a.zone == b.zone && rack(a).equals(rack(b), true) && normalizeLabel(display(a)) == normalizeLabel(display(b))
+        a.zone == b.zone && rack(a).equals(rack(b), true) && slotKey(display(a), rack(a)) == slotKey(display(b), rack(b))
 
     /** Typed names cannot override a legacy ID with the same label. Picker references are explicit. */
     fun resolve(cages: List<Cage>, raw: String): Cage? {
@@ -23,11 +33,20 @@ object CageIdentity {
         }
         val candidates = cages.filter { it.id.equals(ref, true) || normalizeLabel(display(it)) == normalizeLabel(ref) }
         require(candidates.size <= 1) { "笼号 $ref 有多个同名笼位，请按分区和笼架选择" }
-        return candidates.singleOrNull()
+        val candidate = candidates.singleOrNull()
+        // Once a legacy key is renamed it must not be interpreted as its old
+        // physical slot. Only a picker or explicit key may select that cage.
+        require(candidate == null || candidate.id.startsWith("CAGE-", true) ||
+            normalizeLabel(display(candidate)) == normalizeLabel(ref)) { "旧笼号已改名，请按分区和笼架重新选择" }
+        return candidate
     }
 
     fun slotMatches(cages: List<Cage>, zone: String, rackCode: String, label: String): List<Cage> =
-        cages.filter { it.zone == zone && rack(it).equals(rackCode, true) && normalizeLabel(display(it)) == normalizeLabel(label) }
+        cages.filter { it.zone == zone && rack(it).equals(rackCode, true) && slotKey(display(it), rackCode) == slotKey(label, rackCode) }
+
+    fun referencePreview(cages: List<Cage>, raw: String): String =
+        runCatching { resolve(cages, raw)?.let(::qualified) ?: if (raw.isBlank() || raw == "待分笼") "待分笼" else "新笼号：$raw" }
+            .getOrElse { it.message ?: "请选择笼位" }
 
     fun labelFor(cages: List<Cage>, id: String): String =
         cages.firstOrNull { it.id.equals(id.removePrefix("@"), true) }?.let { cage ->
