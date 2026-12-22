@@ -1886,8 +1886,7 @@ fun CageBoardScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun BoardMatrixCell(
     cid: String,
