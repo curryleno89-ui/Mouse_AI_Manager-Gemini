@@ -398,9 +398,11 @@
 
 - 最终验收：代码 `aaf4035d7e6111606af4b140865862682eac114c`，[CI 51032145249](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51032145249) success；104/104 测试通过（0 failed/error/skipped），测试 2m57s、assembleDebug 1m10s；Room v5 历史 hash 校验及 v6（21表，identityHash `7d9866192fe08c1f123ca4505cebcbb9`）成功。真实生成的 6.json 已归档。[调试 APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51032145249/artifacts/17536815341)、[测试报告](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51032145249/artifacts/17534648954) 上传成功。阶段二代码 CI 通过，尚未真机/真实备份副本验收。未发 release、未合并 main。下一批为批量选择/双击详情/视图状态与批操作预览。
 
-## 2.2 第三批：笼位选择交互与批量预览（CI 待验收）
+## 2.2 第三批：笼位选择交互与批量预览（CI 已通过）
 - 笼图、矩阵、紧凑图内鼠行单击切换内部 ID 多选、双击打开详情；本笼全选/清空，跨架跨分区保留选择，已死亡或消失的记录不进入选集。详情提供单只查看按钮，无需依赖双击。拖笼模式禁用鼠行选择。大盘等非笼位板既有交互暂不改变。
 - 批量调笼（现有稳定笼 ID）、性别、品系、死亡登记两步录入/预览，逐只显示内部 ID、剪趾号和来源位置；容量超限提示但沿用既有人工决定规则。死亡记录可恢复、不永久删除。基因型批改继续走既有人工鉴定/大盘路径，品系权威库及用途下一批。确认时冻结数据重读所有小鼠/来源笼/目标笼，过期整单拒绝，复用保护快照+事务；错误保留预览，成功移除已操作选集。单鼠快捷转笼也进入预览。
 - SaveableStateHolder 保留笼位页面分区/架/视图/手动缩放平移和选集，新增笼容量/架容量步进及有效范围校验，单鼠档案普通保存等待实际写入再关闭。未全面改造其他页面的数量输入、所有异步弹窗；双击/拖动共存、屏幕小或大字体下布局、真机返回位置待验收。
 - 无 Room schema 变化；新增 4 个回归测试覆盖重号 ID 选集、明确跨架调笼、过期目标/鼠档拒绝、性别/品系与死亡恢复。CI 待验，不发布正式包、不触碰真实数据。
 - 首次 CI 51034788762 编译失败：BoardMatrixCell 重复 @OptIn；合并为单条注解，待重新执行完整测试和构建。
+
+- 第三批验收代码 `5601b0596ce4a34f82d04ccae55a494e0651deda`，[CI 51035318249](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51035318249) 最终 success：108/108 单测，0 failures/errors/skipped；testDebugUnitTest 2m20s，assembleDebug 56s。Room v6 21 表 identityHash `7d9866192fe08c1f123ca4505cebcbb9` 与上一批一致。[离线调试 APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51035318249/artifacts/17537591048)、[测试报告](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51035318249/artifacts/17536584755) 上传成功；真机手势/小屏与真实备份仍未验收。下一批：独立品系与基因型字典、历史值兼容、新建表单默认值，用户实际品系不猜测。未合并 main、不发布正式包、不触碰真实数据。

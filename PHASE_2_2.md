@@ -20,5 +20,7 @@
 
 - 最终验收：代码 `aaf4035d7e6111606af4b140865862682eac114c`，[CI 51032145249](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51032145249) success；104/104 测试通过（0 failed/error/skipped），测试 2m57s、assembleDebug 1m10s；Room v5 历史 hash 校验及 v6（21表，identityHash `7d9866192fe08c1f123ca4505cebcbb9`）成功。真实生成的 6.json 已归档。[调试 APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51032145249/artifacts/17536815341)、[测试报告](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51032145249/artifacts/17534648954) 上传成功。阶段二代码 CI 通过，尚未真机/真实备份副本验收。未发 release、未合并 main。下一批为批量选择/双击详情/视图状态与批操作预览。
 
-## 第三批（CI 待验收）
+## 第三批（CI 已通过）
 - 笼位板三视图鼠级选中/双击、跨笼多选、两步预览、事务内过期校验，保留视图位置及选择。批量调笼/性别/品系/死亡；容量提醒，死亡可恢复。基因鉴定仍走既有人工流程。真机交互待验，品系库/用途/AI 后续阶段。
+
+- 第三批验收代码 `5601b0596ce4a34f82d04ccae55a494e0651deda`，[CI 51035318249](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51035318249) 最终 success：108/108 单测，0 failures/errors/skipped；testDebugUnitTest 2m20s，assembleDebug 56s。Room v6 21 表 identityHash `7d9866192fe08c1f123ca4505cebcbb9` 与上一批一致。[离线调试 APK](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51035318249/artifacts/17537591048)、[测试报告](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51035318249/artifacts/17536584755) 上传成功；真机手势/小屏与真实备份仍未验收。下一批：独立品系与基因型字典、历史值兼容、新建表单默认值，用户实际品系不猜测。未合并 main、不发布正式包、不触碰真实数据。
