@@ -9,8 +9,8 @@
 - 第二阶段：Room v5→v6 新增 cages.label；旧主键不改，新笼独立 ID，跨架同名，移动重命名不丢关联。旧 D' 不盲改；架列布局仍待完善。
 - 第三阶段：板图单击选中、双击详情、跨笼多选/整笼全选，调笼/性别/品系/死亡两步预览，事务内过期校验，保护快照，页面状态记忆。真机手势/小屏未验证。
 - 第四阶段：基因库顶部“管理分区品系库”，Room v7（21 表），迁移保留历史文本，分区常用项、手工关联、批录记忆及多位点候选已接入。新批次显示已配置的关联项，仍需人工选择。缺失判读进入复核。详见专项文档。
-- 数据层 f3d6163 [CI 51069847668](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51069847668) 111/111，Debug APK、v7 schema 通过，identityHash d1719977447998222842778db823e66a。Windows 未发现 Java / SDK36，Gradle 验证使用 Actions，本地 SQLite 3.49.1 内存库迁移后 21 表列定义与 v7 一致。
-- 界面联动 42996d7 [CI 51070944543](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51070944543) 专项、全量 113/113，失败/错误/跳过均为 0，Debug APK 和 schema 通过。业务提交 9e3f043 补默认目录备份固化、失败记录防误确认及有效版本过滤，最终结果见本分支 Actions。
+- 第四阶段业务 SHA 9e3f043，含交接文档的 3bc1e7d 已通过 [CI 51072049349](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51072049349)。专项回归、全量 114/114（失败、错误、跳过均为 0）、Debug APK 及 Room v7 schema 校验通过，identityHash d1719977447998222842778db823e66a。正式构建跳过。
+- 本地 Windows 未发现 Java / SDK36，Gradle 验证使用 Actions。本地 SQLite 3.49.1 内存库迁移后 21 表列定义与 v7 一致。
 ## 入口与工作方法
 - MainActivity → ui/MainViewModel.kt → data/ColonyRepository.kt → RoomPersistence.kt、GenotypingPersistence.kt；Models.kt、GenotypingModels.kt 领域模型；GenotypingRepositorySupport.kt 鉴定服务；ColonyBackupStore.kt 备份。
 - ui/components/Modals.kt（建卡及批录/详情），EntryFields.kt（通用录入），ui/screens/BoardBatchDialog.kt（批量预览），GenotypingLibraryAndBatchTabs.kt 等鉴定页面；遵循已有架构并先搜索实际签名。SeedData.kt 当前预置 ErbB4-flox、Villin-Cre，不猜测其他方案。
