@@ -430,7 +430,8 @@ data class ColonySnapshot(
 @Immutable
 data class ExecutionResult(
     val summary: String = "",
-    val logs: List<AuditLog> = emptyList()
+    val logs: List<AuditLog> = emptyList(),
+    val committed: Boolean = false
 )
 
 @Immutable

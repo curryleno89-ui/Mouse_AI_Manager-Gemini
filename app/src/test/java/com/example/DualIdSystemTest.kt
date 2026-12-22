@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.ai.MouseAiParser
+import com.example.data.ColonyBackupStore
 import com.example.data.ColonyRepository
 import com.example.data.ImportRowLike
 import com.example.data.ImportValidator
@@ -45,7 +46,7 @@ class DualIdSystemTest {
         context = ApplicationProvider.getApplicationContext()
         dbFile = File(context.filesDir, "dual_id_test_${UUID.randomUUID()}.db")
         db = openDb(dbFile)
-        repo = ColonyRepository(db.colonyDao(), db.genotypingDao())
+        repo = ColonyRepository(db.colonyDao(), db.genotypingDao(), db, ColonyBackupStore(db, File(dbFile.absolutePath + ".files")))
         runBlocking {
             repo.ensureSeeded()
         }
@@ -61,6 +62,7 @@ class DualIdSystemTest {
         }
         File("${dbFile.absolutePath}-wal").delete()
         File("${dbFile.absolutePath}-shm").delete()
+        File(dbFile.absolutePath + ".files").deleteRecursively()
     }
 
     private fun openDb(file: File): MouseLabDatabase {

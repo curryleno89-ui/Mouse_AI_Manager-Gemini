@@ -10,6 +10,7 @@ import com.example.data.MouseGender
 import com.example.data.Mouse
 import com.example.data.MouseStatus
 import com.example.data.ProposedAction
+import com.example.data.ColonyBackupStore
 import com.example.data.ColonyRepository
 import com.example.data.MouseLabDatabase
 import com.example.data.PendingConfirmation
@@ -59,7 +60,7 @@ class AiAssistantRegressionTest {
             .addMigrations(*MouseLabDatabase.ALL_MIGRATIONS)
             .allowMainThreadQueries()
             .build()
-        repo = ColonyRepository(db.colonyDao(), db.genotypingDao())
+        repo = ColonyRepository(db.colonyDao(), db.genotypingDao(), db, ColonyBackupStore(db, File(dbFile.absolutePath + ".files")))
     }
 
     @After
@@ -73,6 +74,7 @@ class AiAssistantRegressionTest {
         }
         File("${dbFile.absolutePath}-wal").delete()
         File("${dbFile.absolutePath}-shm").delete()
+        File(dbFile.absolutePath + ".files").deleteRecursively()
     }
 
     @Test
@@ -464,5 +466,125 @@ class AiAssistantRegressionTest {
         assertEquals(before.pinnedMouseIdsJson, saved.pinnedMouseIdsJson)
         assertFalse(repo.updateDefaultSettings("无效", "未知分区"))
         assertEquals(saved, db.colonyDao().getSettings())
+    }
+
+    @Test
+    fun multiActionFailureRollsBackNewMouseCageCounterAndAudit() = runTest {
+        repo.ensureSeeded()
+        val mice = db.colonyDao().getMice()
+        val cages = db.colonyDao().getCages()
+        val settings = db.colonyDao().getSettings()
+        val logs = db.colonyDao().getAuditLogs()
+        val conf = confirmation(
+            action(ActionType.CREATE_MOUSE, """{"toeId":"zz-1","cageId":"NEW-ROLLBACK"}"""),
+            action(ActionType.DELETE_MOUSE, """{"mouseId":"M-2026-99999999"}""")
+        )
+        repo.savePendingConfirmation(conf)
+        val result = repo.executeConfirmation(conf)
+        assertTrue(result.summary.contains("整张确认单未执行"))
+        assertTrue(result.logs.isEmpty())
+        assertEquals(mice, db.colonyDao().getMice())
+        assertEquals(cages, db.colonyDao().getCages())
+        assertEquals(settings, db.colonyDao().getSettings())
+        assertEquals(logs, db.colonyDao().getAuditLogs())
+        assertEquals("pending", db.colonyDao().getPendingConfirmationById(conf.id)?.status)
+        assertEquals(1, repo.listProtectionSnapshots().size)
+    }
+
+    @Test
+    fun multiActionSuccessCommitsOnceAndCannotBeRejectedOrReopened() = runTest {
+        repo.ensureSeeded()
+        val m = repo.getMiceSnapshot().first()
+        val conf = confirmation(
+            action(ActionType.CREATE_MOUSE, """{"toeId":"zz-2","cageId":"NEW-COMMIT"}"""),
+            action(ActionType.UPDATE_MOUSE_NOTES, """{"mouseId":"${m.id}","notes":"事务测试"}""")
+        )
+        repo.savePendingConfirmation(conf)
+        val result = repo.executeConfirmation(conf)
+        assertTrue(result.summary.contains("已执行 2 项"))
+        assertEquals(1, repo.searchMiceByToeId("zz-2").size)
+        assertEquals("事务测试", db.colonyDao().getMouseById(m.id)?.notes)
+        assertEquals("executed", db.colonyDao().getPendingConfirmationById(conf.id)?.status)
+        assertFalse(repo.rejectPendingConfirmation(conf.id))
+        repo.updatePendingConfirmation(conf)
+        repo.savePendingConfirmation(conf)
+        assertEquals("executed", db.colonyDao().getPendingConfirmationById(conf.id)?.status)
+        assertTrue(repo.executeConfirmation(conf).summary.contains("未重复执行"))
+        assertEquals(1, repo.searchMiceByToeId("zz-2").size)
+        assertEquals(1, repo.listProtectionSnapshots().size)
+    }
+
+    @Test
+    fun sqliteFailureInLaterActionRollsBackEntireConfirmation() = runTest {
+        repo.ensureSeeded()
+        val m = repo.getMiceSnapshot().first()
+        val before = db.colonyDao().getMice()
+        val logs = db.colonyDao().getAuditLogs()
+        val seq = db.colonyDao().getSettings()
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER fail_test_update BEFORE UPDATE ON mice WHEN NEW.notes = 'force-sql-fault' BEGIN SELECT RAISE(ABORT, 'test failure'); END"
+        )
+        val conf = confirmation(
+            action(ActionType.CREATE_MOUSE, """{"toeId":"zz-3","cageId":"NEW-FAIL"}"""),
+            action(ActionType.UPDATE_MOUSE_NOTES, """{"mouseId":"${m.id}","notes":"force-sql-fault"}""")
+        )
+        // Room uses INSERT OR REPLACE for upsert, so trigger the insert path too.
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER fail_test_insert BEFORE INSERT ON mice WHEN NEW.notes = 'force-sql-fault' BEGIN SELECT RAISE(ABORT, 'test failure'); END"
+        )
+        repo.savePendingConfirmation(conf)
+        assertTrue(runCatching { repo.executeConfirmation(conf) }.isFailure)
+        assertEquals(before, db.colonyDao().getMice())
+        assertEquals(logs, db.colonyDao().getAuditLogs())
+        assertEquals(seq, db.colonyDao().getSettings())
+        assertEquals("pending", db.colonyDao().getPendingConfirmationById(conf.id)?.status)
+    }
+
+    @Test
+    fun experimentalSamplingAndGenotypingSamplingUseSeparateTables() = runTest {
+        repo.ensureSeeded()
+        val m = repo.getMiceSnapshot().first()
+        val before = db.colonyDao().getMouseById(m.id)
+        val tissue = confirmation(action(ActionType.TISSUE_SAMPLING,
+            """{"mouseId":"${m.id}","tissueSite":"结肠","experimentName":"IF","samplingDate":"2026-12-22","notes":"固定切片"}"""))
+        val result = repo.executeConfirmation(tissue)
+        assertTrue(result.logs.any { it.eventType == ActionType.TISSUE_SAMPLING })
+        val record = db.colonyDao().getTissueSamplings().single()
+        assertEquals(listOf(m.id), record.toDomain().mouseIds)
+        assertEquals("结肠", record.tissueSite)
+        assertEquals("IF", record.experimentName)
+        assertEquals("2026-12-22", record.samplingDate)
+        assertTrue(db.colonyDao().getGenotypeTests().isEmpty())
+        assertEquals(before, db.colonyDao().getMouseById(m.id))
+        val missing = confirmation(action(ActionType.TISSUE_SAMPLING, """{"mouseId":"${m.id}"}"""))
+        assertTrue(repo.executeConfirmation(missing).summary.contains("未执行"))
+        val sample = confirmation(action(ActionType.REGENOTYPE_SAMPLE, """{"mouseId":"${m.id}"}"""))
+        assertTrue(repo.executeConfirmation(sample).logs.any { it.eventType == ActionType.REGENOTYPE_SAMPLE })
+        assertEquals(1, db.colonyDao().getTissueSamplings().size)
+        assertEquals(m.id, db.colonyDao().getGenotypeTests().single().mouseId)
+        assertEquals(before, db.colonyDao().getMouseById(m.id))
+    }
+
+    @Test
+    fun offlineParserSeparatesExplicitGenotypingFromTissue() {
+        val parser = MouseAiParser()
+        assertEquals(ActionType.REGENOTYPE_SAMPLE, parser.parseWithRuleEngine("653号小鼠基因鉴定取样").actions.single().type)
+        assertEquals(ActionType.TISSUE_SAMPLING, parser.parseWithRuleEngine("653号小鼠取材结肠组织").actions.single().type)
+    }
+
+    @Test
+    fun snapshotFailureBlocksDestructiveConfirmation() = runTest {
+        repo.ensureSeeded()
+        val mouse = repo.getMiceSnapshot().first()
+        val before = db.colonyDao().getMice()
+        val logs = db.colonyDao().getAuditLogs()
+        val dir = File(dbFile.absolutePath + ".files").apply { mkdirs() }
+        File(dir, "backup_snapshots").writeText("not a directory")
+        val conf = confirmation(action(ActionType.DELETE_MOUSE, """{"mouseId":"${mouse.id}"}"""))
+        repo.savePendingConfirmation(conf)
+        assertTrue(runCatching { repo.executeConfirmation(conf) }.isFailure)
+        assertEquals(before, db.colonyDao().getMice())
+        assertEquals(logs, db.colonyDao().getAuditLogs())
+        assertEquals("pending", db.colonyDao().getPendingConfirmationById(conf.id)?.status)
     }
 }

@@ -955,24 +955,25 @@ fun ConfirmationReviewDialog(
 
 @Composable
 fun ExecutionSuccessCard(result: ExecutionResult, onDismiss: () -> Unit) {
+    val accent = if (result.committed) EmeraldAccent else RoseError
     Card(
-        colors = CardDefaults.cardColors(containerColor = EmeraldAccent.copy(alpha = 0.14f)),
-        border = BorderStroke(1.dp, EmeraldAccent.copy(alpha = 0.5f)),
+        colors = CardDefaults.cardColors(containerColor = accent.copy(alpha = 0.14f)),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldAccent)
+                    Icon(if (result.committed) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline, contentDescription = null, tint = accent)
                     Spacer(Modifier.width(6.dp))
-                    Text(result.summary, style = MaterialTheme.typography.titleSmall, color = EmeraldAccent)
+                    Text(result.summary, style = MaterialTheme.typography.titleSmall, color = accent)
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Rounded.Close, contentDescription = "关闭执行反馈", tint = TextSecondary)
                 }
             }
             result.logs.take(5).forEach { log ->
-                Text("• $log", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                Text("• ${log.details}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
             }
         }
     }

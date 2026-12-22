@@ -430,6 +430,16 @@ fun AuditLogScreen(
         }
     }
 
+    val tissueRecords = remember(colony.tissueSamplings, mouseById, search) {
+        val q = search.trim().lowercase()
+        colony.tissueSamplings.filter { record ->
+            q.isEmpty() || listOf(record.tissueSite, record.experimentName, record.samplingDate, record.operator, record.notes)
+                .any { it.lowercase().contains(q) } || record.mouseIds.any { mid ->
+                mid.lowercase().contains(q) || mouseById[mid.uppercase()]?.toeId?.lowercase()?.contains(q) == true
+            }
+        }.sortedByDescending { it.samplingDate }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(if (isFullscreen) 10.dp else 12.dp),
@@ -442,7 +452,7 @@ fun AuditLogScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("安全变动追溯与操作审计 (${filtered.size})", style = MaterialTheme.typography.titleMedium)
+                    Text(if (category == "实验取材") "实验取材记录 (${tissueRecords.size})" else "安全变动追溯与操作审计 (${filtered.size})", style = MaterialTheme.typography.titleMedium)
                     Text("每条 AI 写入与人工修改均带原始指令与时间戳", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                 }
                 if (onToggleFullscreen != null) {
@@ -466,13 +476,36 @@ fun AuditLogScreen(
         }
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("全部", "AI执行", "笼位变动", "基因鉴定", "繁育离乳", "死亡处死")) { cat ->
+                items(listOf("全部", "AI执行", "笼位变动", "基因鉴定", "实验取材", "繁育离乳", "死亡处死")) { cat ->
                     FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat) })
                 }
             }
         }
 
-        if (filtered.isEmpty()) {
+        if (category == "实验取材") {
+            if (tissueRecords.isEmpty()) {
+                item { EmptyStateCard("没有匹配的实验取材记录", "可通过 AI 指令登记明确的小鼠及取材部位。", Icons.Rounded.History) }
+            }
+            items(tissueRecords, key = { "tissue-${it.id}" }) { record ->
+                Card(colors = CardDefaults.cardColors(containerColor = SlateSurfaceContainer), border = BorderStroke(1.dp, SlateBorder)) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(record.tissueSite, style = MaterialTheme.typography.titleMedium)
+                        Text("${record.samplingDate} · ${record.operator} · ${record.mouseIds.size} 只", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        if (record.experimentName.isNotBlank()) Text("实验：${record.experimentName}", style = MaterialTheme.typography.bodyMedium)
+                        if (record.notes.isNotBlank()) Text(record.notes, style = MaterialTheme.typography.bodySmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            record.mouseIds.forEach { mid ->
+                                val mouse = mouseById[mid.uppercase()]
+                                Surface(onClick = { mouse?.let(onSelectMouse) }, shape = MaterialTheme.shapes.small, color = SlateSurfaceVariant) {
+                                    Text(mouse?.let { "${mousePrimaryLabel(it)} (${it.id})" } ?: mid,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (filtered.isEmpty()) {
             item { EmptyStateCard("没有匹配的审计记录", "尝试切换筛选分类或清空搜索关键字。", Icons.Rounded.History) }
         } else {
             items(filtered, key = { it.id }) { log ->

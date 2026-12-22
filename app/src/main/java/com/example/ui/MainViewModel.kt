@@ -236,6 +236,8 @@ class MainViewModel(
                 val res = repository.executeConfirmation(conf)
                 _executionResult.value = res
                 _litterStartInfo.value = repository.getLitterStartInfo()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _bannerNotice.value = "执行失败：${e.localizedMessage}"
             }
@@ -244,8 +246,9 @@ class MainViewModel(
 
     fun rejectPending(confId: String) {
         viewModelScope.launch {
-            repository.rejectPendingConfirmation(confId)
-            _bannerNotice.value = "已取消待确认指令，未写入任何数据"
+            _bannerNotice.value = if (repository.rejectPendingConfirmation(confId))
+                "已取消待确认指令，未写入任何数据"
+            else "该确认单已处理或不存在，无法取消"
         }
     }
 

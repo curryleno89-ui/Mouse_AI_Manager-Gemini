@@ -218,20 +218,24 @@ class ColonyRepository(
     }
 
     suspend fun allocateNextMouseIds(count: Int): List<String> {
+        return idMutex.withLock { allocateNextMouseIdsLocked(count) }
+    }
+
+    // Caller owns idMutex; confirmation transactions must not reacquire it.
+    private suspend fun allocateNextMouseIdsLocked(count: Int): List<String> {
         if (count <= 0) return emptyList()
-        return idMutex.withLock {
-            val currentSettings = dao.getSettings()?.toDomain() ?: SystemSettings()
-            val maxExistingSeq = dao.getMice().maxOfOrNull { extractInternalMouseSeq(it.id) } ?: 0L
-            val startSeq = maxOf(currentSettings.nextMouseSeq, maxExistingSeq + 1L)
-            val year = LocalDate.now().year
-            val ids = (0 until count).map { offset -> formatInternalMouseId(year, startSeq + offset) }
-            dao.upsertSettings(
-                SystemSettingsEntity.fromDomain(
-                    currentSettings.copy(nextMouseSeq = startSeq + count)
-                )
+        val currentSettings = dao.getSettings()?.toDomain() ?: SystemSettings()
+        val maxExistingSeq = dao.getMice().maxOfOrNull { extractInternalMouseSeq(it.id) } ?: 0L
+        val startSeq = maxOf(currentSettings.nextMouseSeq, maxExistingSeq + 1L)
+        val year = LocalDate.now().year
+        require(startSeq > 0 && startSeq <= Long.MAX_VALUE - count) { "内部编号超出有效范围" }
+        val ids = (0 until count).map { offset -> formatInternalMouseId(year, startSeq + offset) }
+        dao.upsertSettings(
+            SystemSettingsEntity.fromDomain(
+                currentSettings.copy(nextMouseSeq = startSeq + count)
             )
-            ids
-        }
+        )
+        return ids
     }
 
     // ==================== Queries ====================
@@ -366,13 +370,16 @@ class ColonyRepository(
 
     // ==================== Mouse CRUD ====================
 
-    suspend fun saveMouse(mouse: Mouse, isNew: Boolean): Mouse {
+    suspend fun saveMouse(mouse: Mouse, isNew: Boolean): Mouse =
+        saveMouseInternal(mouse, isNew, ::allocateNextMouseIds)
+
+    private suspend fun saveMouseInternal(mouse: Mouse, isNew: Boolean, allocate: suspend (Int) -> List<String>): Mouse {
         val now = nowIso()
         val id = if (isNew || !isInternalMouseId(mouse.id)) {
             if (isInternalMouseId(mouse.id) && dao.getMouseById(mouse.id) == null) {
                 normalizeInternalMouseId(mouse.id)
             } else {
-                allocateNextMouseIds(1).first()
+                allocate(1).first()
             }
         } else {
             normalizeInternalMouseId(mouse.id)
@@ -676,13 +683,18 @@ class ColonyRepository(
         pups: List<PupWeanSpec>,
         eventType: String = ActionType.WEAN_LITTER,
         operatorPrompt: String = ""
+    ): AuditLog? = weanLitterInternal(litter, pups, eventType, operatorPrompt, ::allocateNextMouseIds)
+
+    private suspend fun weanLitterInternal(
+        litter: Litter, pups: List<PupWeanSpec>, eventType: String, operatorPrompt: String,
+        allocate: suspend (Int) -> List<String>
     ): AuditLog? {
         val normLitterId = normalizeLitterId(litter.id)
         val currentLitter = dao.getLitterById(normLitterId) ?: return null
         val existing = dao.getMice().count { normalizeLitterId(it.litterId) == normLitterId }
         if (pups.isEmpty() || pups.size > currentLitter.birthCount - currentLitter.deadCount - existing ||
             pups.any { it.targetCage.isBlank() || it.gender !in listOf(MouseGender.M, MouseGender.F, MouseGender.UNKNOWN) }) return null
-        val ids = allocateNextMouseIds(pups.size)
+        val ids = allocate(pups.size)
         val now = nowIso()
         val created = pups.mapIndexed { idx, spec ->
             ensureCageExists(spec.targetCage, litter.zone)
@@ -739,7 +751,7 @@ class ColonyRepository(
         }
         if (tests.isNotEmpty()) {
             dao.upsertGenotypeTests(tests)
-            recordAudit(ActionType.TISSUE_SAMPLING, tests.map { it.mouseId }, details = "登记 ${tests.size} 只小鼠基因鉴定取样")
+            recordAudit(ActionType.REGENOTYPE_SAMPLE, tests.map { it.mouseId }, details = "登记 ${tests.size} 只小鼠基因鉴定取样")
         }
         return tests.size
     }
@@ -908,22 +920,41 @@ class ColonyRepository(
 
     // ==================== AI Pending Confirmations ====================
 
-    suspend fun savePendingConfirmation(pending: PendingConfirmation) {
-        dao.upsertPendingConfirmation(PendingConfirmationEntity.fromDomain(pending))
+    suspend fun savePendingConfirmation(pending: PendingConfirmation): Unit = confirmationMutex.withLock {
+        if (dao.getPendingConfirmationById(pending.id) == null) {
+            dao.upsertPendingConfirmation(PendingConfirmationEntity.fromDomain(pending))
+        }
     }
 
-    suspend fun updatePendingConfirmation(pending: PendingConfirmation) {
-        dao.upsertPendingConfirmation(PendingConfirmationEntity.fromDomain(pending))
+    suspend fun updatePendingConfirmation(pending: PendingConfirmation): Unit = confirmationMutex.withLock {
+        if (dao.getPendingConfirmationById(pending.id)?.status == "pending" && pending.status == "pending") {
+            dao.upsertPendingConfirmation(PendingConfirmationEntity.fromDomain(pending))
+        }
     }
 
-    suspend fun rejectPendingConfirmation(id: String) {
+    suspend fun rejectPendingConfirmation(id: String): Boolean = confirmationMutex.withLock {
+        if (dao.getPendingConfirmationById(id)?.status != "pending") return@withLock false
         dao.updatePendingStatus(id, "rejected")
+        true
     }
 
-    // Serializes confirmations in this repository instance and prevents retries of
-    // an already processed persisted confirmation (including interrupted writes).
+    private class ConfirmationRejected(message: String) : IllegalStateException(message)
+
+    // Lock order matches restore and clear. The SQL transaction includes status,
+    // every action, audit entries and counter updates; cancellation rolls back.
     suspend fun executeConfirmation(conf: PendingConfirmation): ExecutionResult = confirmationMutex.withLock {
-        executeConfirmationLocked(conf)
+        idMutex.withLock {
+            val db = requireNotNull(database) { "确认单需要事务数据库" }
+            try {
+                db.withTransaction { executeConfirmationLocked(conf) }
+            } catch (e: ConfirmationRejected) {
+                ExecutionResult(summary = "整张确认单未执行，全部操作已回滚：${e.message}")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw IllegalStateException("确认单执行失败，请核对错误信息；数据库事务已回滚（历史已处理单不会重放）。", e)
+            }
+        }
     }
 
     private suspend fun executeConfirmationLocked(conf: PendingConfirmation): ExecutionResult {
@@ -965,21 +996,26 @@ class ColonyRepository(
         if (conf.actions.any { runCatching { JSONObject(it.payloadJson) }.isFailure }) {
             return ExecutionResult(summary = "确认单含无效操作数据，未执行")
         }
-        // Mark before any mutation. Do not replay a potentially partially committed
-        // confirmation after an exception or process interruption.
+        // Snapshot before any destructive or bulk action. For production the
+        // backup service is always supplied by MainActivity; failure blocks execution.
+        val protectedActions = setOf(
+            ActionType.DELETE_MOUSE, ActionType.DELETE_CAGE, ActionType.BATCH_CAGE_ENTRY,
+            ActionType.UPDATE_MOUSE, ActionType.UPDATE_MOUSE_NOTES, ActionType.TRANSFER_CAGE,
+            ActionType.MARK_DEATH, ActionType.UNMARK_DEATH, ActionType.ADD_LITTER,
+            ActionType.UPDATE_LITTER, ActionType.UNMARK_LITTER_DEATH, ActionType.RENAME_LITTER,
+            ActionType.NUMBER_LITTER, ActionType.WEAN_LITTER, ActionType.BATCH_TRANSFER_ZONE,
+            ActionType.BATCH_GENOTYPE, ActionType.GENOTYPE_ENTRY, ActionType.REGENOTYPE_RESULT,
+            ActionType.START_BREEDING, ActionType.END_BREEDING
+        )
+        if (conf.actions.any { it.type in protectedActions }) {
+            requireNotNull(backupStore) { "高风险确认单需要保护快照" }.saveProtectionSnapshot()
+        }
         if (stored == null) {
             dao.upsertPendingConfirmation(PendingConfirmationEntity.fromDomain(conf.copy(status = "executing")))
         } else {
             dao.updatePendingStatus(conf.id, "executing")
         }
-        return try {
-            applyConfirmedActions(conf)
-        } catch (e: Exception) {
-            // A mutation may already have committed. Never report it as unapplied.
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            runCatching { dao.updatePendingStatus(conf.id, "failed") }
-            throw IllegalStateException("确认单执行中断，可能已有部分操作写入；请先核对数据和审计日志，不要重新提交原指令。", e)
-        }
+        return applyConfirmedActions(conf)
     }
 
     // Manual text entry is separate from the gel workflow. Non-genotype outcomes
@@ -1092,12 +1128,13 @@ class ColonyRepository(
         val skipped = mutableListOf<String>()
         var applied = 0
         for (action in conf.actions) {
+            val before = applied
             val p = action.payloadObj()
             when (action.type) {
                 ActionType.CREATE_MOUSE -> {
                     val cage = p.optString("cageId", "待分笼").ifBlank { "待分笼" }
                     val toe = p.optString("toeId", p.optString("id"))
-                    val saved = saveMouse(
+                    val saved = saveMouseInternal(
                         Mouse(
                             id = "",
                             toeId = toe,
@@ -1110,7 +1147,7 @@ class ColonyRepository(
                             status = MouseStatus.normalize(p.optString("status", MouseStatus.ALIVE)),
                             notes = p.optString("notes")
                         ),
-                        isNew = true
+                        isNew = true, allocate = ::allocateNextMouseIdsLocked
                     )
                     logs += recordAudit(action.type, listOf(saved.id), saved.cageId, saved.litterId, action.summary.ifBlank { "AI 新增小鼠 ${mouseToeDisplay(saved)}" }, conf.originalPrompt)
                     applied++
@@ -1129,8 +1166,8 @@ class ColonyRepository(
                     when {
                         miceArr != null && miceArr.length() > 0 -> {
                             for (i in 0 until miceArr.length()) {
-                                val obj = miceArr.optJSONObject(i) ?: continue
-                                val m = saveMouse(
+                                val obj = miceArr.optJSONObject(i) ?: throw ConfirmationRejected("批量建档记录格式无效")
+                                val m = saveMouseInternal(
                                     Mouse(
                                         id = "",
                                         toeId = obj.optString("toeId", obj.optString("id")),
@@ -1142,7 +1179,7 @@ class ColonyRepository(
                                         litterId = normalizeLitterId(obj.optString("litterId", defaultLitter)),
                                         notes = obj.optString("notes", defaultNotes)
                                     ),
-                                    isNew = true
+                                    isNew = true, allocate = ::allocateNextMouseIdsLocked
                                 )
                                 ids += m.id
                             }
@@ -1150,7 +1187,7 @@ class ColonyRepository(
                         toeIdsArr != null && toeIdsArr.length() > 0 -> {
                             for (i in 0 until toeIdsArr.length()) {
                                 val toe = toeIdsArr.optString(i).trim()
-                                val m = saveMouse(
+                                val m = saveMouseInternal(
                                     Mouse(
                                         id = "",
                                         toeId = toe,
@@ -1162,15 +1199,16 @@ class ColonyRepository(
                                         litterId = defaultLitter,
                                         notes = defaultNotes
                                     ),
-                                    isNew = true
+                                    isNew = true, allocate = ::allocateNextMouseIdsLocked
                                 )
                                 ids += m.id
                             }
                         }
                         else -> {
-                            val count = p.optInt("count", 1).coerceAtLeast(1)
+                            val count = p.optInt("count", 1)
+                            if (count <= 0) throw ConfirmationRejected("批量建档数量必须大于 0")
                             repeat(count) {
-                                val m = saveMouse(
+                                val m = saveMouseInternal(
                                     Mouse(
                                         id = "",
                                         toeId = "",
@@ -1182,7 +1220,7 @@ class ColonyRepository(
                                         litterId = defaultLitter,
                                         notes = defaultNotes
                                     ),
-                                    isNew = true
+                                    isNew = true, allocate = ::allocateNextMouseIdsLocked
                                 )
                                 ids += m.id
                             }
@@ -1260,6 +1298,10 @@ class ColonyRepository(
                         damId = p.optString("damId"),
                         notes = p.optString("notes")
                     )
+                    if (lit.birthCount <= 0 || lit.cageId.isBlank() ||
+                        (lit.id.isNotBlank() && dao.getLitterById(lit.id) != null)) {
+                        throw ConfirmationRejected("新窝数量、笼号无效或窝号已存在，请使用调整窝记录")
+                    }
                     upsertLitter(lit)
                     applied++
                 }
@@ -1274,14 +1316,12 @@ class ColonyRepository(
                         (newRem == null && deadDelta == 0) ||
                         existing.deadCount.toLong() + deadDelta < 0 ||
                         (newRem == null && existing.deadCount.toLong() + deadDelta + weaned > existing.birthCount)) {
-                        skipped += "窝 $lid 数量无效或不存在"
-                        continue
+                        throw ConfirmationRejected("窝 $lid 数量无效或不存在")
                     }
                     if (newRem != null && newRem.toLong() + weaned + existing.deadCount + deadDelta > Int.MAX_VALUE) {
-                        skipped += "窝 $lid 数量超出有效范围"
-                        continue
+                        throw ConfirmationRejected("窝 $lid 数量超出有效范围")
                     }
-                    adjustLitterCounts(lid, newRem, deadDelta)
+                    if (!adjustLitterCounts(lid, newRem, deadDelta)) throw ConfirmationRejected("窝数量调整失败")
                     applied++
                 }
                 ActionType.RENAME_LITTER -> {
@@ -1289,8 +1329,7 @@ class ColonyRepository(
                     val newId = normalizeLitterId(p.optString("newLitterId"))
                     val renamed = dao.renameLitterAndMouseLinks(oldId, newId, nowIso())
                     if (renamed == null) {
-                        skipped += "窝号重命名失败：原窝不存在、新窝号无效或已被使用"
-                        continue
+                        throw ConfirmationRejected("窝号重命名失败：原窝不存在、新窝号无效或已被使用")
                     }
                     logs += recordAudit(action.type, renamed, targetLitter = newId,
                         details = "窝号 L$oldId 重命名为 L$newId，更新 ${renamed.size} 只关联小鼠",
@@ -1306,10 +1345,9 @@ class ColonyRepository(
                     val count = if (p.has("count")) p.optInt("count", -1) else existing?.deadCount ?: 0
                     if (existing == null || count <= 0 || count > existing.deadCount ||
                         (!p.has("count") && existing.birthCount - weaned - existing.deadCount != 0)) {
-                        skipped += "窝 $lid 无可撤销的整窝死亡记录或需要明确撤销数量"
-                        continue
+                        throw ConfirmationRejected("窝 $lid 无可撤销的整窝死亡记录或需要明确撤销数量")
                     }
-                    adjustLitterCounts(lid, null, -count)
+                    if (!adjustLitterCounts(lid, null, -count)) throw ConfirmationRejected("窝死亡撤销失败")
                     logs += recordAudit(action.type, emptyList(), existing.cageId, lid, "撤销 $count 只未编号幼鼠死亡记录", conf.originalPrompt)
                     applied++
                 }
@@ -1318,8 +1356,7 @@ class ColonyRepository(
                     val entity = dao.getLitterById(lid)
                     val alreadyNumbered = dao.getMice().count { normalizeLitterId(it.litterId) == lid }
                     if (entity == null) {
-                        skipped += "窝 $lid 不存在"
-                        continue
+                        throw ConfirmationRejected("窝 $lid 不存在")
                     }
                     val litter = entity.toDomain(weanedCount = alreadyNumbered).copy(zone = resolveZoneForCage(entity.cageId))
                     val targetCage = p.optString("targetCage").trim()
@@ -1331,14 +1368,12 @@ class ColonyRepository(
                         val count = if (custom != null) custom.length().toLong() else end.toLong() - start + 1
                         if (count <= 0 || count > litter.count ||
                             (custom == null && (start <= 0 || end < start))) {
-                            skipped += "窝 $lid 编号数量超出当前未编号数量或编号无效"
-                            continue
+                            throw ConfirmationRejected("窝 $lid 编号数量超出当前未编号数量或编号无效")
                         }
                         val toes = if (custom != null) (0 until custom.length()).map { custom.optString(it) }
                             else (start..end).map { it.toString() }
                         if (toes.any { it.isBlank() }) {
-                            skipped += "窝 $lid 存在未填写的剪趾编号"
-                            continue
+                            throw ConfirmationRejected("窝 $lid 存在未填写的剪趾编号")
                         }
                         pups = toes.map { PupWeanSpec(it, MouseGender.UNKNOWN, targetCage.ifBlank { litter.cageId }) }
                     } else {
@@ -1346,13 +1381,12 @@ class ColonyRepository(
                         val female = p.optInt("femaleCount", 0)
                         val count = male.toLong() + female.toLong()
                         if (male < 0 || female < 0 || count <= 0 || count > litter.count || targetCage.isBlank()) {
-                            skipped += "窝 $lid 离乳数量或目标笼位无效"
-                            continue
+                            throw ConfirmationRejected("窝 $lid 离乳数量或目标笼位无效")
                         }
                         pups = List(male) { PupWeanSpec("", MouseGender.M, targetCage) } +
                             List(female) { PupWeanSpec("", MouseGender.F, targetCage) }
                     }
-                    val log = weanLitterDetailed(litter, pups, action.type, conf.originalPrompt)
+                    val log = weanLitterInternal(litter, pups, action.type, conf.originalPrompt, ::allocateNextMouseIdsLocked)
                     if (log != null) {
                         logs += log
                         applied++
@@ -1371,43 +1405,47 @@ class ColonyRepository(
                 }
                 ActionType.TISSUE_SAMPLING -> {
                     val ids = resolveActionTargets(p).map { it.id }
-                    if (ids.isNotEmpty()) {
-                        registerGenotypeSampling(ids, p.optString("samplingDate", todayIso()), p.optString("operator", "实验员"), p.optString("notes"))
+                    val site = p.optString("tissueSite").trim()
+                    if (ids.isNotEmpty() && site.isNotBlank() && site !in setOf("未注明", "未知", "待定", "null")) {
+                        val sampling = TissueSampling(
+                            id = "TS-${UUID.randomUUID()}", mouseIds = ids, tissueSite = site,
+                            experimentName = p.optString("experimentName").trim(),
+                            samplingDate = normalizeDateInput(p.optString("samplingDate")).ifBlank { todayIso() },
+                            operator = p.optString("operator").ifBlank { dao.getSettings()?.defaultOperator ?: "实验员" },
+                            notes = p.optString("notes")
+                        )
+                        dao.upsertTissueSampling(TissueSamplingEntity.fromDomain(sampling))
+                        logs += recordAudit(ActionType.TISSUE_SAMPLING, ids, details = "登记 ${ids.size} 只小鼠实验取材：$site（未更改基因型及存活状态）", operatorPrompt = conf.originalPrompt)
                         applied++
-                    }
+                    } else skipped += "实验取材需要明确小鼠与取材部位"
                 }
                 ActionType.DELETE_CAGE -> {
                     val cageId = p.optString("cageId")
-                    if (cageId.isNotBlank()) {
-                        deleteCage(cageId)
+                    val cage = dao.getCages().filter { it.id.equals(cageId, ignoreCase = true) }.singleOrNull()
+                    if (cage != null && dao.getMice().none { it.cageId.equals(cage.id, ignoreCase = true) } &&
+                        dao.getLitters().none { it.cageId.equals(cage.id, ignoreCase = true) }) {
+                        deleteCage(cage.id)
                         applied++
-                    }
+                    } else skipped += "笼位不存在或仍有关联小鼠/窝记录"
                 }
                 ActionType.BATCH_TRANSFER_ZONE -> {
                     val zone = p.optString("targetZone", p.optString("zone"))
                     val arr = p.optJSONArray("cageIds") ?: JSONArray()
                     val cIds = (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
-                    if (zone.isNotBlank() && cIds.isNotEmpty()) {
+                    if (dao.getZones().any { it.name == zone } && cIds.isNotEmpty() &&
+                        cIds.all { dao.getCageById(it) != null }) {
                         assignCagesToZone(cIds, zone)
                         applied++
                     }
                 }
                 else -> error("Unsupported confirmation action: ${action.type}")
             }
+            if (applied != before + 1) {
+                throw ConfirmationRejected(skipped.lastOrNull() ?: "操作 ${action.summary.ifBlank { action.type }} 的目标或参数无效")
+            }
         }
-        val notApplied = conf.actions.size - applied
-        val status = when {
-            applied == 0 -> "pending"
-            notApplied > 0 -> "partial"
-            else -> "executed"
-        }
-        dao.updatePendingStatus(conf.id, status)
-        val summary = when {
-            applied == 0 -> "未执行任何业务写入，请检查操作目标与参数"
-            notApplied > 0 -> "已执行 $applied 项，另有 $notApplied 项未执行；请核对后仅重新提交未完成操作"
-            else -> "已执行 $applied 项操作并写入数据库"
-        }
-        return ExecutionResult(summary = summary + if (skipped.isEmpty()) "" else "：${skipped.joinToString("；")}", logs = logs)
+        dao.updatePendingStatus(conf.id, "executed")
+        return ExecutionResult(summary = "已执行 $applied 项操作并写入数据库", logs = logs, committed = true)
     }
 
     // ==================== Import / Export / Legacy Migration ====================

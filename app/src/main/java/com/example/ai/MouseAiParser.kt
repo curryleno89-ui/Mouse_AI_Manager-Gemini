@@ -82,7 +82,7 @@ private const val SYSTEM_INSTRUCTION = """
    - 单个基因鉴定结果: genotype_entry。
    - 修改小鼠属性 (性别/品系/出生日期/窝号/状态/剪趾编号，如 "568 569 判定为处死" -> status:"已处死"，"把653剪趾号改为700" -> newToeId:"700"): update_mouse。
    - 追加备注: update_mouse_notes。
-   - 实验取材: tissue_sampling。
+   - 实验取材: tissue_sampling，payloadJson: {"mouseIds":["653"],"tissueSite":"结肠","experimentName":"用户明确提供的实验名称","samplingDate":"明确提供的日期","notes":"备注"}。必须明确部位；不推断死亡或基因型。剪尾/基因鉴定/复核取样用 regenotype_sample，绝不可混入实验取材。
    - 配繁控制: start_breeding / end_breeding，payloadJson: {"cageId":"E1"}。仅标记完整现有笼位，不移动小鼠，不猜测亲本；如需要个体换笼先澄清。
    - 跨区划归: batch_transfer_zone。
    - 离乳分笼: wean_litter。
@@ -1120,7 +1120,18 @@ class MouseAiParser {
             )
         }
 
-        // 7. Tissue sampling
+        // 7. Genotyping sampling and experimental tissue sampling are distinct.
+        if (Regex("""(?:取样|采样|剪尾)""").containsMatchIn(seg) &&
+            Regex("""(?:基因鉴定|复核|剪尾)""").containsMatchIn(seg) && !seg.contains("取材")) {
+            val ids = parseToeOrIdRefs(seg)
+            if (ids.isNotEmpty()) {
+                return listOf(ProposedAction(
+                    id = newActId(), type = ActionType.REGENOTYPE_SAMPLE,
+                    summary = "对小鼠 ${ids.joinToString("、")} 登记基因鉴定取样",
+                    payloadJson = JSONObject().put("mouseIds", JSONArray(ids)).toString()
+                ))
+            }
+        }
         if (Regex("""(?:取材|取样|采样)""").containsMatchIn(seg)) {
             val ids = parseToeOrIdRefs(seg)
             if (ids.isNotEmpty()) {
