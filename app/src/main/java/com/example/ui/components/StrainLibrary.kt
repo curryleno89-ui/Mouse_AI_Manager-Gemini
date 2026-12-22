@@ -30,6 +30,14 @@ internal fun ColonySnapshot.entryRoom(cage: String, fallback: String): String =
 internal fun List<StrainRecord>.enabledIn(rooms: Set<String>) =
     filter { rooms.isNotEmpty() && it.rooms.containsAll(rooms) }.map { it.name }.sorted()
 
+internal fun ColonySnapshot.locusSummary(id: String): String {
+    if (id.startsWith("label:")) return id.removePrefix("label:") + " · 未关联方案"
+    val gene = genes.find { it.id == id } ?: return "位点关联失效，请核对基因库"
+    val version = geneAssayVersions.find { it.id == gene.currentVersionId && it.geneId == id }
+        ?: return gene.name + " · 未配置方案"
+    return gene.name + " · " + gene.assayType + " " + version.versionLabel
+}
+
 internal fun ColonySnapshot.entryDefaults(context: Context, room: String) =
     context.getSharedPreferences("entry_form_" + roomKey(room), Context.MODE_PRIVATE)
 
@@ -98,6 +106,15 @@ internal fun rememberLibrary(): StrainLibrary {
 }
 
 @Composable
+internal fun LibraryManagerButton(colony: ColonySnapshot, room: String) {
+    val library = rememberLibrary()
+    var open by remember { mutableStateOf(false) }
+    val id = colony.roomKey(room)
+    OutlinedButton(onClick = { open = true }) { Text("全局品系与基因型库") }
+    if (open) LibraryEditor(colony, library, StrainRecord("", setOf(id)), id) { open = false }
+}
+
+@Composable
 internal fun LibraryFields(
     colony: ColonySnapshot, room: String, strain: String, change: (String) -> Unit,
     genotype: String, setType: (String) -> Unit
@@ -110,6 +127,9 @@ internal fun LibraryFields(
     TextButton(onClick = { manage = true }) { Text("$room · 管理品系与基因型") }
     EntryChoice(strain, change, "品系", enabled)
     if (strain.isNotBlank() && strain !in enabled) Text("本区未启用，保留手填或历史值")
+    current?.loci?.forEach { id ->
+        Text(colony.locusSummary(id), style = MaterialTheme.typography.bodySmall)
+    }
     EntryChoice(genotype, setType, "基因型", listOf("待鉴定") + current?.genotypes.orEmpty())
     if (manage) LibraryEditor(colony, library, current ?: StrainRecord(strain.trim(), setOf(key)), key) { manage = false }
 }
@@ -120,6 +140,7 @@ private fun LibraryEditor(
     colony: ColonySnapshot, library: StrainLibrary, initial: StrainRecord, room: String, close: () -> Unit
 ) {
     var draft by remember { mutableStateOf(initial) }
+    var locus by remember(draft.name) { mutableStateOf("") }
     var types by remember(draft.name) { mutableStateOf(draft.genotypes.joinToString("\n")) }
     val existing = library.records.any { it.name == draft.name }
     var creating by remember { mutableStateOf(!existing) }
@@ -167,15 +188,34 @@ private fun LibraryEditor(
             }
             Text("关联位点（可多选）· 检测方案在基因库维护")
             colony.genes.forEach { gene ->
-                val version = colony.geneAssayVersions.find { it.id == gene.currentVersionId && it.geneId == gene.id }
                 FilterChip(gene.id in draft.loci, { draft = draft.copy(loci = draft.loci.toggle(gene.id)) },
-                    { Text(gene.name + " · " + (version?.let { gene.assayType + " " + it.versionLabel } ?: "未配置")) })
+                    { Text(colony.locusSummary(gene.id)) })
+            }
+
+            val labels = (library.records.flatMap { it.loci } + draft.loci).filter { it.startsWith("label:") }.distinct()
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                labels.forEach { id ->
+                    FilterChip(id in draft.loci, { draft = draft.copy(loci = draft.loci.toggle(id)) },
+                        { Text(id.removePrefix("label:") + " · 未关联方案") })
+                }
+            }
+            OutlinedTextField(locus, { locus = it }, label = { Text("仅登记位点名称，暂不配置 PCR") }, singleLine = true)
+            TextButton(enabled = locus.isNotBlank() && colony.genes.none { it.name == locus.trim() }, onClick = {
+                draft = draft.copy(loci = draft.loci + ("label:" + locus.trim()))
+                locus = ""
+            }) { Text("添加位点") }
+            Text("复用已登记的基因型")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                library.records.flatMap { it.genotypes }.distinct().sorted().forEach { option ->
+                    val selected = types.lines().map { it.trim() }.filter { it.isNotBlank() }.toSet()
+                    FilterChip(option in selected, { types = selected.toggle(option).joinToString("\n") }, { Text(option) })
+                }
             }
             OutlinedTextField(types, { types = it }, label = { Text("基因型候选，每行一种") }, minLines = 2)
             Text("修改仅影响候选，不改写档案。鼠群备份不含自定义库，请单独导出。", style = MaterialTheme.typography.bodySmall)
         }
     }, confirmButton = {
-        Button(enabled = draft.name.isNotBlank() && draft.name == draft.name.trim() && !(creating && existing),
+        Button(enabled = locus.isBlank() && draft.name.isNotBlank() && draft.name == draft.name.trim() && !(creating && existing),
             onClick = {
                 library.save(draft.copy(genotypes = types.lines().map { it.trim() }.filter { it.isNotBlank() }.toSet()))
                 close()

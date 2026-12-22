@@ -128,6 +128,9 @@ fun GeneLibraryTab(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
+            com.example.ui.components.LibraryManagerButton(colony, colony.settings.defaultZone)
+        }
+        item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

@@ -18,7 +18,7 @@ class StrainLibraryTest {
     @Test fun sharedNamesAndIndependentNestinEntries() {
         val rows = StrainLibrary(context).records
         val center = rows.enabledIn(setOf("zone_ac"))
-        assertEquals(28, center.size)
+        assertEquals(31, center.size)
         assertTrue(center.containsAll(listOf("Nestin-Cre", "Nestin-CreER")))
         assertEquals(listOf("ErbB4-flox", "Villin-Cre"), rows.enabledIn(setOf("zone_ac", "zone_104")))
         assertTrue(rows.single { it.name == "SKO" }.loci.isEmpty())
@@ -52,5 +52,16 @@ class StrainLibraryTest {
         colony.entryDefaults(context, room).edit().putString("nextToe", "007").apply()
         assertNull(colony.entryDefaults(context, zones.first().name).getString("nextToe", null))
         assertEquals("007", colony.entryDefaults(context, room).getString("nextToe", null))
+    }
+
+    @Test fun currentVersionMustBelongToTheSelectedLocus() {
+        val methods = listOf(AssayTypeOption.SINGLE_PCR, AssayTypeOption.MULTIPLEX_PCR, AssayTypeOption.TARGET_PLUS_CONTROL)
+        for (method in methods) {
+            val gene = Gene(id = "g", name = "G", assayType = method.label, currentVersionId = "v")
+            val version = GeneAssayVersion(id = "v", geneId = "g", versionLabel = "v2")
+            val colony = ColonySnapshot(genes = listOf(gene), geneAssayVersions = listOf(version))
+            assertEquals("G · " + method.label + " v2", colony.locusSummary("g"))
+            assertEquals("G · 未配置方案", colony.copy(geneAssayVersions = listOf(version.copy(geneId = "other"))).locusSummary("g"))
+        }
     }
 }

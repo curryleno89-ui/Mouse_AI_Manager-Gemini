@@ -51,7 +51,7 @@ fun EntryChoice(value: String, onChange: (String) -> Unit, label: String, option
     Column {
         OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text("$label：${value.ifBlank { "待选择" }} ▾") }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 320.dp)) {
-            (options + value).filter { it.isNotBlank() }.distinct().forEach { choice ->
+            options.filter { it.isNotBlank() }.distinct().forEach { choice ->
                 DropdownMenuItem(text = { Text(choice) }, onClick = { onChange(choice); expanded = false; custom = false })
             }
             DropdownMenuItem(text = { Text("新增 / 手动输入") }, onClick = { custom = true; expanded = false })
