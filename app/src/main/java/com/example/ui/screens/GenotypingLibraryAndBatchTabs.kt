@@ -386,9 +386,23 @@ fun NewGenotypingBatchTab(
         colony.auditLogs.filter { it.eventType == com.example.data.ActionType.WEAN_LITTER && it.status == "SUCCESS" }
             .sortedByDescending { it.timestamp }
     }
-    var source by remember { mutableStateOf<String?>(if (viewModel.openWeanedSelection) "recent" else null) }
+    val sheets = remember(colony.auditLogs) { com.example.data.weaningSheets(colony.auditLogs) }
+    var source by remember { mutableStateOf<String?>(if (viewModel.openWeanedSelection) viewModel.selectedWeaningSheet ?: "recent" else null) }
     androidx.compose.runtime.LaunchedEffect(Unit) { viewModel.openWeanedSelection = false }
-    val sourceIds = if (source == "recent") viewModel.weanedIds.toSet() else entries.find { it.id == source }?.targetMice.orEmpty().toSet()
+    val sourceIds = when (source) {
+        "recent" -> viewModel.weanedIds.toSet()
+        "pool" -> entries.flatMap { it.targetMice }.toSet()
+        else -> sheets.find { it.id == source }?.mice?.toSet() ?: entries.find { it.id == source }?.targetMice.orEmpty().toSet()
+    }
+    val usedIds = remember(colony.genotypingSamples) { colony.genotypingSamples.map { it.mouseId }.toSet() }
+    var hideUsed by remember { mutableStateOf(false) }
+    fun switchSource(id: String) {
+        source = id
+        litterFilter = "全部"
+        cageFilter = "全部"
+        rackFilter = "全部"
+        searchQuery = ""
+    }
     var onlyPendingGenotype by remember { mutableStateOf(true) }
 
     val selectedMouseIds = remember { mutableStateListOf<String>() }
@@ -420,9 +434,10 @@ fun NewGenotypingBatchTab(
         listOf("全部") + aliveZoneMice.map { normalizeLitterId(it.litterId) }.filter { it.isNotBlank() }.distinct().sorted()
     }
 
-    val filteredMice = remember(source, sourceIds, aliveZoneMice, searchQuery, rackFilter, cageFilter, litterFilter, onlyPendingGenotype, cagesById, littersById, miceById) {
+    val filteredMice = remember(source, sourceIds, hideUsed, usedIds, aliveZoneMice, searchQuery, rackFilter, cageFilter, litterFilter, onlyPendingGenotype, cagesById, littersById, miceById) {
         val q = searchQuery.trim().lowercase()
         aliveZoneMice.filter { m ->
+            if (hideUsed && m.id in usedIds) return@filter false
             if (source != "*" && m.id !in sourceIds && !(source == null && (q.isNotEmpty() || litterFilter != "全部" || cageFilter != "全部" || rackFilter != "全部"))) return@filter false
             if (onlyPendingGenotype && m.genotype !in setOf("", "待鉴定", "待测", "未知")) return@filter false
             val cage = cagesById[m.cageId.uppercase()]
@@ -569,7 +584,23 @@ fun NewGenotypingBatchTab(
                         }
                     }
 
-                    Text("按离乳记录逐窝选择，可跨窝累加。也可搜索或手动展开全部。")
+                    Text("剪尾样本汇总 · 按实际已提取 DNA 的样本勾选，可跨表累加。建卡不代表已提取。")
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(source == "pool", { switchSource("pool") }, { Text("全部离乳样本") })
+                        FilterChip(hideUsed, { hideUsed = !hideUsed }, { Text("隐藏已入批") })
+                        sheets.forEach { sheet ->
+                            FilterChip(source == sheet.id, { switchSource(sheet.id) }, {
+                                Text(sheet.label + " · 已建卡 " + sheet.mice.size + " 只")
+                            })
+                        }
+                    }
+                    Text("当前筛选 " + filteredMice.size + " 只 · 受分区和待鉴定筛选限制")
+                    if (selectedMouseIds.isNotEmpty()) {
+                        Text("已选（含其他表）：" + selectedMouseIds.joinToString { id ->
+                            val m = miceById[id.uppercase()]
+                            (m?.toeId?.ifBlank { "未编号" } ?: "缺失") + " [" + id + "]"
+                        })
+                    }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (viewModel.weanedIds.isNotEmpty()) FilterChip(source == "recent", { source = "recent" }, { Text("本次离乳") })
                         FilterChip(source == "*", { source = if (source == "*") null else "*" }, { Text("全部小鼠") })

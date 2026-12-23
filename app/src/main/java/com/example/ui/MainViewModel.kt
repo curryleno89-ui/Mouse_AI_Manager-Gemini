@@ -1,4 +1,6 @@
 package com.example.ui
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 
 import androidx.lifecycle.ViewModel
 import com.example.BuildConfig
@@ -455,14 +457,22 @@ class MainViewModel(
 
     val weanedIds = androidx.compose.runtime.mutableStateListOf<String>()
     var openWeanedSelection = false
+    var selectedWeaningSheet by androidx.compose.runtime.mutableStateOf<String?>(null)
+    fun saveWeaningSheet(rows: List<com.example.data.SheetRow>) = launchWrite {
+        selectedWeaningSheet = repository.saveWeaningSheet(rows)
+        plannedLitters.removeAll { id -> rows.any { it.litterId == com.example.data.normalizeLitterId(id) } }
+        if (plannedLitters.isEmpty()) { plannedMale.clear(); plannedFemale.clear() }
+        _bannerNotice.value = "已保存，请从记录表逐窝回填"
+    }
     val plannedLitters = androidx.compose.runtime.mutableStateListOf<String>()
     val plannedMale = androidx.compose.runtime.mutableStateListOf<String>()
     val plannedFemale = androidx.compose.runtime.mutableStateListOf<String>()
 
 
-    fun weanLitterDetailed(litter: Litter, pups: List<ColonyRepository.PupWeanSpec>, eventType: String = com.example.data.ActionType.WEAN_LITTER) = launchWrite {
-        val log = repository.weanLitterDetailed(litter, pups, eventType)
+    fun weanLitterDetailed(litter: Litter, pups: List<ColonyRepository.PupWeanSpec>, eventType: String = com.example.data.ActionType.WEAN_LITTER, sheetId: String? = null, onSuccess: () -> Unit = {}) = launchWrite {
+        val log = repository.weanLitterDetailed(litter, pups, eventType, sheetId = sheetId)
         if (log != null) {
+            onSuccess()
             weanedIds.addAll(log.targetMice)
             plannedLitters.remove(litter.id)
             if (plannedLitters.isEmpty()) { plannedMale.clear(); plannedFemale.clear() }

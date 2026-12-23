@@ -926,16 +926,42 @@ class ColonyRepository(
         recordAudit("DELETE_LITTER", emptyList(), targetLitter = litterId, details = "删除窝记录 $litterId")
     }
 
+    suspend fun saveWeaningSheet(rows: List<SheetRow>): String = protectedWrite {
+        require(rows.isNotEmpty() && rows.distinctBy { it.litterId }.size == rows.size) { "请选择不同的窝" }
+        val cages = dao.getCages().associate { it.id to it.toDomain() }
+        rows.forEach { row ->
+            val current = dao.getLitterById(row.litterId)
+            require(current != null && current.cageId == row.cageId && current.birthDate == row.birth &&
+                (cages[row.cageId]?.let(::sheetPosition) ?: row.cageId) == row.position) { "窝或笼位已变化，请重新选窝" }
+        }
+        val log = AuditLog(id = "WS-" + UUID.randomUUID(), eventType = SHEET_EVENT, details = encodeSheet(rows))
+        dao.upsertAuditLog(AuditLogEntity.fromDomain(log))
+        log.id
+    }
+
     suspend fun weanLitterDetailed(
         litter: Litter,
         pups: List<PupWeanSpec>,
         eventType: String = ActionType.WEAN_LITTER,
-        operatorPrompt: String = ""
-    ): AuditLog? = protectedWrite { weanLitterInternal(litter, pups, eventType, operatorPrompt, ::allocateNextMouseIdsLocked) }
+        operatorPrompt: String = "",
+        sheetId: String? = null
+    ): AuditLog? = protectedWrite {
+        val receipt = sheetId?.let { id ->
+            val sheet = weaningSheets(dao.getAuditLogs().map { it.toDomain() }).singleOrNull { it.id == id }
+                ?: error("记录表不存在")
+            val index = sheet.rows.indexOfFirst { it.litterId == normalizeLitterId(litter.id) }
+            require(index >= 0 && index !in sheet.receipts && eventType == ActionType.WEAN_LITTER) { "该窝不在此表或已回填" }
+            val row = sheet.rows[index]
+            val current = dao.getLitterById(row.litterId)
+            require(current != null && current.birthDate == row.birth && current.cageId == row.cageId) { "原窝已变化，请核对" }
+            sheet.receiptId(index)
+        }
+        weanLitterInternal(litter, pups, eventType, operatorPrompt, ::allocateNextMouseIdsLocked, receipt)
+    }
 
     private suspend fun weanLitterInternal(
         litter: Litter, pups: List<PupWeanSpec>, eventType: String, operatorPrompt: String,
-        allocate: suspend (Int) -> List<String>
+        allocate: suspend (Int) -> List<String>, receipt: String? = null
     ): AuditLog? {
         val normLitterId = normalizeLitterId(litter.id)
         val currentLitter = dao.getLitterById(normLitterId) ?: return null
@@ -970,7 +996,8 @@ class ColonyRepository(
             details = "窝 L$normLitterId ${if (eventType == ActionType.NUMBER_LITTER) "编号建档" else "离乳编号"} ${created.size} 只幼鼠",
             operatorPrompt = operatorPrompt
         )
-        return if (dao.commitLitterNumbering(normLitterId, created, AuditLogEntity.fromDomain(audit))) audit else null
+        val saved = if (receipt == null) audit else audit.copy(id = receipt)
+        return if (dao.commitLitterNumbering(normLitterId, created, AuditLogEntity.fromDomain(saved))) saved else null
     }
 
     // ==================== Legacy Genotype Tests & Primers ====================

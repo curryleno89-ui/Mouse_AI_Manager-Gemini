@@ -330,12 +330,12 @@ class DirectMutationSafetyTest {
         }
     }
 
-    @Test fun batchExportScopesTasksAndEscapesPrintCells() {
+    @Test fun batchExportScopesTasksAndUsesSixPrintColumns() {
         val tasks = listOf(PCRTask(name = "TaskA", batchId = "b"), PCRTask(name = "TaskB", batchId = "b"), PCRTask(name = "TaskC", batchId = "other"))
         val csv = GenotypingSheetFormatter.batchMix(GenotypingBatch(id = "b"), tasks, emptyList())
         assertTrue("TaskA" in csv && "TaskB" in csv && "TaskC" !in csv)
         assertEquals(1, csv.count { it == '\uFEFF' })
-        assertTrue("&lt;A&amp;B&gt;" in weaningHtml(listOf(listOf("<A&B>"))))
+        assertEquals(listOf("窝号", "原笼", "公分笼暂存笼位", "公编号范围", "母分笼暂存笼位", "母编号范围"), sheetColumns)
     }
 
     @Test fun clippedSelectionAndSummaryKeepDistinctIdentities() = runBlocking {
@@ -353,5 +353,44 @@ class DirectMutationSafetyTest {
         assertTrue(a.id in report && b.id in report && "007" in report)
         assertTrue("1(weak)" in report && "outside" !in report)
         assertEquals(a.genotype, db.colonyDao().getMouseById(a.id)?.genotype)
+    }
+
+    @Test fun sheetSurvivesReloadAndOnlyLinksItsOwnCards() = runBlocking {
+        val dao = db.colonyDao()
+        val litter = Litter(id = "9847", cageId = "E1", birthCount = 4, birthDate = "2026-12-01")
+        repo.upsertLitter(litter)
+        val rows = sheetRows(listOf(litter), dao.getCages().map { it.toDomain() })
+        val id = repo.saveWeaningSheet(rows)
+        suspend fun reload() = weaningSheets(dao.getAuditLogs().map { it.toDomain() }).single { it.id == id }
+        assertEquals(rows, reload().rows)
+        assertTrue(reload().mice.isEmpty())
+        val spec = ColonyRepository.PupWeanSpec("001", MouseGender.M, "E1")
+        val unrelated = repo.weanLitterDetailed(litter, listOf(spec))!!
+        val actual = repo.weanLitterDetailed(litter, listOf(spec, spec.copy(gender = MouseGender.F)), sheetId = id)!!
+        assertEquals(actual.targetMice, reload().mice)
+        assertTrue(unrelated.targetMice.none { it in reload().mice })
+        assertTrue(runCatching { repo.weanLitterDetailed(litter, listOf(spec), sheetId = id) }.isFailure)
+        assertEquals(2, reload().mice.size)
+    }
+
+    @Test fun paperPositionsAndNumbersAreUnambiguous() {
+        assertEquals("1-E-5", sheetPosition(Cage(id = "internal", label = "1E05", rackCode = "1")))
+        assertEquals(listOf("001","002","003","009"), sheetNumbers("001-003，009"))
+        assertNull(sheetNumbers("009-001"))
+        assertNull(sheetNumbers("1-5-6"))
+        assertTrue(sheetNumbers("").orEmpty().isEmpty())
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun pdfIncludesOnlyRequestedPages() {
+        val rows = List(29) { SheetRow(it.toString(), "C", "1-E-5", "") }
+        val file = File(root, "paper.pdf")
+        file.outputStream().use { writeWeaningPdf(rows, it) }
+        fun count() = android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(file,
+            android.os.ParcelFileDescriptor.MODE_READ_ONLY)).use { it.pageCount }
+        assertEquals(3, count())
+        file.outputStream().use { writeWeaningPdf(rows, it) { page -> page == 1 } }
+        assertEquals(1, count())
     }
 }

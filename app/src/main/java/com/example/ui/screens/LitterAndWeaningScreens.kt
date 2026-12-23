@@ -434,6 +434,7 @@ fun WeaningAssistantScreen(
     var showToeCalc by remember { mutableStateOf(false) }
     var activeWeanLitter by remember { mutableStateOf<Litter?>(null) }
 
+    var editingSheet by remember { mutableStateOf<String?>(null) }
     var mapMode by remember { mutableStateOf(false) }
     val selected = viewModel.plannedLitters
     val pendingLitters = remember(colony.litters, selectedZone) {
@@ -489,11 +490,11 @@ fun WeaningAssistantScreen(
 
         item {
             if (viewModel.weanedIds.isNotEmpty()) {
-                Button(onClick = { viewModel.openWeanedSelection = true; onGenotyping() }) {
+                Button(onClick = { viewModel.selectedWeaningSheet = null; viewModel.openWeanedSelection = true; onGenotyping() }) {
                     Text("带入本次离乳记录 · 前往新建鉴定")
                 }
             }
-            WeaningPlan(colony, pendingLitters, viewModel, mapMode, { mapMode = !mapMode }) { activeWeanLitter = it }
+            WeaningPlan(colony, pendingLitters, viewModel, mapMode, { mapMode = !mapMode }, onGenotyping) { l, id -> editingSheet = id; activeWeanLitter = l }
         }
         if (pendingLitters.isEmpty()) {
             item {
@@ -531,7 +532,7 @@ fun WeaningAssistantScreen(
                             androidx.compose.material3.Checkbox(lit.id in selected, { if (it) selected.add(lit.id) else selected.remove(lit.id) })
                             Text(litterLabel(lit.id) + " · " + lit.count + "只", Modifier.weight(1f))
                             Button(
-                                onClick = { activeWeanLitter = lit },
+                                onClick = { editingSheet = null; activeWeanLitter = lit },
                                 modifier = Modifier.heightIn(min = 44.dp).testTag("wean_litter_${lit.id}")
                             ) {
                                 Text("执行离乳建卡")
@@ -557,14 +558,17 @@ fun WeaningAssistantScreen(
     }
 
     activeWeanLitter?.let { lit ->
+        val savedRow = editingSheet?.let { id ->
+            com.example.data.weaningSheets(colony.auditLogs).find { it.id == id }?.rows
+                ?.find { it.litterId == com.example.data.normalizeLitterId(lit.id) }
+        }
         WeanLitterDetailDialog(
             litter = lit,
             colony = colony,
-            males = if (lit.id in selected) viewModel.plannedMale else emptyList(),
-            females = if (lit.id in selected) viewModel.plannedFemale else emptyList(),
+            males = savedRow?.males ?: if (lit.id in selected) viewModel.plannedMale else emptyList(),
+            females = savedRow?.females ?: if (lit.id in selected) viewModel.plannedFemale else emptyList(),
             onConfirm = { specs ->
-                viewModel.weanLitterDetailed(lit, specs)
-                activeWeanLitter = null
+                viewModel.weanLitterDetailed(lit, specs, sheetId = editingSheet) { activeWeanLitter = null }
             },
             onDismiss = { activeWeanLitter = null }
         )
@@ -590,6 +594,30 @@ internal fun WeanLitterDetailDialog(
     var showCagePickerTarget by remember { mutableStateOf<Int?>(null) }
     fun blankRow() = PupDraftRow(toeId = "", gender = MouseGender.UNKNOWN, targetCage = "", strain = defaultStrain, genotype = "待鉴定")
     var rows by remember(litter.id) { mutableStateOf(List(litter.count.coerceIn(1, 16)) { blankRow() }) }
+    var showRanges by remember { mutableStateOf(false) }
+    if (showRanges) {
+        var male by remember { mutableStateOf("") }
+        var female by remember { mutableStateOf("") }
+        val m = com.example.data.sheetNumbers(male)
+        val f = com.example.data.sheetNumbers(female)
+        val total = m.orEmpty().size + f.orEmpty().size
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showRanges = false },
+            title = { Text("按纸表回填") },
+            text = { Column {
+                Text("可填 001-004,007，缺少该性别时留空。应用将替换当前明细，核对后再提交。")
+                OutlinedTextField(male, { male = it }, label = { Text("公编号范围") }, isError = m == null)
+                OutlinedTextField(female, { female = it }, label = { Text("母编号范围") }, isError = f == null)
+                Text("合计 " + total + " 只，可离乳 " + litter.count + " 只")
+            } },
+            confirmButton = { TextButton(enabled = m != null && f != null && total in 1..litter.count, onClick = {
+                rows = m.orEmpty().map { blankRow().copy(toeId = it, gender = MouseGender.M, targetCage = maleCage) } +
+                    f.orEmpty().map { blankRow().copy(toeId = it, gender = MouseGender.F, targetCage = femaleCage) }
+                showRanges = false
+            }) { Text("应用到明细") } },
+            dismissButton = { TextButton({ showRanges = false }) { Text("取消") } }
+        )
+    }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
@@ -637,7 +665,7 @@ internal fun WeanLitterDetailDialog(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("本次离乳只数：", style = MaterialTheme.typography.labelMedium)
+                    TextButton({ showRanges = true }) { Text("按编号范围回填") }
                     OutlinedButton(onClick = { if (rows.size > 1) rows = rows.dropLast(1) }, modifier = Modifier.heightIn(min = 40.dp)) { Text("-") }
                     Text("${rows.size}", style = MaterialTheme.typography.titleSmall)
                     OutlinedButton(onClick = { if (rows.size < litter.count) rows = rows + blankRow() }, modifier = Modifier.heightIn(min = 40.dp)) { Text("+") }

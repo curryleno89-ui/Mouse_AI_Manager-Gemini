@@ -1,15 +1,11 @@
 package com.example.ui.screens
 
-import android.print.PrintManager
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.data.*
 import com.example.ui.MainViewModel
@@ -17,8 +13,8 @@ import com.example.ui.components.CageTreePickerDialog
 
 @Composable
 internal fun WeaningPlan(colony: ColonySnapshot, pending: List<Litter>, vm: MainViewModel,
-    map: Boolean, toggle: () -> Unit, enter: (Litter) -> Unit) {
-    val context = LocalContext.current
+    map: Boolean, toggle: () -> Unit, goToGenotyping: () -> Unit, enter: (Litter, String) -> Unit) {
+    val saved = remember(colony.auditLogs) { weaningSheets(colony.auditLogs) }
     val ids = vm.plannedLitters
     val queue = pending.filter { it.id in ids }
     val cages = colony.cages.associateBy { it.id }
@@ -58,31 +54,44 @@ internal fun WeaningPlan(colony: ColonySnapshot, pending: List<Litter>, vm: Main
                 }
         }
         if (queue.isNotEmpty()) {
-            Text("当前分区选择 " + queue.size + " 窝 · 先出生先录入 · 计划仅本次会话有效")
+            Text("当前分区选择 " + queue.size + " 窝 · 先出生先录入 · 确认后保存到本机")
             listOf("公" to vm.plannedMale, "母" to vm.plannedFemale).forEach { (sex, refs) ->
                 OutlinedButton({ picker = sex }) { Text("添加" + sex + "鼠目标笼") }
                 refs.toList().forEach { ref ->
                     TextButton({ refs.remove(ref) }) { Text(display(ref) + " ×") }
                 }
             }
-            Button({
-                val rows = queue.map { l -> listOf(litterLabel(l.id), l.birthDate, source(l),
-                    vm.plannedMale.joinToString(transform = ::display), vm.plannedFemale.joinToString(transform = ::display),
-                    "", "", "", "", "") }
-                val view = WebView(context)
-                view.webViewClient = object : WebViewClient() {
-                    override fun onPageFinished(view: WebView, url: String) {
-                        view.webViewClient = WebViewClient()
-                        val title = "剪尾离乳-" + todayIso()
-                        context.getSystemService(PrintManager::class.java)?.print(title, view.createPrintDocumentAdapter(title), null)
-                    }
-                }
-                view.loadDataWithBaseURL(null, weaningHtml(rows), "text/html", "UTF-8", null)
-            }) { Text("打印空白记录表 / 存为 PDF") }
-            queue.forEach { l ->
-                TextButton({ enter(l) }) { Text(l.birthDate + " · " + litterLabel(l.id) + " · " + source(l) + " 录入实数") }
-            }
+            queue.forEach { l -> Text(l.birthDate + " · " + litterLabel(l.id) + " · " + source(l)) }
+            val rows = sheetRows(queue, colony.cages, vm.plannedMale, vm.plannedFemale)
+            Button({ vm.saveWeaningSheet(rows) }) { Text("确认并保存记录表，下一步打印或回填") }
+            Text("保存后可单独打印或导出 PDF，纸表暂存笼位留空。")
             TextButton({ ids.clear(); vm.plannedMale.clear(); vm.plannedFemale.clear() }) { Text("清空本次计划") }
+        }
+        if (saved.isNotEmpty()) {
+            Text("已保存记录表 · 点击切换，按纸表回填", style = MaterialTheme.typography.titleMedium)
+            val sheet = saved.find { it.id == vm.selectedWeaningSheet } ?: saved.first()
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                saved.forEach { item ->
+                    FilterChip(item.id == sheet.id, { vm.selectedWeaningSheet = item.id },
+                        { Text(item.label + "  " + item.receipts.size + "/" + item.rows.size + "窝") })
+                }
+            }
+            key(sheet.id) { SheetActions(sheet.rows) { vm.showNotice(it) } }
+            sheet.rows.forEachIndexed { index, row ->
+                val litter = pending.find { normalizeLitterId(it.id) == row.litterId }
+                val receipt = sheet.receipts[index]
+                val name = litterLabel(row.litterId) + " · " + row.position
+                when {
+                    receipt != null -> Text(name + " · 已建卡 " + receipt.size + " 只")
+                    litter == null -> Text(name + " · 当前分区无待离乳记录")
+                    else -> OutlinedButton({ enter(litter, sheet.id) }) { Text(name + " · 回填并建卡") }
+                }
+            }
+            Button(enabled = sheet.mice.isNotEmpty(), onClick = {
+                vm.selectedWeaningSheet = sheet.id
+                vm.openWeanedSelection = true
+                goToGenotyping()
+            }) { Text("导入基因鉴定 · 本表已建卡 " + sheet.mice.size + " 只") }
         }
     }
     if (picker.isNotEmpty()) CageTreePickerDialog(cages = colony.cages, mice = colony.mice,
@@ -91,19 +100,6 @@ internal fun WeaningPlan(colony: ColonySnapshot, pending: List<Litter>, vm: Main
             if (ref !in refs) refs.add(ref)
             picker = ""
         }, onDismiss = { picker = "" })
-}
-
-internal fun weaningHtml(rows: List<List<String>>) = buildString {
-    append("<meta charset=utf-8><style>table{border-collapse:collapse;width:100%}td,th{border:1px solid;padding:5px;font-size:11px}td{height:52px;min-width:30px}tr{break-inside:avoid}</style>")
-    append("<h3>剪尾离乳记录　日期 __________　记录人 __________</h3><table><thead><tr>")
-    listOf("窝号","出生","原笼","公目标","母目标","公数","母数","公编号范围","母编号范围","备注").forEach { append("<th>"+it+"</th>") }
-    append("</tr></thead><tbody>")
-    rows.forEach { row ->
-        append("<tr>")
-        row.forEach { append("<td>"+it.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")+"</td>") }
-        append("</tr>")
-    }
-    append("</tbody></table>")
 }
 
 @Composable
