@@ -20,13 +20,15 @@ import java.io.OutputStream
 internal val sheetColumns = listOf("窝号", "原笼", "公分笼暂存笼位", "公编号范围", "母分笼暂存笼位", "母编号范围")
 private const val PAGE_ROWS = 14
 
+internal fun sheetPages(rows: List<SheetRow>, include: (Int) -> Boolean) =
+    rows.chunked(PAGE_ROWS).withIndex().filter { include(it.index) }
+
 internal fun writeWeaningPdf(rows: List<SheetRow>, out: OutputStream, include: (Int) -> Boolean = { true }) {
     require(rows.isNotEmpty())
     val pdf = PdfDocument()
     try {
-        val pages = rows.chunked(PAGE_ROWS)
-        pages.forEachIndexed { n, group ->
-            if (!include(n)) return@forEachIndexed
+        val pageCount = (rows.size + PAGE_ROWS - 1) / PAGE_ROWS
+        sheetPages(rows, include).forEach { (n, group) ->
             val page = pdf.startPage(PdfDocument.PageInfo.Builder(595, 842, n + 1).create())
             val canvas = page.canvas
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -51,7 +53,7 @@ internal fun writeWeaningPdf(rows: List<SheetRow>, out: OutputStream, include: (
             edges.forEach { canvas.drawLine(it, 100f, it, bottom, paint) }
             canvas.drawLine(edges.first(), bottom, edges.last(), bottom, paint)
             paint.textSize = 10f
-            canvas.drawText((n+1).toString() + " / " + pages.size, 285f, 805f, paint)
+            canvas.drawText((n+1).toString() + " / " + pageCount, 285f, 805f, paint)
             pdf.finishPage(page)
         }
         pdf.writeTo(out)

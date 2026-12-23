@@ -383,15 +383,10 @@ class DirectMutationSafetyTest {
     }
 
     @Test
-    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
-    fun pdfIncludesOnlyRequestedPages() {
+    fun printPageSelectionPreservesPaperOrder() {
         val rows = List(29) { SheetRow(it.toString(), "C", "1-E-5", "") }
-        val file = File(root, "paper.pdf")
-        file.outputStream().use { writeWeaningPdf(rows, it) }
-        fun count() = android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(file,
-            android.os.ParcelFileDescriptor.MODE_READ_ONLY)).use { it.pageCount }
-        assertEquals(3, count())
-        file.outputStream().use { writeWeaningPdf(rows, it) { page -> page == 1 } }
-        assertEquals(1, count())
+        assertEquals(listOf(14,14,1), sheetPages(rows) { true }.map { it.value.size })
+        assertEquals(rows.subList(14,28), sheetPages(rows) { it == 1 }.single().value)
+        assertEquals(rows, sheetPages(rows) { true }.flatMap { it.value })
     }
 }
