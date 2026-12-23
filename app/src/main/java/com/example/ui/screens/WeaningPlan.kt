@@ -53,17 +53,17 @@ internal fun PlanReview(colony: ColonySnapshot, queue: List<Litter>, vm: MainVie
             item {
                 TextButton({ planCages = !planCages }) { Text(if (planCages) "收起预选笼位" else "预选公母暂存笼位（可跳过）") }
                 if (planCages) {
-                Row {
-                    OutlinedButton({ picker = "公" }, enabled = !busy) { Text("＋公鼠目标笼") }
-                    OutlinedButton({ picker = "母" }, enabled = !busy) { Text("＋母鼠目标笼") }
-                }
-                listOf("公" to vm.plannedMale, "母" to vm.plannedFemale).forEach { (sex, refs) ->
-                    refs.toList().forEach { ref ->
-                        TextButton({ refs.remove(ref) }, enabled = !busy) {
-                            Text(sex + " · " + CageIdentity.referencePreview(colony.cages, ref) + " ×")
+                    Row {
+                        OutlinedButton({ picker = "公" }, enabled = !busy) { Text("＋公鼠目标笼") }
+                        OutlinedButton({ picker = "母" }, enabled = !busy) { Text("＋母鼠目标笼") }
+                    }
+                    listOf("公" to vm.plannedMale, "母" to vm.plannedFemale).forEach { (sex, refs) ->
+                        refs.toList().forEach { ref ->
+                            TextButton({ refs.remove(ref) }, enabled = !busy) {
+                                Text(sex + " · " + CageIdentity.referencePreview(colony.cages, ref) + " ×")
+                            }
                         }
                     }
-                }
                 }
             }
             items(queue, key = { it.id }) { l ->

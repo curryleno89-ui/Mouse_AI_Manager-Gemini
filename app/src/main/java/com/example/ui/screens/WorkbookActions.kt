@@ -69,25 +69,25 @@ internal fun WorkbookActions(sheet: WeaningSheet, colony: ColonySnapshot, vm: Ma
 
 @Composable
 internal fun CardReview(plan: CardImport, busy: Boolean, cancel: () -> Unit, confirm: () -> Unit) {
-        AlertDialog(
-            onDismissRequest = { if (!busy) cancel() },
-            title = { Text("核对建卡 · " + plan.rows.size + " 窝 " + plan.count + " 只") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("未填行跳过，提交后自动汇总至基因鉴定。")
-                    plan.rows.forEach { row ->
-                        Text(litterLabel(row.litter.id), style = MaterialTheme.typography.titleMedium)
-                        row.groups.forEach { group ->
-                            Text((if (group.gender == MouseGender.M) "公 " else "母 ") +
-                                group.numbers.size + " 只 · " + CageIdentity.qualified(group.cage))
-                            Text(group.numbers.joinToString())
-                        }
+    AlertDialog(
+        onDismissRequest = { if (!busy) cancel() },
+        title = { Text("核对建卡 · " + plan.rows.size + " 窝 " + plan.count + " 只") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("未填行跳过，提交后自动汇总至基因鉴定。")
+                plan.rows.forEach { row ->
+                    Text(litterLabel(row.litter.id), style = MaterialTheme.typography.titleMedium)
+                    row.groups.forEach { group ->
+                        Text((if (group.gender == MouseGender.M) "公 " else "母 ") +
+                            group.numbers.size + " 只 · " + CageIdentity.qualified(group.cage))
+                        Text(group.numbers.joinToString())
                     }
                 }
-            },
-            confirmButton = {
-                Button(enabled = !busy, onClick = confirm) { Text("确认整批建卡") }
-            },
-            dismissButton = { TextButton(cancel, enabled = !busy) { Text("取消") } }
-        )
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy, onClick = confirm) { Text("确认整批建卡") }
+        },
+        dismissButton = { TextButton(cancel, enabled = !busy) { Text("取消") } }
+    )
 }

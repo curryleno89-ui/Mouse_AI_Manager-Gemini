@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.ColonyRepository
+import com.example.data.sheetPosition
 import com.example.data.CageIdentity
 import com.example.data.ColonySnapshot
 import com.example.data.Litter
@@ -595,9 +596,7 @@ fun WeaningAssistantScreen(
                     Text("已选 " + queue.size + " 窝", style = MaterialTheme.typography.titleSmall)
                     Text("待离乳 " + queue.sumOf { it.count } + " 只", style = MaterialTheme.typography.labelSmall)
                 }
-                if (tab == 0) TextButton({ showToeCalc = !showToeCalc
-                    if (showToeCalc) tab = 0
-                }, modifier = Modifier.testTag("toggle_weaning_toe_calc")) { Text(if (showToeCalc) "收起" else "剪趾推算") }
+                if (tab == 0) TextButton({ showToeCalc = !showToeCalc }, modifier = Modifier.testTag("toggle_weaning_toe_calc")) { Text(if (showToeCalc) "收起" else "剪趾推算") }
                 if (onToggleFullscreen != null) FullscreenToggleButton(isFullscreen = isFullscreen,
                     onToggle = onToggleFullscreen, testTag = "weaning_fullscreen_btn")
                 Button({ review = true }, enabled = queue.isNotEmpty(), modifier = Modifier.testTag("review_weaning")) { Text("核对已选") }
