@@ -1,4 +1,8 @@
 # MouseLab AI 2.2 — 当前开发路线
+## 2.3 后修订 · Excel 回填
+- 655d582 [CI 51370463308](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51370463308) 专项及全量 134/134，Debug APK、Room v9、独立包编译与清单通过。未发布。
+- [六列 Excel 整表建卡](docs/DEVICE_FEEDBACK_2_2.md)支持分号分笼、跨窝预览、事务建卡及按表鉴定选样。保留 PDF 和手工入口。下一步核对手机 Excel/WPS 实际文件往返。
+
 ## 2.3 后修订 · 12 月 23 日 20:35 反馈
 - b1fdb55 [CI 51340191537](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51340191537) 专项及全量 133/133，另有 Android 15 模拟器 PDF 生成、选页并重开测试 1/1。Debug APK、Room v9、独立包编译及清单通过。未发布。
 - [记录表流程与复验说明](docs/DEVICE_FEEDBACK_2_2.md)涵盖保存后重开、六列纸表、独立 PDF、编号回填及按表选样。仍需手机打印及隔离备份回放。原始反馈不入库。
