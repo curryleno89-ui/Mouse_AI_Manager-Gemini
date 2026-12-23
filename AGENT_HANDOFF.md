@@ -1,8 +1,12 @@
 # AGENT_HANDOFF.md — 当前交接（2.2 第六阶段 · 待集中验收）
+## v2.3 正式发布
+用户已授权发布首轮实机反馈修订。[Release v2.3](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/releases/tag/v2.3) 对应 625f04a，[CI 51246381030](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51246381030) 专项及全量 130/130 通过，Room v9、Debug、正式签名与发布校验通过。包名 com.aistudio.mouselab.krxpzm.v22 和签名沿用 2.2，versionCode 4。建议先完整备份再直接覆盖安装，真机升级仍待验证。
+MouseLab-AI-2.3-standalone.apk SHA-256 为 80e852ad30239a73dc04981269b31ef94ac2cbb62d305b267cd22dcc7acba060。后续发布需另行授权。
+
 ## 首轮真机反馈修订
-- 开发提交 6f850ae，[CI 51242686412](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51242686412) 专项通过，全量 130/130，零失败、错误或跳过。Debug APK、Room v9、独立包编译和清单检查通过。未发布新版本。
+- 开发提交 6f850ae，[CI 51242686412](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51242686412) 专项通过，全量 130/130，零失败、错误或跳过。Debug APK、Room v9、独立包编译和清单检查通过。修订已纳入 v2.3。
 - [问题整理及复验清单](docs/DEVICE_FEEDBACK_2_2.md)覆盖空笼确认替换、剪尾离乳计划、打印与回填、按离乳记录选样、人工鉴定、泳道编辑及记录导出。原始反馈不入库。计划为会话状态，已建档鼠按内部 ID 关联。PNG 仅导出预览区域。
-- 下一步使用隔离测试数据复验打印、手势、小屏标注和跨模块导航。保留集中验收任务，暂不发布。
+- 下一步使用隔离测试数据复验打印、手势、小屏标注和跨模块导航。保留集中验收任务。
 ## 已发布基线
 - 已按用户授权发布 [GitHub 正式 Release v2.2](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/releases/tag/v2.2)，包名 com.aistudio.mouselab.krxpzm.v22，versionCode 3，与 2.1 隔离。默认离线，DeepSeek 可选，独立包不启用 Gemini。集中真机验收仍待执行。
 - 发布提交 652c0545885f941c0bd79269d310a2d6fe83f869，[CI 51219883599](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51219883599) 全量 126/126，0 失败、错误或跳过。Debug、Room v9、独立 Release 构建、签名及清单校验和发布均通过。APK SHA-256 为 a98f50456813e16764298c210b25bf25fa4c2792f7a193ea93590fd9a9deb716。
@@ -27,4 +31,4 @@
 - Windows 本地先检查 JDK21、SDK36、JAVA_HOME/ANDROID_HOME、Gradle wrapper；仓库有 gradlew 和 wrapper JAR，如无 gradlew.bat 可 Git Bash ./gradlew 或 java -classpath gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain。CI 已有离线占位配置；不提交真实 Firebase 配置/签名。执行 :app:testDebugUnitTest 和 :app:assembleDebug，先相关测试再全量。按当前分支 CI 核实真实结果。
 - AI 入口 ui/components/AiAssistantComponents.kt，解析 ai/MouseAiParser.kt、ai/DeepSeek.kt，本地消歧 ai/AssistantScope.kt，确认 UI 在 ui/components/CommonComponents.kt，回归 AiAssistantRegressionTest。
 ## 下一步
-执行 [2.2 集中验收清单](docs/ACCEPTANCE_2_2.md)，记录真机、物理架列、跨区重号、在线服务和经授权的隔离旧备份副本验收结果。自动化测试不替代集中验收。已发布的 v2.2 不变，后续版本另行确认，不合并 main。
+执行 [2.2 集中验收清单](docs/ACCEPTANCE_2_2.md)，记录真机、物理架列、跨区重号、在线服务和经授权的隔离旧备份副本验收结果。自动化测试不替代集中验收。已发布的 v2.3 不变，后续版本另行确认，不合并 main。
