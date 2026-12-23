@@ -458,6 +458,17 @@ class MainViewModel(
     val weanedIds = androidx.compose.runtime.mutableStateListOf<String>()
     var openWeanedSelection = false
     var selectedWeaningSheet by androidx.compose.runtime.mutableStateOf<String?>(null)
+    fun importCards(preview: com.example.data.CardImport, finished: (String?) -> Unit) = viewModelScope.launch {
+        try {
+            val ids = repository.importWeaningCards(preview)
+            weanedIds.addAll(ids)
+            selectedWeaningSheet = preview.sheetId
+            _bannerNotice.value = "已建卡 " + ids.size + " 只，已同步至鉴定选样"
+            finished(null)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { finished(e.localizedMessage ?: "记录已变化，请重新核对") }
+    }
+
     fun saveWeaningSheet(rows: List<com.example.data.SheetRow>) = launchWrite {
         selectedWeaningSheet = repository.saveWeaningSheet(rows)
         plannedLitters.removeAll { id -> rows.any { it.litterId == com.example.data.normalizeLitterId(id) } }

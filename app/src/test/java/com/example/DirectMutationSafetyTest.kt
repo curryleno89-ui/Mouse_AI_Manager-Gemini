@@ -389,4 +389,40 @@ class DirectMutationSafetyTest {
         assertEquals(rows.subList(14,28), sheetPages(rows) { it == 1 }.single().value)
         assertEquals(rows, sheetPages(rows) { true }.flatMap { it.value })
     }
+
+    @Test fun workbookRoundTripAndAtomicCardImport() = runBlocking {
+        val dao = db.colonyDao()
+        val zone = dao.getSettings()!!.defaultZone
+        val origin = repo.createCage(Cage(id = "WX1", zone = zone, rackCode = "1"))
+        val target = repo.createCage(Cage(id = "WX2", zone = zone, rackCode = "1"))
+        val litters = listOf("9831", "9832").map {
+            Litter(id = it, cageId = origin.id, birthCount = 5, birthDate = "2026-12-01").also { l -> repo.upsertLitter(l) }
+        }
+        val cages = dao.getCages().map { it.toDomain() }
+        val id = repo.saveWeaningSheet(sheetRows(litters, cages))
+        suspend fun reload() = weaningSheets(dao.getAuditLogs().map { it.toDomain() }).single { it.id == id }
+        val sheet = reload()
+        val bytes = java.io.ByteArrayOutputStream()
+        WeaningWorkbook.write(bytes, sheet, sheetColumns)
+        val template = WeaningWorkbook.read(bytes.toByteArray().inputStream(), sheet, sheetColumns)
+        assertEquals(listOf("L9831","1-WX-1","","","",""), template.first())
+        assertTrue(runCatching { WeaningWorkbook.read(bytes.toByteArray().inputStream(), sheet.copy(id = "other"), sheetColumns) }.isFailure)
+        val cells = template.map { it.take(2) + listOf("1-WX-2;1-WX-1","001-002;008","WX2","001") }
+        fun preview(lines: List<List<String>>) = prepareCards(sheet, lines, cages, litters, emptyList())
+        assertTrue(runCatching { preview(template) }.isFailure)
+        assertTrue(runCatching { preview(cells.reversed()) }.isFailure)
+        assertTrue(runCatching { preview(cells.map { it.take(5) + "001-010" }) }.isFailure)
+        assertEquals(4, preview(listOf(template.first(),cells.last())).count)
+        val plan = preview(cells)
+        val before = dao.getMice()
+        assertTrue(runCatching { repo.importWeaningCards(plan.copy(rows = plan.rows.take(1))) }.isFailure)
+        assertEquals(before, dao.getMice())
+        val ids = repo.importWeaningCards(plan)
+        assertEquals(8, ids.distinct().size)
+        assertEquals(ids, reload().mice)
+        assertEquals("001", dao.getMouseById(ids.first())?.toeId)
+        assertEquals(target.id, dao.getMouseById(ids.first())?.cageId)
+        assertTrue(runCatching { repo.importWeaningCards(plan) }.isFailure)
+        assertEquals(before.size + 8, dao.getMice().size)
+    }
 }

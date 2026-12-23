@@ -926,6 +926,20 @@ class ColonyRepository(
         recordAudit("DELETE_LITTER", emptyList(), targetLitter = litterId, details = "删除窝记录 $litterId")
     }
 
+    suspend fun importWeaningCards(preview: CardImport): List<String> = protectedWrite {
+        val sheet = weaningSheets(dao.getAuditLogs().map { it.toDomain() }).single { it.id == preview.sheetId }
+        val verified = prepareCards(sheet, preview.cells, dao.getCages().map { it.toDomain() },
+            dao.getLitters().map { it.toDomain() }, dao.getMice().map { it.toDomain() })
+        require(verified == preview) { "记录已变化，请重新导入核对" }
+        verified.rows.flatMap { row ->
+            val pups = row.groups.flatMap { group ->
+                group.numbers.map { PupWeanSpec(it, group.gender, CageIdentity.explicit(group.cage.id), strain = row.strain) }
+            }
+            requireNotNull(weanLitterInternal(row.litter, pups, ActionType.WEAN_LITTER, "",
+                ::allocateNextMouseIdsLocked, sheet.receiptId(row.index))) { "建卡失败，整表已撤销" }.targetMice
+        }
+    }
+
     suspend fun saveWeaningSheet(rows: List<SheetRow>): String = protectedWrite {
         require(rows.isNotEmpty() && rows.distinctBy { it.litterId }.size == rows.size) { "请选择不同的窝" }
         val cages = dao.getCages().associate { it.id to it.toDomain() }

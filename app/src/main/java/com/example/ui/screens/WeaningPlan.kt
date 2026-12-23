@@ -64,7 +64,7 @@ internal fun WeaningPlan(colony: ColonySnapshot, pending: List<Litter>, vm: Main
             queue.forEach { l -> Text(l.birthDate + " · " + litterLabel(l.id) + " · " + source(l)) }
             val rows = sheetRows(queue, colony.cages, vm.plannedMale, vm.plannedFemale)
             Button({ vm.saveWeaningSheet(rows) }) { Text("确认并保存记录表，下一步打印或回填") }
-            Text("保存后可单独打印或导出 PDF，纸表暂存笼位留空。")
+            Text("保存后可导出 Excel 填写并整表建卡，也可打印或保存 PDF。")
             TextButton({ ids.clear(); vm.plannedMale.clear(); vm.plannedFemale.clear() }) { Text("清空本次计划") }
         }
         if (saved.isNotEmpty()) {
@@ -76,7 +76,10 @@ internal fun WeaningPlan(colony: ColonySnapshot, pending: List<Litter>, vm: Main
                         { Text(item.label + "  " + item.receipts.size + "/" + item.rows.size + "窝") })
                 }
             }
-            key(sheet.id) { SheetActions(sheet.rows) { vm.showNotice(it) } }
+            key(sheet.id) {
+                WorkbookActions(sheet, colony, vm)
+                SheetActions(sheet.rows) { vm.showNotice(it) }
+            }
             sheet.rows.forEachIndexed { index, row ->
                 val litter = pending.find { normalizeLitterId(it.id) == row.litterId }
                 val receipt = sheet.receipts[index]
