@@ -934,6 +934,10 @@ class ColonyRepository(
             require(current != null && current.cageId == row.cageId && current.birthDate == row.birth &&
                 (cages[row.cageId]?.let(::sheetPosition) ?: row.cageId) == row.position) { "窝或笼位已变化，请重新选窝" }
         }
+        val same = weaningSheets(dao.getAuditLogs().map { it.toDomain() }).firstOrNull {
+            it.rows == rows && it.receipts.isEmpty()
+        }
+        if (same != null) return@protectedWrite same.id
         val log = AuditLog(id = "WS-" + UUID.randomUUID(), eventType = SHEET_EVENT, details = encodeSheet(rows))
         dao.upsertAuditLog(AuditLogEntity.fromDomain(log))
         log.id

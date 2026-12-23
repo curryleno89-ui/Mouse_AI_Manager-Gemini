@@ -434,6 +434,13 @@ fun WeaningAssistantScreen(
     var showToeCalc by remember { mutableStateOf(false) }
     var activeWeanLitter by remember { mutableStateOf<Litter?>(null) }
 
+    val outstanding = remember(colony.auditLogs) {
+        com.example.data.weaningSheets(colony.auditLogs).flatMap { sheet ->
+            sheet.rows.mapIndexedNotNull { index, row ->
+                if (index in sheet.receipts) null else row.litterId to sheet.id
+            }
+        }.groupBy({ it.first }, { it.second })
+    }
     var editingSheet by remember { mutableStateOf<String?>(null) }
     var mapMode by remember { mutableStateOf(false) }
     val selected = viewModel.plannedLitters
@@ -531,11 +538,19 @@ fun WeaningAssistantScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             androidx.compose.material3.Checkbox(lit.id in selected, { if (it) selected.add(lit.id) else selected.remove(lit.id) })
                             Text(litterLabel(lit.id) + " · " + lit.count + "只", Modifier.weight(1f))
+                            val matches = outstanding[com.example.data.normalizeLitterId(lit.id)].orEmpty()
                             Button(
-                                onClick = { editingSheet = null; activeWeanLitter = lit },
+                                onClick = {
+                                    if (matches.size > 1) {
+                                        viewModel.showNotice("此窝对应多张记录表，请在上方选择原表回填")
+                                    } else {
+                                        editingSheet = matches.singleOrNull()
+                                        activeWeanLitter = lit
+                                    }
+                                },
                                 modifier = Modifier.heightIn(min = 44.dp).testTag("wean_litter_${lit.id}")
                             ) {
-                                Text("执行离乳建卡")
+                                Text(if (matches.isEmpty()) "执行离乳建卡" else "按表回填")
                             }
                         }
                         LinearProgressIndicator(

@@ -361,6 +361,7 @@ class DirectMutationSafetyTest {
         repo.upsertLitter(litter)
         val rows = sheetRows(listOf(litter), dao.getCages().map { it.toDomain() })
         val id = repo.saveWeaningSheet(rows)
+        assertEquals(id, repo.saveWeaningSheet(rows))
         suspend fun reload() = weaningSheets(dao.getAuditLogs().map { it.toDomain() }).single { it.id == id }
         assertEquals(rows, reload().rows)
         assertTrue(reload().mice.isEmpty())

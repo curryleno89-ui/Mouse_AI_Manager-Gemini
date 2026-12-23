@@ -22,7 +22,8 @@ private const val PAGE_ROWS = 14
 
 internal fun writeWeaningPdf(rows: List<SheetRow>, out: OutputStream, include: (Int) -> Boolean = { true }) {
     require(rows.isNotEmpty())
-    PdfDocument().use { pdf ->
+    val pdf = PdfDocument()
+    try {
         val pages = rows.chunked(PAGE_ROWS)
         pages.forEachIndexed { n, group ->
             if (!include(n)) return@forEachIndexed
@@ -54,6 +55,8 @@ internal fun writeWeaningPdf(rows: List<SheetRow>, out: OutputStream, include: (
             pdf.finishPage(page)
         }
         pdf.writeTo(out)
+    } finally {
+        pdf.close()
     }
 }
 
