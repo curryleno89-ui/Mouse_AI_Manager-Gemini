@@ -1,4 +1,8 @@
 # AGENT_HANDOFF.md — 当前交接（2.2 第六阶段 · 待集中验收）
+## 2.3 后修订 · 笼位地图选窝与直接回录
+- d20e939 [CI 51389461282](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51389461282) 专项、全量 138/138、Android 15 模拟器 3/3 通过。模拟器覆盖长列表位置保持、同笼单窝触控及回录建卡、原生 PDF 分页。Room v9、Debug、正式变体编译与清单检查通过，未发布。
+- [复验说明](docs/DEVICE_FEEDBACK_2_2.md)包含窝号前缀修复、按日龄选窝、复用笼位管理地图、固定底栏及按公母回录。手机缩放与键盘布局待验。选窝实机测试包为 com.aistudio.mouselab.krxpzm.weaningtrial，数据与其他包隔离。复验构建可在提交信息中加入 [verify-weaning]。
+
 ## 2.3 后修订 · Excel 回填
 - 655d582 [CI 51370463308](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51370463308) 专项及全量 134/134，Debug APK、Room v9、独立包编译与清单通过。未发布。
 - [六列 Excel 整表建卡](docs/DEVICE_FEEDBACK_2_2.md)支持分号分笼、跨窝预览、事务建卡及按表鉴定选样。保留 PDF 和手工入口。下一步核对手机 Excel/WPS 实际文件往返。
