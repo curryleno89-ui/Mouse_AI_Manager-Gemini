@@ -1,4 +1,8 @@
 # MouseLab AI 2.2 — 当前开发路线
+## 2.3 后修订 · 12 月 23 日 20:35 反馈
+- b1fdb55 [CI 51340191537](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51340191537) 专项及全量 133/133，另有 Android 15 模拟器 PDF 生成、选页并重开测试 1/1。Debug APK、Room v9、独立包编译及清单通过。未发布。
+- [记录表流程与复验说明](docs/DEVICE_FEEDBACK_2_2.md)涵盖保存后重开、六列纸表、独立 PDF、编号回填及按表选样。仍需手机打印及隔离备份回放。原始反馈不入库。
+
 ## v2.3 正式发布
 用户已授权发布首轮实机反馈修订。[Release v2.3](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/releases/tag/v2.3) 对应 625f04a，[CI 51246381030](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51246381030) 专项及全量 130/130 通过，Room v9、Debug、正式签名与发布校验通过。包名 com.aistudio.mouselab.krxpzm.v22 和签名沿用 2.2，versionCode 4。建议先完整备份再直接覆盖安装，真机升级仍待验证。
 
