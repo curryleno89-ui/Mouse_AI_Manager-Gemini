@@ -186,6 +186,25 @@ jobs:
           print("ROOM_SCHEMA_END")
           PY
 
+      - name: Verify standalone 2.2 release compilation and merged manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon :app:compileReleaseKotlin :app:processReleaseMainManifest -PmouselabStandalone=true
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          manifests = list(Path("app/build/intermediates").glob("*/release/processReleaseMainManifest/AndroidManifest.xml"))
+          assert len(manifests) == 1, manifests
+          manifest = ElementTree.parse(manifests[0]).getroot()
+          ns = "{http://schemas.android.com/apk/res/android}"
+          assert manifest.get("package") == "com.aistudio.mouselab.krxpzm.v22"
+          assert manifest.find("application").get(ns+"debuggable", "false") == "false"
+          for perm in manifest.findall("uses-permission"):
+              assert not perm.get(ns+"name", "").startswith(("android.permission.READ_MEDIA_", "android.permission.READ_EXTERNAL_STORAGE"))
+          print("Standalone Release manifest verified:", manifest.get("package"))
+          PY
+
       - name: Build signed standalone 2.2 release APK
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/mouselab-v22-local' && contains(github.event.head_commit.message, '[publish-v2.2]') }}
         shell: bash
@@ -196,19 +215,19 @@ jobs:
           MOUSELAB_SIGNING_KEY_PASSWORD: ${{ secrets.MOUSELAB_V21_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [[ -n "$KEYSTORE_B64" ]]; then
-            test -n "$MOUSELAB_SIGNING_STORE_PASSWORD"
-            test -n "$MOUSELAB_SIGNING_KEY_ALIAS"
-            test -n "$MOUSELAB_SIGNING_KEY_PASSWORD"
-            umask 077
-            export MOUSELAB_SIGNING_STORE="$RUNNER_TEMP/mouselab-v22.keystore"
-            trap 'rm -f "$MOUSELAB_SIGNING_STORE"' EXIT
-            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$MOUSELAB_SIGNING_STORE"
-            echo "Using configured persistent standalone signing key"
-          else
-            echo "::error::Persistent signing key missing. No release published."
-            exit 1
-          fi
+          missing=0
+          for name in KEYSTORE_B64 MOUSELAB_SIGNING_STORE_PASSWORD MOUSELAB_SIGNING_KEY_ALIAS MOUSELAB_SIGNING_KEY_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing release signing input: $name"
+              missing=1
+            fi
+          done
+          test "$missing" = 0
+          umask 077
+          export MOUSELAB_SIGNING_STORE="$RUNNER_TEMP/mouselab-v22.keystore"
+          trap 'rm -f "$MOUSELAB_SIGNING_STORE"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$MOUSELAB_SIGNING_STORE"
+          test -s "$MOUSELAB_SIGNING_STORE"
           unset KEYSTORE_B64
           ./gradlew --no-daemon --stacktrace :app:assembleRelease -PmouselabStandalone=true
 
