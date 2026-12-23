@@ -18,8 +18,8 @@ android {
         applicationId = if (standalone) "com.aistudio.mouselab.krxpzm.v22" else "com.aistudio.mouselab.krxpzm"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "2.2"
+        versionCode = 4
+        versionName = "2.3"
         buildConfigField("boolean", "OFFLINE_ONLY", offlineOnly.toString())
         buildConfigField("boolean", "GEMINI_ENABLED", (!offlineOnly && !standalone).toString())
         buildConfigField("boolean", "STANDALONE", standalone.toString())

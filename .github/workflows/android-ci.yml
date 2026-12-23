@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   test-and-build:
-    name: Unit tests and Android 2.2 APKs
+    name: Unit tests and Android 2.3 APKs
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
@@ -186,7 +186,7 @@ jobs:
           print("ROOM_SCHEMA_END")
           PY
 
-      - name: Verify standalone 2.2 release compilation and merged manifest
+      - name: Verify standalone 2.3 release compilation and merged manifest
         shell: bash
         run: |
           set -euo pipefail
@@ -205,8 +205,8 @@ jobs:
           print("Standalone Release manifest verified:", manifest.get("package"))
           PY
 
-      - name: Build signed standalone 2.2 release APK
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/mouselab-v22-local' && contains(github.event.head_commit.message, '[publish-v2.2]') }}
+      - name: Build signed standalone 2.3 release APK
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/mouselab-v22-local' && contains(github.event.head_commit.message, '[publish-v2.3]') }}
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.MOUSELAB_V22_KEYSTORE_BASE64 }}
@@ -232,7 +232,7 @@ jobs:
           ./gradlew --no-daemon --stacktrace :app:assembleRelease -PmouselabStandalone=true
 
       - name: Verify APK signature and manifest
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/mouselab-v22-local' && contains(github.event.head_commit.message, '[publish-v2.2]') }}
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/mouselab-v22-local' && contains(github.event.head_commit.message, '[publish-v2.3]') }}
         shell: bash
         run: |
           set -euo pipefail
@@ -240,9 +240,9 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           "$tools_dir/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/certificate.txt"
           "$tools_dir/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
-          grep -F "package: name='com.aistudio.mouselab.krxpzm.v22' versionCode='3' versionName='2.2'" "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.aistudio.mouselab.krxpzm.v22' versionCode='4' versionName='2.3'" "$RUNNER_TEMP/badging.txt"
           if grep -q '^application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
-          grep -F "application-label:'MouseLab AI 2.2'" "$RUNNER_TEMP/badging.txt"
+          grep -F "application-label:'MouseLab AI 2.3'" "$RUNNER_TEMP/badging.txt"
           if grep -E 'READ_EXTERNAL_STORAGE|READ_MEDIA_' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           mkdir -p release-artifacts
           grep -Fx 'Number of signers: 1' "$RUNNER_TEMP/certificate.txt"
@@ -250,16 +250,16 @@ jobs:
           sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-fA-F]{64})$/\1/p' "$RUNNER_TEMP/certificate.txt" \
             | tr '[:upper:]' '[:lower:]' | sort -u > release-artifacts/certificate-sha256.txt
           test "$(cat release-artifacts/certificate-sha256.txt)" = "a610652eef8c43c24b7f43290bb33afb51126e19d95778f6dca5903149614bd2"
-          cp "$apk" release-artifacts/MouseLab-AI-2.2-standalone.apk
+          cp "$apk" release-artifacts/MouseLab-AI-2.3-standalone.apk
           cp "$RUNNER_TEMP/badging.txt" release-artifacts/manifest.txt
           cd release-artifacts
-          sha256sum MouseLab-AI-2.2-standalone.apk | tee SHA256SUMS.txt
+          sha256sum MouseLab-AI-2.3-standalone.apk | tee SHA256SUMS.txt
 
-      - name: Upload standalone 2.2 release APK
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/mouselab-v22-local' && contains(github.event.head_commit.message, '[publish-v2.2]') }}
+      - name: Upload standalone 2.3 release APK
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/mouselab-v22-local' && contains(github.event.head_commit.message, '[publish-v2.3]') }}
         uses: actions/upload-artifact@v4
         with:
-          name: MouseLab-AI-2.2-standalone
+          name: MouseLab-AI-2.3-standalone
           path: release-artifacts/
           if-no-files-found: error
           retention-days: 30
@@ -291,18 +291,18 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  publish-v22:
+  publish-v23:
     needs: test-and-build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/mouselab-v22-local' && contains(github.event.head_commit.message, '[publish-v2.2]')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/mouselab-v22-local' && contains(github.event.head_commit.message, '[publish-v2.3]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: MouseLab-AI-2.2-standalone
+          name: MouseLab-AI-2.3-standalone
           path: dist
-      - name: Publish verified APK as GitHub Release v2.2
+      - name: Publish verified APK as GitHub Release v2.3
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
@@ -310,16 +310,18 @@ jobs:
           set -euo pipefail
           sha256sum --check SHA256SUMS.txt
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          ## Android 独立安装版
-          请下载 MouseLab-AI-2.2-standalone.apk。包名 com.aistudio.mouselab.krxpzm.v22，可与 2.0、2.1 共存。无需卸载旧版，不会自动导入旧数据。首次试用请使用模拟记录。
+          ## 从 v2.2 升级
+          请先导出完整备份，再直接安装 MouseLab-AI-2.3-standalone.apk。沿用 v2.2 包名和正式签名，请勿卸载 v2.2。与 2.1 及更早版本独立安装。
 
-          - 快捷建档、跨笼多选、分区品系库与重号消歧
-          - 生长阶段、繁殖分类、基因型和后续实验组合筛选
-          - 默认本地解析，可手动选择 DeepSeek 并输入单次密钥。此包未配置 Gemini。
+          ## 本次更新
+          - 修改笼号或笼架时，可确认替换无关联记录的空笼。
+          - 剪尾离乳支持按架选窝、多窝分笼计划、空白表打印及实际数量回填。
+          - 鉴定可按离乳记录选样，批量确认已剪尾并单独登记异常，亲本推断仅作参考。
+          - 检测任务支持折叠和整批导出，新增泳道表格、标注图和人工判读汇总导出。
 
-          已通过自动化测试、Room v9 结构和 APK 签名检查。真机集中验收、真实旧备份副本和在线服务联调尚未完成。请保留旧版及独立备份。
+          分笼计划仅在当前会话保留，标注图导出当前预览区域。打印、手势和覆盖升级仍待真机复验。
           NOTES
-          gh release create v2.2 MouseLab-AI-2.2-standalone.apk SHA256SUMS.txt certificate-sha256.txt \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MouseLab AI 2.2" \
+          gh release create v2.3 MouseLab-AI-2.3-standalone.apk SHA256SUMS.txt certificate-sha256.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MouseLab AI 2.3" \
             --notes-file "$RUNNER_TEMP/notes.md" --latest
-          gh release view v2.2 --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets,targetCommitish
+          gh release view v2.3 --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets,targetCommitish
