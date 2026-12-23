@@ -1,5 +1,5 @@
 # MouseLab AI 2.2 — 当前开发路线
-当前业务基线：第六阶段 51eb0cc，Room v9，CI 126/126。2.1 保留；[2.2 正式独立包](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/releases/tag/v2.2) 已发布，签名校验通过，发布 SHA 652c054。用户需求和验收记录以本文件及当前专项设计为准。
+原业务基线：第六阶段 51eb0cc，Room v9，CI 126/126。2.1 保留；[2.2 正式独立包](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/releases/tag/v2.2) 已发布，签名校验通过，发布 SHA 652c054。用户需求和验收记录以本文件及当前专项设计为准。
 | 阶段 | 范围 | 状态 |
 |---|---|---|
 | 1 | 快捷录入、P日龄日期、未知默认、未编号窝、死亡恢复 | 代码 CI通过 |
@@ -9,3 +9,6 @@
 | 5 | AI助手：离线规则、源笼/分区候选、DeepSeek可选且安全配置 | [实现说明](docs/AI_ASSISTANT.md)，05e47a0 CI 119/119，Debug APK 通过；真机和在线联调待验 |
 | 6 | 鼠群用途与阶段分类、集中验收 | [分类词表](docs/MOUSE_CLASSIFICATION.md)，51eb0cc CI 126/126，Debug APK 通过；[集中验收](docs/ACCEPTANCE_2_2.md)待执行，用户另行授权 2.2 独立包发布 |
 第四阶段详细规则：[docs/STRAIN_LIBRARY_DESIGN.md](docs/STRAIN_LIBRARY_DESIGN.md)。本次按用户明确授权提前发布 2.2 独立包，保留集中验收清单；不扩展个人科研或跨平台模块。不得覆盖既有数据、默认猜测 PCR 参数或将品系归类等同实际鉴定结果。每阶段补相关回归、全量测试、APK、schema/备份兼容验证；记录真实 CI。统一真机待验项包含拖笼双击、小屏/大字体、保存后位置、数量控件、物理架列配置及旧版备份副本。不得使用真实主库测试，覆盖升级另验。
+
+## 2.2 首轮实机反馈修订
+开发提交 6f850ae，[CI 51242686412](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51242686412) 专项通过，全量 130/130，零失败、错误或跳过。Debug APK、Room v9、独立包编译和清单检查通过。未发布新版本。详见[修订及复验清单](docs/DEVICE_FEEDBACK_2_2.md)。
