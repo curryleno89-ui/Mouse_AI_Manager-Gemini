@@ -10,7 +10,7 @@ fun prepareCards(sheet: WeaningSheet, cells: List<List<String>>, cages: List<Cag
     require(cells.size == sheet.rows.size) { "记录表行数不符" }
     val existing = mice.groupingBy { normalizeLitterId(it.litterId) }.eachCount()
     val result = cells.mapIndexedNotNull { i, line ->
-        val prefix = "第" + (i+4) + "行 "
+        val prefix = litterLabel(sheet.rows[i].litterId) + "（表第" + (i+4) + "行）"
         val original = sheet.rows[i]
         require(line.size == 6 && line[0] == litterLabel(original.litterId) && line[1] == original.position) {
             prefix + "窝号或原笼与保存时不同，请勿调换行序"

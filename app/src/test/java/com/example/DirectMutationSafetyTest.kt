@@ -472,4 +472,10 @@ class DirectMutationSafetyTest {
         assertEquals(2, groups.size)
         assertEquals(listOf("005", "003"), groups.first { it.first.zone == "东" }.second.map { it.id })
     }
+
+    @Test fun sortByAgeAcrossRacksWithUnknownDatesLast() {
+        val sorted = oldestFirst(listOf(Litter("4","A1"), Litter("3","A1",birthDate = "2025-12-09"),
+            Litter("1","E5",birthDate = "2025-11-30"), Litter("2","E7",birthDate = "2025-12-01")))
+        assertEquals(listOf("1","2","3","4"), sorted.map { it.id })
+    }
 }

@@ -461,6 +461,9 @@ class MainViewModel(
     fun importCards(preview: com.example.data.CardImport, finished: (String?) -> Unit) = viewModelScope.launch {
         try {
             val ids = repository.importWeaningCards(preview)
+            preview.rows.forEach { row ->
+                repeat(4) { field -> weaningDraft.remove(preview.sheetId + "/" + row.index + "/" + field) }
+            }
             weanedIds.addAll(ids)
             selectedWeaningSheet = preview.sheetId
             _bannerNotice.value = "已建卡 " + ids.size + " 只，已同步至鉴定选样"
@@ -479,6 +482,12 @@ class MainViewModel(
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { finished(e.localizedMessage ?: "保存失败，请核对已选窝") }
     }
+    // Keep unconfirmed entries across sheet switches, keyed by the immutable sheet and row.
+    val weaningDraft = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    var openWeaningBoard = false
+    var lastBoardRoom = ""
+    var lastBoardRack = ""
+    var lastBoardMode = "grid"
     val plannedLitters = androidx.compose.runtime.mutableStateListOf<String>()
     val plannedMale = androidx.compose.runtime.mutableStateListOf<String>()
     val plannedFemale = androidx.compose.runtime.mutableStateListOf<String>()

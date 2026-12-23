@@ -7,8 +7,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -21,6 +19,8 @@ internal data class WeaningRack(val zone: String, val name: String) {
     val title get() = zone.ifBlank { "未分区" } + " · " + name + "号架"
 }
 
+internal fun oldestFirst(litters: List<Litter>) = litters.sortedByDescending { ageInDays(it.birthDate) ?: Int.MIN_VALUE }
+
 internal fun groupedLitters(pending: List<Litter>, cages: Map<String, Cage>) =
     pending.groupBy { l ->
         val cage = cages[l.cageId]
@@ -28,37 +28,10 @@ internal fun groupedLitters(pending: List<Litter>, cages: Map<String, Cage>) =
     }.toList().sortedWith(compareBy({ it.first.zone }, { it.first.name.toIntOrNull() ?: Int.MAX_VALUE }, { it.first.name }))
 
 @Composable
-internal fun WeaningRackMap(key: WeaningRack, group: List<Litter>, cages: Map<String, Cage>,
-                           colony: ColonySnapshot, ids: MutableList<String>) {
-    val (zone, rack) = key
-    val grid = CageLayoutHelper.buildRackGrid(zone, rack)
-    val bySlot = group.groupBy { l ->
-        CageIdentity.slotKey(cages[l.cageId]?.let(CageIdentity::display) ?: l.cageId, rack)
-    }
-    val slots = grid.rows.indices.map { r -> grid.columns.indices.map { c -> grid.slotLabel(c, r) } }
-    Column(Modifier.horizontalScroll(rememberScrollState())) {
-        slots.forEach { row ->
-            Row {
-                row.forEach { slot ->
-                    val litters = bySlot[CageIdentity.slotKey(slot, rack)].orEmpty()
-                    Column(Modifier.width(108.dp).padding(2.dp)) {
-                        if (litters.isEmpty()) Text(slot, Modifier.padding(10.dp), color = MaterialTheme.colorScheme.outline)
-                        litters.forEach { l -> PlanChip(l, slot, ids) }
-                    }
-                }
-            }
-        }
-    }
-    val placed = slots.flatten().map { CageIdentity.slotKey(it, rack) }.toSet()
-    bySlot.filterKeys { it !in placed }.values.flatten().forEach { l ->
-        PlanChip(l, CageIdentity.labelFor(colony.cages, l.cageId), ids)
-    }
-}
-
-@Composable
 internal fun PlanReview(colony: ColonySnapshot, queue: List<Litter>, vm: MainViewModel,
                         back: () -> Unit, saved: () -> Unit) {
     var picker by remember { mutableStateOf("") }
+    var planCages by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf("") }
     val cages = remember(colony.cages) { colony.cages.associateBy { it.id } }
@@ -78,7 +51,8 @@ internal fun PlanReview(colony: ColonySnapshot, queue: List<Litter>, vm: MainVie
         }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item {
-                Text("可选分笼计划 · 也可以稍后在 Excel 填写", style = MaterialTheme.typography.bodySmall)
+                TextButton({ planCages = !planCages }) { Text(if (planCages) "收起预选笼位" else "预选公母暂存笼位（可跳过）") }
+                if (planCages) {
                 Row {
                     OutlinedButton({ picker = "公" }, enabled = !busy) { Text("＋公鼠目标笼") }
                     OutlinedButton({ picker = "母" }, enabled = !busy) { Text("＋母鼠目标笼") }
@@ -89,6 +63,7 @@ internal fun PlanReview(colony: ColonySnapshot, queue: List<Litter>, vm: MainVie
                             Text(sex + " · " + CageIdentity.referencePreview(colony.cages, ref) + " ×")
                         }
                     }
+                }
                 }
             }
             items(queue, key = { it.id }) { l ->
@@ -113,7 +88,7 @@ internal fun PlanReview(colony: ColonySnapshot, queue: List<Litter>, vm: MainVie
                 if (error == null) saved() else problem = error
             }
         }, enabled = !busy && queue.isNotEmpty(), modifier = Modifier.fillMaxWidth().testTag("save_weaning_sheet")) {
-            Text(if (busy) "正在保存…" else "保存记录表并进入导出")
+            Text(if (busy) "正在保存…" else "保存并进入回录 / 打印")
         }
     }
     if (picker.isNotEmpty()) CageTreePickerDialog(cages = colony.cages, mice = colony.mice,
@@ -148,44 +123,84 @@ internal fun SavedWeaningSheets(colony: ColonySnapshot, pending: List<Litter>, v
             }
         }
         key(sheet.id) {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            var preview by remember { mutableStateOf<CardImport?>(null) }
+            var busy by remember { mutableStateOf(false) }
+            var message by remember { mutableStateOf("") }
+            val draft = vm.weaningDraft
+            fun field(index: Int, col: Int) = sheet.receiptId(index) + "/" + col
+            fun values(index: Int) = List(4) { draft[field(index, it)].orEmpty() }
+            val hasInput = sheet.rows.indices.any { it !in sheet.receipts && values(it).any(String::isNotBlank) }
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     WorkbookActions(sheet, colony, vm)
                     SheetActions(sheet.rows) { vm.showNotice(it) }
                     HorizontalDivider()
-                    Text("逐窝回填 · 也可在 Excel 填好后整表导入")
+                    Text("直接回录 · 按公母分行，空窝跳过", style = MaterialTheme.typography.titleSmall)
+                    Text("编号如 001-004,007，暂存笼如 1-E-5。多笼用分号对应分组。", style = MaterialTheme.typography.bodySmall)
                 }
-                itemsIndexed(sheet.rows) { index, row ->
+                itemsIndexed(sheet.rows, key = { i, _ -> sheet.receiptId(i) }) { index, row ->
                     val litter = pending.singleOrNull { normalizeLitterId(it.id) == row.litterId }
                     val receipt = sheet.receipts[index]
                     val name = litterLabel(row.litterId) + " · " + row.position
                     when {
                         receipt != null -> Text(name + " · 已建卡 " + receipt.size + " 只")
                         litter == null -> Text(name + " · 当前分区无唯一待离乳记录")
-                        else -> OutlinedButton({ enter(litter, sheet.id) }) { Text(name + " · 回填并建卡") }
+                        else -> Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(name + " · P" + (ageInDays(row.birth) ?: "?"), Modifier.weight(1f))
+                                    TextButton(onClick = { enter(litter, sheet.id) },
+                                        enabled = !busy && values(index).all(String::isBlank)) { Text("逐只录入") }
+                                }
+                                listOf("公", "母").forEachIndexed { sex, label ->
+                                    val number = field(index, sex * 2 + 1)
+                                    val cage = field(index, sex * 2)
+                                    val count = sheetNumbers(draft[number].orEmpty())?.size
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedTextField(draft[number].orEmpty(), { draft[number] = it },
+                                            label = { Text(label + "编号 · " + (count ?: "?") + "只") },
+                                            singleLine = true, enabled = !busy, isError = count == null,
+                                            modifier = Modifier.weight(1.25f).testTag("numbers_" + index + "_" + sex))
+                                        OutlinedTextField(draft[cage].orEmpty(), { draft[cage] = it },
+                                            label = { Text(label + "暂存笼") }, singleLine = true, enabled = !busy,
+                                            modifier = Modifier.weight(1f).testTag("cage_" + index + "_" + sex))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
+            if (hasInput) {
+                Button(enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("preview_direct_cards"), onClick = {
+                    val cells = sheet.rows.mapIndexed { index, row ->
+                        listOf(litterLabel(row.litterId), row.position) + values(index)
+                    }
+                    try {
+                        preview = prepareCards(sheet, cells, colony.cages, colony.litters, colony.mice)
+                        message = ""
+                    } catch (e: IllegalArgumentException) {
+                        message = e.message ?: "请核对回录内容"
+                    }
+                }) { Text("核对并整批建卡") }
+            } else if (sheet.mice.isNotEmpty()) {
+                Button(onClick = {
+                    vm.selectedWeaningSheet = sheet.id
+                    vm.openWeanedSelection = true
+                    goToGenotyping()
+                }, modifier = Modifier.fillMaxWidth()) { Text("前往鉴定选样 · 本表已建卡 " + sheet.mice.size + " 只") }
+            }
+            preview?.let { plan ->
+                CardReview(plan, busy, { preview = null }) {
+                    busy = true
+                    vm.importCards(plan) { error ->
+                        message = error.orEmpty()
+                        busy = false
+                        preview = null
                     }
                 }
             }
         }
-        Button(enabled = sheet.mice.isNotEmpty(), onClick = {
-            vm.selectedWeaningSheet = sheet.id
-            vm.openWeanedSelection = true
-            goToGenotyping()
-        }, modifier = Modifier.fillMaxWidth()) { Text("导入基因鉴定 · 本表已建卡 " + sheet.mice.size + " 只") }
     }
-}
-
-@Composable
-private fun PlanChip(l: Litter, slot: String, ids: MutableList<String>) {
-    val days = ageInDays(l.birthDate)
-    val status = when {
-        days == null -> "待核对"
-        days > 21 -> "超龄"
-        days == 21 -> "到龄"
-        else -> "未到龄"
-    }
-    FilterChip(l.id in ids, { if (!ids.remove(l.id)) ids.add(l.id) }, {
-        Text(slot + " · " + litterLabel(l.id) + "\n" + status + " P" + (days ?: "?"),
-            color = if ((days ?: 0) >= 21) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-    })
 }

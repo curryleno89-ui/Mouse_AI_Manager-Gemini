@@ -1042,6 +1042,7 @@ fun RichCageDetailCard(
     cage: Cage,
     mice: List<Mouse>,
     litters: List<Litter>,
+    weaningSelection: MutableList<String>? = null,
     modifier: Modifier = Modifier,
     highlightedMouseId: String? = null,
     selectedMouseIds: Set<String> = emptySet(),
@@ -1083,14 +1084,21 @@ fun RichCageDetailCard(
     }
     val pupSum = remember(activeLitters) { activeLitters.sumOf { it.count } }
     val overloaded = cage.capacity > 0 && aliveMice.size > cage.capacity
+    val picked = weaningSelection != null && activeLitters.any { it.id in weaningSelection }
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().then(
+            if (weaningSelection != null && activeLitters.size == 1) Modifier.clickable {
+                val id = activeLitters.single().id
+                if (!weaningSelection.remove(id)) weaningSelection.add(id)
+            } else Modifier
+        ),
         shape = RoundedCornerShape(14.dp),
-        color = SlateSurface,
+        color = if (picked) EmeraldAccent.copy(alpha = 0.18f) else SlateSurface,
         border = BorderStroke(
             1.dp,
             when {
+                picked -> EmeraldAccent
                 overloaded -> AmberAccent.copy(alpha = 0.7f)
                 cage.type == CageType.BREEDING -> IndigoPrimary.copy(alpha = 0.55f)
                 else -> SlateBorder
@@ -1101,6 +1109,12 @@ fun RichCageDetailCard(
             modifier = Modifier.padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            if (weaningSelection != null) {
+                Text(CageIdentity.display(cage) + " · " + aliveMice.size + " 只在笼",
+                    style = MaterialTheme.typography.titleMedium, color = IndigoLight)
+                BoardLitterRows(activeLitters, weaningSelection)
+                return@Column
+            }
             // Header: Cage ID + count pill + "+ 小鼠" + settings button
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1495,6 +1509,39 @@ private fun GenderMouseGroupSection(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BoardLitterRows(litters: List<Litter>, selected: MutableList<String>) {
+    if (litters.isEmpty()) Text("无待离乳窝", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+    litters.sortedBy { it.birthDate.ifBlank { "9999" } }.forEach { litter ->
+        val age = ageInDays(litter.birthDate)
+        val chosen = litter.id in selected
+        val color = when {
+            chosen -> EmeraldAccent
+            age != null && age >= 21 -> RoseError
+            else -> IndigoLight
+        }
+        Surface(
+            color = color.copy(alpha = if (chosen) 0.26f else 0.11f),
+            border = BorderStroke(1.dp, color.copy(alpha = 0.8f)),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth().testTag("board_litter_" + litter.id).clickable {
+                if (!selected.remove(litter.id)) selected.add(litter.id)
+            }
+        ) {
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                Text((if (chosen) "✓ " else "") + litterLabel(litter.id) + " · " + litter.count + "只", color = color, fontWeight = FontWeight.Bold)
+                Text((age?.let { "P$it" } ?: "日期未知") + when {
+                    chosen -> " 已选"
+                    age == null -> ""
+                    age > 21 -> " 超龄"
+                    age == 21 -> " 到龄"
+                    else -> " 未到龄"
+                }, style = MaterialTheme.typography.labelMedium, color = color)
             }
         }
     }

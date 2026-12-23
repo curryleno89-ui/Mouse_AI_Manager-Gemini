@@ -271,6 +271,10 @@ fun MouseLabAppShell(viewModel: MainViewModel) {
                                 )
 
                                 AppRoute.BOARD -> boardStateHolder.SaveableStateProvider("cage_board") { CageBoardScreen(
+                                    onPickWeaning = {
+                                        viewModel.openWeaningBoard = true
+                                        navigateTo(AppRoute.WEANING)
+                                    },
                                     colony = colony,
                                     selectedZone = selectedZone,
                                     viewModel = viewModel,

@@ -56,8 +56,21 @@ internal fun WorkbookActions(sheet: WeaningSheet, colony: ColonySnapshot, vm: Ma
         if (message.isNotEmpty()) Text(message)
     }
     preview?.let { plan ->
+        CardReview(plan, busy, { preview = null }) {
+            busy = true
+            vm.importCards(plan) { failure ->
+                message = failure ?: "已建卡 " + plan.count + " 只，可前往基因鉴定选样"
+                busy = false
+                preview = null
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CardReview(plan: CardImport, busy: Boolean, cancel: () -> Unit, confirm: () -> Unit) {
         AlertDialog(
-            onDismissRequest = { if (!busy) preview = null },
+            onDismissRequest = { if (!busy) cancel() },
             title = { Text("核对建卡 · " + plan.rows.size + " 窝 " + plan.count + " 只") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -73,16 +86,8 @@ internal fun WorkbookActions(sheet: WeaningSheet, colony: ColonySnapshot, vm: Ma
                 }
             },
             confirmButton = {
-                Button(enabled = !busy, onClick = {
-                    busy = true
-                    vm.importCards(plan) { failure ->
-                        message = failure ?: "已建卡 " + plan.count + " 只，可前往基因鉴定选样"
-                        busy = false
-                        preview = null
-                    }
-                }) { Text("确认整批建卡") }
+                Button(enabled = !busy, onClick = confirm) { Text("确认整批建卡") }
             },
-            dismissButton = { TextButton({ preview = null }, enabled = !busy) { Text("取消") } }
+            dismissButton = { TextButton(cancel, enabled = !busy) { Text("取消") } }
         )
-    }
 }

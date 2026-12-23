@@ -549,15 +549,19 @@ fun CageBoardScreen(
     onQuickAddMouse: (String) -> Unit = {},
     onQuickAddLitter: (String) -> Unit = {},
     isFullscreen: Boolean = false,
-    onToggleFullscreen: (() -> Unit)? = null
+    onToggleFullscreen: (() -> Unit)? = null,
+    weaningSelection: MutableList<String>? = null,
+    onPickWeaning: (() -> Unit)? = null
 ) {
-    val allRooms = remember(colony.zones, colony.cages) {
+    val picking = weaningSelection != null
+    val allRooms = remember(colony.zones, colony.cages, selectedZone, picking) {
+        if (picking && selectedZone != "全部分区") return@remember listOf(selectedZone)
         (colony.zones.map { it.name } + colony.cages.map { it.zone }.filter { it.isNotBlank() }).distinct()
             .ifEmpty { listOf("104副楼二楼鼠房", "动物中心") }
     }
     var room by rememberSaveable {
         mutableStateOf(
-            if (selectedZone != "全部分区" && selectedZone in allRooms) selectedZone else allRooms.first()
+            if (selectedZone != "全部分区" && selectedZone in allRooms) selectedZone else viewModel.lastBoardRoom.takeIf { it in allRooms } ?: allRooms.first()
         )
     }
     val activeRoom = if (room in allRooms) room else allRooms.first()
@@ -568,7 +572,9 @@ fun CageBoardScreen(
     val availableRacks = remember(colony, activeRoom) {
         collectRacksForZone(colony, activeRoom).ifEmpty { listOf("1") }
     }
-    var rackNo by rememberSaveable { mutableStateOf(availableRacks.first()) }
+    var rackNo by rememberSaveable {
+        mutableStateOf(viewModel.lastBoardRack.takeIf { activeRoom == viewModel.lastBoardRoom && it in availableRacks } ?: availableRacks.first())
+    }
     val activeRackNo = if (rackNo in availableRacks) rackNo else availableRacks.first()
 
     LaunchedEffect(selectedZone, allRooms) {
@@ -579,7 +585,7 @@ fun CageBoardScreen(
     }
 
     // "cards" = 笼图卡片（真实物理行列对齐）, "grid" = 矩阵图, "compact" = 紧凑图
-    var viewMode by rememberSaveable { mutableStateOf("cards") }
+    var viewMode by rememberSaveable { mutableStateOf(if (picking) viewModel.lastBoardMode else "cards") }
     var zoomScale by rememberSaveable { mutableFloatStateOf(1f) }
     var panOffset by rememberSaveable(stateSaver = Saver<Offset, ArrayList<Float>>(
         save = { arrayListOf(it.x, it.y) }, restore = { Offset(it[0], it[1]) }
@@ -704,6 +710,9 @@ fun CageBoardScreen(
     }
 
     LaunchedEffect(activeRoom, activeRackNo, viewMode) {
+        viewModel.lastBoardRoom = activeRoom
+        viewModel.lastBoardRack = activeRackNo
+        viewModel.lastBoardMode = viewMode
         dragItemBounds.clear()
         clearDragState()
     }
@@ -750,7 +759,7 @@ fun CageBoardScreen(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(
+                    if (!picking) OutlinedButton(
                         onClick = { dragMode = !dragMode },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         border = BorderStroke(1.dp, if (dragMode) EmeraldAccent else SlateBorder),
@@ -797,7 +806,15 @@ fun CageBoardScreen(
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
-                    Button(
+                    if (picking) {
+                        val pending = colony.litters.filter { l -> l.count > 0 && rackCages.any { it.id == l.cageId } }
+                        val allPicked = pending.isNotEmpty() && pending.all { it.id in viewModel.plannedLitters }
+                        TextButton(enabled = pending.isNotEmpty(), onClick = {
+                            val ids = pending.map { it.id }
+                            if (allPicked) viewModel.plannedLitters.removeAll(ids.toSet())
+                            else viewModel.plannedLitters.addAll(ids.filterNot { it in viewModel.plannedLitters })
+                        }) { Text(if (allPicked) "取消本架" else "选本架 " + pending.size) }
+                    } else Button(
                         onClick = {
                             addCagePrefillSlotId = null
                             addCagePrefillColumn = null
@@ -834,6 +851,9 @@ fun CageBoardScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (!picking && onPickWeaning != null) item {
+                        OutlinedButton(onClick = onPickWeaning, modifier = Modifier.testTag("board_pick_weaning")) { Text("选窝离乳") }
+                    }
                     items(allRooms) { rName ->
                         val shortLbl = when (rName) {
                             "104副楼二楼鼠房" -> "104 鼠房"
@@ -844,7 +864,7 @@ fun CageBoardScreen(
                             onClick = {
                                 room = rName
                                 rackNo = collectRacksForZone(colony, rName).firstOrNull() ?: "1"
-                                viewModel.setGlobalZone(rName)
+                                if (!picking) viewModel.setGlobalZone(rName)
                             },
                             label = { Text(shortLbl) }
                         )
@@ -868,7 +888,7 @@ fun CageBoardScreen(
                             }
                         )
                     }
-                    item {
+                    if (!picking) item {
                         OutlinedButton(
                             onClick = {
                                 creatingNewRack = false
@@ -886,7 +906,7 @@ fun CageBoardScreen(
                             Text("改架号", style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    item {
+                    if (!picking) item {
                         OutlinedButton(
                             onClick = {
                                 creatingNewRack = true
@@ -903,7 +923,7 @@ fun CageBoardScreen(
                             Text("新架", style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    item {
+                    if (!picking) item {
                         OutlinedButton(
                             onClick = { showArchiveDialog = true },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
@@ -917,7 +937,7 @@ fun CageBoardScreen(
                             Text("归档 ${archivedMice.size}", style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    if (colony.settings.cageOrder.isNotEmpty()) {
+                    if (!picking && colony.settings.cageOrder.isNotEmpty()) {
                         item {
                             TextButton(
                                 onClick = { viewModel.saveCageOrder(emptyList()) },
@@ -938,7 +958,7 @@ fun CageBoardScreen(
                 if ((viewMode == "cards" || grid == null) && alignedMatrix.columns.isEmpty()) {
                     EmptyStateCard(
                         title = "${activeRoom} ${activeRackNo}号架暂无笼位",
-                        subtitle = "点击右上角「+ 笼位」新增笼位并选此架号，或将其他笼位拖到上方「${activeRackNo}号架」芯片，即会显示在此处。",
+                        subtitle = if (picking) "请切换到有待离乳窝的笼架" else "点击右上角「+ 笼位」新增笼位并选此架号，或将其他笼位拖到上方「${activeRackNo}号架」芯片，即会显示在此处。",
                         icon = Icons.Rounded.GridOn
                     )
                 } else {
@@ -1091,7 +1111,7 @@ fun CageBoardScreen(
                                                                 style = MaterialTheme.typography.labelSmall,
                                                                 color = TextSecondary
                                                             )
-                                                            Surface(
+                                                            if (!picking) Surface(
                                                                 shape = RoundedCornerShape(6.dp),
                                                                 color = IndigoPrimary.copy(alpha = 0.16f),
                                                                 border = BorderStroke(1.dp, IndigoPrimary.copy(alpha = 0.45f)),
@@ -1186,7 +1206,8 @@ fun CageBoardScreen(
                                                                     itemCoords = coords
                                                                     dragItemBounds[CageIdentity.explicit(c.id)] = coords.boundsInRoot()
                                                                 }
-                                                                .pointerInput(c.id, dragMode) {
+                                                                .pointerInput(c.id, dragMode, picking) {
+                                                                    if (picking) return@pointerInput
                                                                     if (dragMode) {
                                                                         detectDragGestures(
                                                                             onDragStart = { startOffset ->
@@ -1229,6 +1250,7 @@ fun CageBoardScreen(
                                                                 cage = c,
                                                                 mice = cellMice,
                                                                 litters = cellLitters,
+                                                                weaningSelection = weaningSelection,
                                                                 selectedMouseIds = selection,
                                                                 onToggleMouse = toggleMouse,
                                                                 onToggleGroup = toggleGroup,
@@ -1261,7 +1283,7 @@ fun CageBoardScreen(
                                                                     dragItemBounds[slotId] = coords.boundsInRoot()
                                                                 }
                                                                 .clip(RoundedCornerShape(14.dp))
-                                                                .clickable(enabled = !dragMode) {
+                                                                .clickable(enabled = !dragMode && !picking) {
                                                                     addCagePrefillSlotId = slotId
                                                                     addCagePrefillColumn = colKey
                                                                     showAddCage = true
@@ -1285,7 +1307,7 @@ fun CageBoardScreen(
                                                                         color = if (isHoverTarget) EmeraldAccent else TextMuted
                                                                     )
                                                                     Text(
-                                                                        if (isHoverTarget) "松手移入此笼位" else "空位 · 点击启用",
+                                                                        if (isHoverTarget) "松手移入此笼位" else if (picking) "空位" else "空位 · 点击启用",
                                                                         style = MaterialTheme.typography.labelSmall,
                                                                         color = if (isHoverTarget) EmeraldAccent else TextMuted.copy(alpha = 0.78f)
                                                                     )
@@ -1336,6 +1358,7 @@ fun CageBoardScreen(
                                                                 cage = c,
                                                                 mice = cellMice,
                                                                 litters = cellLitters,
+                                                                weaningSelection = weaningSelection,
                                                                 selectedMouseIds = selection,
                                                                 onToggleMouse = toggleMouse,
                                                                 onToggleGroup = toggleGroup,
@@ -1416,6 +1439,7 @@ fun CageBoardScreen(
                                                 cageObj = cageObj,
                                                 cellMice = cellMice,
                                                 cellLitters = cellLitters,
+                                                weaningSelection = weaningSelection,
                                                 duplicateToeKeys = duplicateToeKeys,
                                                 selectedMouseIds = selection,
                                                 onToggleMouse = toggleMouse,
@@ -1467,6 +1491,7 @@ fun CageBoardScreen(
                                             cageObj = extraCage,
                                             cellMice = cellMice,
                                             cellLitters = cellLitters,
+                                            weaningSelection = weaningSelection,
                                             duplicateToeKeys = duplicateToeKeys,
                                             selectedMouseIds = selection,
                                             onToggleMouse = toggleMouse,
@@ -1893,6 +1918,7 @@ private fun BoardMatrixCell(
     cageObj: Cage?,
     cellMice: List<Mouse>,
     cellLitters: List<Litter>,
+    weaningSelection: MutableList<String>? = null,
     duplicateToeKeys: Set<String> = emptySet(),
     selectedMouseIds: Set<String>,
     onToggleMouse: (Mouse) -> Unit,
@@ -1910,15 +1936,20 @@ private fun BoardMatrixCell(
     onDragCancel: () -> Unit,
     onClick: () -> Unit
 ) {
+    val picked = weaningSelection != null && cellLitters.any { it.id in weaningSelection }
     val pupSum = cellLitters.sumOf { it.count }
     val isOccupied = cageObj != null || cellMice.isNotEmpty() || pupSum > 0
     var cellCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     Surface(
-        onClick = onClick,
-        enabled = !dragMode,
+        onClick = {
+            if (weaningSelection == null) onClick()
+            else cellLitters.singleOrNull()?.let { if (!weaningSelection.remove(it.id)) weaningSelection.add(it.id) }
+        },
+        enabled = !dragMode && (weaningSelection == null || cellLitters.size == 1),
         shape = RoundedCornerShape(10.dp),
         color = when {
+            picked -> EmeraldAccent.copy(alpha = 0.22f)
             isHoverTarget -> EmeraldAccent.copy(alpha = 0.22f)
             isOccupied -> SlateSurfaceContainer
             else -> SlateSurface
@@ -1926,6 +1957,7 @@ private fun BoardMatrixCell(
         border = BorderStroke(
             width = if (isHoverTarget || isDragging) 2.dp else 1.dp,
             color = when {
+                picked -> EmeraldAccent
                 isHoverTarget -> EmeraldAccent
                 isDragging -> IndigoLight
                 cageObj != null && cellMice.size > cageObj.capacity -> AmberAccent
@@ -1942,7 +1974,8 @@ private fun BoardMatrixCell(
                 cellCoords = coords
                 onPositioned(coords.boundsInRoot())
             }
-            .pointerInput(cid, dragMode, isOccupied) {
+            .pointerInput(cid, dragMode, isOccupied, weaningSelection != null) {
+                if (weaningSelection != null) return@pointerInput
                 if (dragMode) {
                     detectDragGestures(
                         onDragStart = { startOffset ->
@@ -1985,6 +2018,10 @@ private fun BoardMatrixCell(
                         maxLines = 1
                     )
                 }
+            }
+            if (weaningSelection != null) {
+                com.example.ui.components.BoardLitterRows(cellLitters, weaningSelection)
+                return@Column
             }
             if (!compactMode && cageObj?.notes?.isNotBlank() == true) {
                 Text(cageObj.notes, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)

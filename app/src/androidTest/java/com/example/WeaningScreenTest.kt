@@ -1,6 +1,8 @@
 package com.example
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.runBlocking
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.room.Room
@@ -49,6 +51,52 @@ class WeaningScreenTest {
             ui.onNodeWithText("已选 1 窝").assertIsDisplayed()
             ui.onNodeWithTag("weaning_tab_2").performClick()
             ui.onNodeWithTag("weaning_candidates").assertDoesNotExist()
+        } finally {
+            db.close()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun realBoardPicksLitterAndDirectEntryCreatesOnlyConfirmedCards() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.cacheDir, UUID.randomUUID().toString()).apply { mkdirs() }
+        val db = Room.databaseBuilder(context, MouseLabDatabase::class.java, File(root, "test.db").absolutePath).build()
+        try {
+            val repo = ColonyRepository(db.colonyDao(), db.genotypingDao(), db, ColonyBackupStore(db, root))
+            val zone = runBlocking {
+                repo.ensureSeeded(demoOnFirstRun = false)
+                val room = db.colonyDao().getSettings()!!.defaultZone
+                repo.createCage(Cage(id = "D1", rackCode = "1", zone = room))
+                repo.createCage(Cage(id = "E1", rackCode = "1", zone = room))
+                for (id in listOf("701", "702")) repo.createLitter(Litter(id, "D1", birthCount = 4, birthDate = "2025-01-01"))
+                room
+            }
+            val vm = ui.runOnIdle { MainViewModel(repo).apply { openWeaningBoard = true } }
+            ui.setContent {
+                MaterialTheme {
+                    WeaningAssistantScreen(colony = vm.colony.collectAsState().value, selectedZone = zone, viewModel = vm, onSelectMouse = {})
+                }
+            }
+            fun awaitTag(tag: String) = ui.waitUntil(15000) {
+                ui.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            awaitTag("board_litter_701")
+            ui.onNodeWithTag("board_drag_mode_btn").assertDoesNotExist()
+            ui.onNodeWithTag("board_litter_701", useUnmergedTree = true).assertIsDisplayed().performTouchInput { click() }
+            ui.onNodeWithText("已选 1 窝").assertIsDisplayed()
+            ui.onNodeWithTag("review_weaning").performClick()
+            ui.onNodeWithTag("save_weaning_sheet").performClick()
+            awaitTag("numbers_0_0")
+            ui.onNodeWithTag("numbers_0_0").performScrollTo().performTextInput("001-002")
+            ui.onNodeWithTag("cage_0_0").performScrollTo().performTextInput("1-E-1")
+            ui.onNodeWithTag("preview_direct_cards").performClick()
+            org.junit.Assert.assertTrue(runBlocking { db.colonyDao().getMice().isEmpty() })
+            ui.onNodeWithText("确认整批建卡").performClick()
+            ui.waitUntil(15000) { runBlocking { db.colonyDao().getMice().size == 2 } }
+            val mice = runBlocking { db.colonyDao().getMice() }
+            org.junit.Assert.assertTrue(mice.all { it.litterId == "701" && it.gender == MouseGender.M })
+            org.junit.Assert.assertEquals(listOf("001", "002"), mice.map { it.toeId }.sorted())
+            ui.waitForIdle()
         } finally {
             db.close()
             root.deleteRecursively()
