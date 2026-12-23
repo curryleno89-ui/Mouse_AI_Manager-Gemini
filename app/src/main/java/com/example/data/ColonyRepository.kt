@@ -786,11 +786,17 @@ class ColonyRepository(
         saved
     }
 
-    suspend fun upsertCage(cage: Cage): Unit = protectedWrite {
+    suspend fun upsertCage(cage: Cage, replaceEmpty: Cage? = null): Unit = protectedWrite {
         val zone = cage.zone.ifBlank { dao.getSettings()?.defaultZone ?: "104副楼二楼鼠房" }
         val label = CageIdentity.normalizeLabel(CageIdentity.display(cage))
         val rackCode = cage.rackCode.ifBlank { CageLayoutHelper.resolvePhysicalRack(label, zone) }
         val saved = cage.copy(zone = zone, rackCode = rackCode, label = label)
+        if (replaceEmpty != null) {
+            require(dao.getCageById(saved.id) != null && replaceEmpty.id != saved.id &&
+                dao.getCageById(replaceEmpty.id)?.toDomain() == replaceEmpty &&
+                CageIdentity.sameSlot(saved, replaceEmpty)) { "笼位已变化，请重新选择" }
+            deleteCageInternal(replaceEmpty.id)
+        }
         validateCageSlot(saved)
         dao.upsertCage(CageEntity.fromDomain(saved))
         recordAudit("UPDATE_CAGE", emptyList(), targetCage = saved.id, details = "修改笼位 ${CageIdentity.qualified(saved)}")

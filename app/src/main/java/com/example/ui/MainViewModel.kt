@@ -56,7 +56,7 @@ enum class AppRoute(val route: String, val title: String) {
     DASHBOARD("dashboard", "群体大盘"),
     BOARD("board", "笼位管理"),
     LITTERS("litters", "窝号管理"),
-    WEANING("weaning", "断奶助手"),
+    WEANING("weaning", "剪尾离乳"),
     GENOTYPING("genotyping", "基因鉴定"),
     CAGE_CHANGE("cage_change", "换笼周单"),
     ZONES("zones", "园区屏障"),
@@ -382,8 +382,8 @@ class MainViewModel(
         _bannerNotice.value = "已登记新窝"
     }
 
-    fun upsertCage(cage: Cage) = launchWrite {
-        repository.upsertCage(cage)
+    fun upsertCage(cage: Cage, replaceEmpty: Cage? = null) = launchWrite {
+        repository.upsertCage(cage, replaceEmpty)
         _bannerNotice.value = "已保存笼位 ${cage.id}"
     }
 
@@ -453,8 +453,17 @@ class MainViewModel(
         _bannerNotice.value = "已删除窝记录 $litterId"
     }
 
+    val plannedLitters = androidx.compose.runtime.mutableStateListOf<String>()
+    val plannedMale = androidx.compose.runtime.mutableStateListOf<String>()
+    val plannedFemale = androidx.compose.runtime.mutableStateListOf<String>()
+
+
     fun weanLitterDetailed(litter: Litter, pups: List<ColonyRepository.PupWeanSpec>, eventType: String = com.example.data.ActionType.WEAN_LITTER) = launchWrite {
         val log = repository.weanLitterDetailed(litter, pups, eventType)
+        if (log != null) {
+            plannedLitters.remove(litter.id)
+            if (plannedLitters.isEmpty()) { plannedMale.clear(); plannedFemale.clear() }
+        }
         _bannerNotice.value = if (log != null) "已完成窝 ${litter.id} 建档（${pups.size} 只）"
             else "未建档：请核对当前剩余未编号数量、窝号及目标笼位"
     }
@@ -546,7 +555,8 @@ class MainViewModel(
             notes = notes,
             selectedMouseIds = selectedMouseIds,
             selectedGeneIds = selectedGeneIds,
-            inferences = inferences
+            inferences = inferences,
+            alreadyClipped = true
         )
         _activeGenotypingBatchId.value = batch.id
         _bannerNotice.value = "已创建批次 ${batch.batchCode}（纳入 ${samples.size} 只小鼠）"
@@ -653,9 +663,11 @@ class MainViewModel(
     fun saveInterpretations(
         taskId: String,
         entries: List<InterpretationEntryInput>,
-        operator: String
+        operator: String,
+        onSaved: () -> Unit = {}
     ) = launchWrite {
         val saved = repository.genotyping?.saveInterpretations(taskId, entries, operator).orEmpty()
+        if (saved.isNotEmpty()) onSaved()
         _bannerNotice.value = "已保存 ${saved.size} 条人工判读记录（暂未覆盖小鼠档案基因型，请在汇总确认后生效）"
     }
 

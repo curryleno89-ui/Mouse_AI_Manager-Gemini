@@ -1,4 +1,7 @@
 package com.example.ui.screens
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -448,7 +451,12 @@ fun GelInterpretationWorkbenchTab(
                                     notes = it.notes
                                 )
                             }
-                            viewModel.saveInterpretations(currentTask.id, inputs, currentTask.operator)
+                            viewModel.saveInterpretations(currentTask.id, inputs, currentTask.operator) {
+                                if (batchTasks.all { t -> t.sampleIds.all { sid ->
+                                    (t.id == currentTask.id && inputs.any { it.sampleId == sid && it.resultValue.isNotBlank() }) ||
+                                        colony.pcrInterpretations.any { it.taskId == t.id && it.sampleId == sid && it.resultValue.isNotBlank() }
+                                } }) onGoToSummaryConfirm()
+                            }
                         }
                     }
                 )
@@ -567,7 +575,12 @@ fun GelInterpretationWorkbenchTab(
                             notes = it.notes
                         )
                     }
-                    viewModel.saveInterpretations(currentTask.id, inputs, currentTask.operator)
+                    viewModel.saveInterpretations(currentTask.id, inputs, currentTask.operator) {
+                                if (batchTasks.all { t -> t.sampleIds.all { sid ->
+                                    (t.id == currentTask.id && inputs.any { it.sampleId == sid && it.resultValue.isNotBlank() }) ||
+                                        colony.pcrInterpretations.any { it.taskId == t.id && it.sampleId == sid && it.resultValue.isNotBlank() }
+                                } }) onGoToSummaryConfirm()
+                            }
                     showWarningsConfirmDialog = false
                 }) { Text("确认保存判读") }
             },
@@ -691,11 +704,17 @@ private fun GelViewerAndLaneSection(
             }
         }
 
+        val capture = rememberGraphicsLayer()
+        var finalLabels by remember(currentGel.id) { mutableStateOf(false) }
         // Gel image + Unified Dual-Row Overlay Layer
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(270.dp)
+                .drawWithContent {
+                    capture.record { this@drawWithContent.drawContent() }
+                    drawLayer(capture)
+                }
                 .background(SlateBg, MaterialTheme.shapes.medium)
                 .border(1.dp, SlateBorder, MaterialTheme.shapes.medium)
                 .clipToBounds()
@@ -762,7 +781,7 @@ private fun GelViewerAndLaneSection(
                                 val mapping = draftMappings[laneNo]
                                 val sample = mapping?.sampleId?.let { samplesById[it] }
                                     ?: mapping?.sampleNumber?.let { samplesByNum[it] }
-                                val topText = when (mapping?.laneType) {
+                                val topText = if (!finalLabels) (col + 1).toString() else when (mapping?.laneType) {
                                     GenotypingStatuses.LANE_SAMPLE -> mapping.sampleNumber?.toString() ?: "?"
                                     GenotypingStatuses.LANE_POS_CTRL -> "+"
                                     GenotypingStatuses.LANE_NEG_CTRL -> "-"
@@ -777,7 +796,7 @@ private fun GelViewerAndLaneSection(
                                     GenotypingStatuses.LANE_LADDER -> "Mk"
                                     else -> ""
                                 }
-                                val isSel = laneNo == selectedLaneNum
+                                val isSel = !finalLabels && laneNo == selectedLaneNum
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
@@ -810,6 +829,14 @@ private fun GelViewerAndLaneSection(
             }
         }
 
+        Row {
+            TextButton({ finalLabels = !finalLabels; showOverlay = true }) {
+                Text(if (finalLabels) "显示泳道号" else "预览上样编号")
+            }
+            GelExport(capture, currentGel.id, loadedBitmap != null && finalLabels && showOverlay &&
+                draftMappings.values.any { it.sampleId != null } &&
+                draftMappings.values.none { it.sampleId != null && !it.confirmed })
+        }
         // Fine adjustment sliders + Save alignment + Replace image
         Card(colors = CardDefaults.cardColors(containerColor = SlateSurfaceContainer), border = BorderStroke(1.dp, SlateBorder)) {
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -879,6 +906,7 @@ private fun GelViewerAndLaneSection(
             }
         }
 
+        LaneGrid(currentGel, taskSamples, draftMappings, onSelectLane)
         // Manual Lane Mapping Editor for selectedLaneNum
         val activeLane = draftMappings[selectedLaneNum] ?: PCRLaneMapping(
             id = "LM-${currentGel.id.takeLast(6)}-$selectedLaneNum",
@@ -892,53 +920,7 @@ private fun GelViewerAndLaneSection(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("手动泳道映射 · 当前选中 L$selectedLaneNum", style = MaterialTheme.typography.labelLarge, color = IndigoLight)
                     TextButton(onClick = {
-                        // Explicit user-triggered helper: populates unconfirmed sequential draft for review (never auto-confirmed!)
-                        var laneCursor = 1
-                        val totalLanes = currentGel.lanesPerRow * currentGel.rowCount
-                        if (totalLanes >= 1) {
-                            draftMappings[laneCursor] = PCRLaneMapping(
-                                id = "LM-${currentGel.id.takeLast(6)}-$laneCursor",
-                                gelId = currentGel.id,
-                                taskId = task.id,
-                                laneNumber = laneCursor++,
-                                laneType = GenotypingStatuses.LANE_LADDER,
-                                confirmed = false
-                            )
-                        }
-                        taskSamples.forEach { s ->
-                            if (laneCursor <= totalLanes) {
-                                draftMappings[laneCursor] = PCRLaneMapping(
-                                    id = "LM-${currentGel.id.takeLast(6)}-$laneCursor",
-                                    gelId = currentGel.id,
-                                    taskId = task.id,
-                                    laneNumber = laneCursor++,
-                                    laneType = GenotypingStatuses.LANE_SAMPLE,
-                                    sampleId = s.id,
-                                    sampleNumber = s.sampleNumber,
-                                    confirmed = false
-                                )
-                            }
-                        }
-                        if (laneCursor <= totalLanes) {
-                            draftMappings[laneCursor] = PCRLaneMapping(
-                                id = "LM-${currentGel.id.takeLast(6)}-$laneCursor",
-                                gelId = currentGel.id,
-                                taskId = task.id,
-                                laneNumber = laneCursor++,
-                                laneType = GenotypingStatuses.LANE_POS_CTRL,
-                                confirmed = false
-                            )
-                        }
-                        if (laneCursor <= totalLanes) {
-                            draftMappings[laneCursor] = PCRLaneMapping(
-                                id = "LM-${currentGel.id.takeLast(6)}-$laneCursor",
-                                gelId = currentGel.id,
-                                taskId = task.id,
-                                laneNumber = laneCursor,
-                                laneType = GenotypingStatuses.LANE_NEG_CTRL,
-                                confirmed = false
-                            )
-                        }
+                        prefillLanes(currentGel, taskSamples, draftMappings)
                     }) {
                         Text("按顺序预填(待确认)")
                     }

@@ -149,6 +149,7 @@ fun GenotypingHistoryAndConfirmTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (activeBatch != null) item { RecordExport(colony, activeBatch) }
         // 1. Active Batch Summary & Explicit Confirmation Card
         if (activeBatch != null) {
             item {

@@ -77,6 +77,9 @@ fun GenotypingScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        val ready = listOf(true, true, activeBatch != null,
+            activeBatch != null && colony.genotypingSamples.any { it.batchId == activeBatch.id },
+            activeBatch != null && colony.pcrTasks.any { it.batchId == activeBatch.id }, true)
         val tabs = listOf("基因库", "新建鉴定", "鉴定批次", "PCR检测", "胶图判读", "鉴定历史")
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -91,7 +94,7 @@ fun GenotypingScreen(
                     Tab(
                         selected = subTab == idx,
                         onClick = { subTab = idx },
-                        text = { Text(label) },
+                        text = { Text(label, color = if (ready[idx]) androidx.compose.ui.graphics.Color.Unspecified else androidx.compose.ui.graphics.Color.Gray) },
                         modifier = Modifier.testTag("genotyping_tab_$idx")
                     )
                 }
@@ -129,7 +132,9 @@ fun GenotypingScreen(
             }
         }
 
-        when (subTab) {
+        if (!ready[subTab]) {
+            Text(listOf("", "", "新建批次后可核对样本、登记异常", "添加批次样本后可查看和创建任务", "创建任务后可查看胶图、映射泳道并人工判读")[subTab], Modifier.padding(16.dp))
+        } else when (subTab) {
             0 -> GeneLibraryTab(colony = colony, viewModel = viewModel)
             1 -> NewGenotypingBatchTab(
                 colony = colony,

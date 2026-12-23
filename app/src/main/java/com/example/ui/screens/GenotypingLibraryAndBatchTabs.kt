@@ -1,4 +1,5 @@
 package com.example.ui.screens
+import androidx.compose.foundation.horizontalScroll
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -381,6 +382,12 @@ fun NewGenotypingBatchTab(
     var rackFilter by remember { mutableStateOf("全部") }
     var cageFilter by remember { mutableStateOf("全部") }
     var litterFilter by remember { mutableStateOf("全部") }
+    val entries = remember(colony.auditLogs) {
+        colony.auditLogs.filter { it.eventType == com.example.data.ActionType.WEAN_LITTER && it.status == "SUCCESS" }
+            .sortedByDescending { it.timestamp }
+    }
+    var source by remember { mutableStateOf<String?>(null) }
+    val sourceIds = entries.find { it.id == source }?.targetMice.orEmpty().toSet()
     var onlyPendingGenotype by remember { mutableStateOf(true) }
 
     val selectedMouseIds = remember { mutableStateListOf<String>() }
@@ -412,9 +419,10 @@ fun NewGenotypingBatchTab(
         listOf("全部") + aliveZoneMice.map { normalizeLitterId(it.litterId) }.filter { it.isNotBlank() }.distinct().sorted()
     }
 
-    val filteredMice = remember(aliveZoneMice, searchQuery, rackFilter, cageFilter, litterFilter, onlyPendingGenotype, cagesById, littersById, miceById) {
+    val filteredMice = remember(source, sourceIds, aliveZoneMice, searchQuery, rackFilter, cageFilter, litterFilter, onlyPendingGenotype, cagesById, littersById, miceById) {
         val q = searchQuery.trim().lowercase()
         aliveZoneMice.filter { m ->
+            if (source != "*" && m.id !in sourceIds && !(source == null && (q.isNotEmpty() || litterFilter != "全部" || cageFilter != "全部" || rackFilter != "全部"))) return@filter false
             if (onlyPendingGenotype && m.genotype !in setOf("", "待鉴定", "待测", "未知")) return@filter false
             val cage = cagesById[m.cageId.uppercase()]
             val rack = cage?.rackCode?.ifBlank { DataCenterExporter.resolveCagePlacement(cage).rackNo } ?: ""
@@ -560,12 +568,25 @@ fun NewGenotypingBatchTab(
                         }
                     }
 
-                    if (cageOptions.size > 2 || litterOptions.size > 2) {
+                    Text("按离乳记录逐窝选择，可跨窝累加。也可搜索或手动展开全部。")
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(source == "*", { source = if (source == "*") null else "*" }, { Text("全部小鼠") })
+                        entries.forEach { log ->
+                            FilterChip(source == log.id, {
+                                source = if (source == log.id) null else log.id
+                                litterFilter = "全部"
+                                cageFilter = "全部"
+                                rackFilter = "全部"
+                                searchQuery = ""
+                            }, { Text(log.timestamp.take(16) + " · 窝 " + log.targetLitter + " · " + log.targetMice.size + "只") })
+                        }
+                    }
+                    if (cageOptions.size > 1 || litterOptions.size > 1) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             cageOptions.take(8).forEach { c ->
                                 FilterChip(selected = cageFilter == c, onClick = { cageFilter = c }, label = { Text(if (c == "全部") "全部笼" else "笼:${CageIdentity.labelFor(colony.cages, c)}") })
                             }
-                            litterOptions.take(6).forEach { l ->
+                            litterOptions.forEach { l ->
                                 FilterChip(selected = litterFilter == l, onClick = { litterFilter = l }, label = { Text(if (l == "全部") "全部窝" else "窝:$l") })
                             }
                         }
@@ -633,7 +654,7 @@ fun NewGenotypingBatchTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = AmberAccent)
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("步骤 3 · 亲本基因型自动推断与推荐检测位点", style = MaterialTheme.typography.titleMedium)
+                            Text("步骤 3 · 亲本推断仅供参考 · 逐只人工判定", style = MaterialTheme.typography.titleMedium)
                             Text("依据所选小鼠亲本独立推断每位点，绝不混杂 ErbB4-flox 与 Villin-Cre；理论已知结果不会篡改档案。", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                         }
                     }
@@ -737,7 +758,7 @@ fun NewGenotypingBatchTab(
                         enabled = selectedMouseIds.isNotEmpty() && recommendedGeneIds.isNotEmpty(),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("create_genotyping_batch_btn")
                     ) {
-                        Text("生成批次 (${selectedMouseIds.size} 只样本 · ${recommendedGeneIds.size} 个基因) 并生成剪尾清单")
+                        Text("确认已剪尾并生成批次（${selectedMouseIds.size} 只 · ${recommendedGeneIds.size} 个基因）")
                     }
                 }
             }

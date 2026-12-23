@@ -104,7 +104,8 @@ class GenotypingRepositorySupport(
         notes: String = "",
         selectedMouseIds: List<String>,
         selectedGeneIds: List<String>,
-        inferences: List<BreedingGenotypeInference> = emptyList()
+        inferences: List<BreedingGenotypeInference> = emptyList(),
+        alreadyClipped: Boolean = false
     ): Pair<GenotypingBatch, List<GenotypingSample>> {
         val now = nowIso()
         val batchId = "batch_${UUID.randomUUID().toString().take(8)}"
@@ -134,7 +135,8 @@ class GenotypingRepositorySupport(
                 existingGenotypeSnapshot = m.genotype,
                 recommendedGeneIds = recGenes.distinct(),
                 theoreticalHints = hints,
-                clipStatus = GenotypingStatuses.CLIP_UNCLIPPED
+                clipStatus = if (alreadyClipped) GenotypingStatuses.CLIP_CLIPPED else GenotypingStatuses.CLIP_UNCLIPPED,
+                clippedAt = if (alreadyClipped) now else ""
             )
         }
 

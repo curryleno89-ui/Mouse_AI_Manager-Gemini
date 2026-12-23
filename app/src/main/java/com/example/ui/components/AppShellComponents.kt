@@ -95,7 +95,7 @@ val ALL_NAV_GROUPS: List<NavGroupSpec> = listOf(
         title = "繁育管理",
         items = listOf(
             NavRouteSpec(AppRoute.LITTERS, "窝号管理", "窝号管理", Icons.Rounded.ChildCare),
-            NavRouteSpec(AppRoute.WEANING, "断奶助手", "断奶助手", Icons.Rounded.CheckCircle),
+            NavRouteSpec(AppRoute.WEANING, "剪尾离乳", "剪尾离乳", Icons.Rounded.CheckCircle),
             NavRouteSpec(AppRoute.CAGE_CHANGE, "每周换笼周单", "换笼周单", Icons.AutoMirrored.Rounded.Assignment)
         )
     ),

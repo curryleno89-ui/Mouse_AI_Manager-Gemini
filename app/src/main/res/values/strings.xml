@@ -8,7 +8,7 @@
     <string name="nav_dashboard">群体大盘</string>
     <string name="nav_board">笼位管理</string>
     <string name="nav_litters">窝号管理</string>
-    <string name="nav_weaning">断奶助手</string>
+    <string name="nav_weaning">剪尾离乳</string>
     <string name="nav_genotyping">基因鉴定</string>
     <string name="nav_cage_change">换笼周单</string>
     <string name="nav_zones">园区屏障</string>

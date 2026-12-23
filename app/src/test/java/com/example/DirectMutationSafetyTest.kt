@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.*
+import com.example.ui.screens.*
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
@@ -294,5 +295,46 @@ class DirectMutationSafetyTest {
         repo.restoreMiceAlive(listOf(m.id))
         assertEquals(MouseStatus.ALIVE, dao.getMouseById(m.id)!!.status)
         assertEquals(m.toeId, dao.getMouseById(m.id)!!.toeId)
+    }
+
+    @Test fun replaceOnlyUnchangedEmptyCage() = runBlocking {
+        val dao = db.colonyDao()
+        val zone = dao.getSettings()!!.defaultZone
+        val a = repo.createCage(Cage(id = "ZX1", zone = zone, rackCode = "1"))
+        val b = repo.createCage(Cage(id = "ZX2", zone = zone, rackCode = "1"))
+        val change = a.copy(label = b.label)
+        assertTrue(runCatching { repo.upsertCage(change) }.isFailure)
+        assertTrue(runCatching { repo.upsertCage(change, b.copy(notes = "stale")) }.isFailure)
+        repo.upsertCage(change, b)
+        assertNull(dao.getCageById(b.id))
+        assertEquals(b.label, dao.getCageById(a.id)?.label)
+        val c = repo.createCage(Cage(id = "ZX3", zone = zone, rackCode = "1"))
+        repo.saveMouse(Mouse(toeId = "001", cageId = CageIdentity.explicit(c.id)), true)
+        assertTrue(runCatching { repo.upsertCage(change.copy(label = c.label), c) }.isFailure)
+        assertNotNull(dao.getCageById(c.id))
+    }
+
+    @Test fun lanePrefillKeepsManualEdits() {
+        for (size in listOf(25,27)) {
+            val gel = PCRGelImage(id = "gel", taskId = "task", lanesPerRow = size, rowCount = 1)
+            val samples = (1..30).map { GenotypingSample(id = "s" + it, sampleNumber = it) }
+            val draft = mutableMapOf(5 to laneDraft(gel, 5, samples.last()).copy(confirmed = true))
+            prefillLanes(gel, samples, draft)
+            assertEquals(GenotypingStatuses.LANE_LADDER, draft[1]?.laneType)
+            assertEquals(GenotypingStatuses.LANE_POS_CTRL, draft[2]?.laneType)
+            assertEquals(GenotypingStatuses.LANE_NEG_CTRL, draft[3]?.laneType)
+            assertEquals(1, draft[4]?.sampleNumber)
+            assertFalse(draft.getValue(4).confirmed)
+            assertEquals(30, draft[5]?.sampleNumber)
+            assertEquals(size, draft.size)
+        }
+    }
+
+    @Test fun batchExportScopesTasksAndEscapesPrintCells() {
+        val tasks = listOf(PCRTask(name = "TaskA", batchId = "b"), PCRTask(name = "TaskB", batchId = "b"), PCRTask(name = "TaskC", batchId = "other"))
+        val csv = GenotypingSheetFormatter.batchMix(GenotypingBatch(id = "b"), tasks, emptyList())
+        assertTrue("TaskA" in csv && "TaskB" in csv && "TaskC" !in csv)
+        assertEquals(1, csv.count { it == '\uFEFF' })
+        assertTrue("&lt;A&amp;B&gt;" in weaningHtml(listOf(listOf("<A&B>"))))
     }
 }

@@ -306,7 +306,9 @@ fun BatchClippingTab(
                     }
 
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        GenotypingStatuses.ALL_CLIP_STATUSES.forEach { st ->
+                        var editing by remember(sample.id) { mutableStateOf(false) }
+                        TextButton({ editing = !editing }) { Text(sample.clipStatus + " · " + if (editing) "收起" else "登记异常") }
+                        if (editing || sample.clipStatus != GenotypingStatuses.CLIP_CLIPPED) GenotypingStatuses.ALL_CLIP_STATUSES.forEach { st ->
                             val selected = sample.clipStatus == st
                             FilterChip(
                                 selected = selected,
@@ -420,7 +422,7 @@ fun PcrTasksTab(
     var operator by remember(activeBatch.id) { mutableStateOf(activeBatch.operator) }
     val chosenSampleIds = remember(activeBatch.id, batchSamples) {
         mutableStateListOf<String>().apply {
-            addAll(batchSamples.filter { it.clipStatus != GenotypingStatuses.CLIP_LOST }.map { it.id })
+            addAll(batchSamples.filter { it.clipStatus == GenotypingStatuses.CLIP_CLIPPED }.map { it.id })
         }
     }
 
@@ -558,8 +560,11 @@ fun PcrTasksTab(
                                     operator = operator,
                                     experimentDate = todayIso(),
                                     notes = ""
-                                )
-                                taskName = ""
+                                ).onSuccess { created ->
+                                    taskName = ""
+                                    if (activeBatch.selectedGeneIds.all { gene -> gene == created.geneId || batchTasks.any { it.geneId == gene } })
+                                        onGoToGelWorkbench(created.id)
+                                }
                             }
                         },
                         enabled = selectedGene != null && liveCalc.isValid,
@@ -637,6 +642,9 @@ fun PcrTasksTab(
                     }
 
                     // Primary system snapshot + structured program table + mix calculation
+                    var expanded by remember(task.id) { mutableStateOf(false) }
+                    TextButton({ expanded = !expanded }) { Text(if (expanded) "收起程序和配液体系" else "展开程序和配液体系") }
+                    if (expanded) {
                     PcrSystemSnapshotAndMixSection(
                         snapshot = task.recipeSnapshot,
                         calc = calc,
@@ -655,18 +663,19 @@ fun PcrTasksTab(
                         )
                     }
 
+                    }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
-                                val csv = GenotypingSheetFormatter.buildPcrMixCsv(activeBatch, task, batchSamples)
-                                pendingMixCsv = "${activeBatch.batchCode}_${task.geneName}_配液单.csv" to csv
-                                mixCsvLauncher.launch("${activeBatch.batchCode}_${task.geneName}_配液单.csv")
+                                val csv = GenotypingSheetFormatter.batchMix(activeBatch, batchTasks, batchSamples)
+                                pendingMixCsv = "${activeBatch.batchCode}_全部配液单.csv" to csv
+                                mixCsvLauncher.launch("${activeBatch.batchCode}_全部配液单.csv")
                             },
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("导出配液单")
+                            Text("导出全批配液单")
                         }
                         Button(
                             onClick = { onGoToGelWorkbench(task.id) },

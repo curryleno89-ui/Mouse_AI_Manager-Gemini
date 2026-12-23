@@ -433,6 +433,8 @@ fun WeaningAssistantScreen(
     var showToeCalc by remember { mutableStateOf(false) }
     var activeWeanLitter by remember { mutableStateOf<Litter?>(null) }
 
+    var mapMode by remember { mutableStateOf(false) }
+    val selected = viewModel.plannedLitters
     val pendingLitters = remember(colony.litters, selectedZone) {
         colony.litters.filter {
             (selectedZone == "全部分区" || it.zone == selectedZone) &&
@@ -454,7 +456,7 @@ fun WeaningAssistantScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("断奶分笼助手 (${pendingLitters.size}窝)", style = MaterialTheme.typography.titleMedium)
+                    Text("剪尾离乳 (${pendingLitters.size}窝)", style = MaterialTheme.typography.titleMedium)
                     Text("PND 21天分笼窗口，支持逐只核对性别、笼位与基因型", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -484,6 +486,9 @@ fun WeaningAssistantScreen(
             }
         }
 
+        item {
+            WeaningPlan(colony, pendingLitters, viewModel, mapMode, { mapMode = !mapMode }) { activeWeanLitter = it }
+        }
         if (pendingLitters.isEmpty()) {
             item {
                 EmptyStateCard(
@@ -492,7 +497,7 @@ fun WeaningAssistantScreen(
                     icon = Icons.Rounded.CheckCircle
                 )
             }
-        } else {
+        } else if (!mapMode) {
             items(pendingLitters, key = { it.id }) { lit ->
                 val age = ageInDays(lit.birthDate) ?: 0
                 val progress = (age / 21f).coerceIn(0f, 1f)
@@ -513,16 +518,10 @@ fun WeaningAssistantScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(litterLabel(lit.id), style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoFont), color = IndigoLight)
-                                StatusPill(CageIdentity.labelFor(colony.cages, lit.cageId), IndigoPrimary)
-                                StatusPill("待离乳 ${lit.count} 只", urgencyColor)
-                            }
+                        Text(colony.cages.find { it.id == lit.cageId }?.let(CageIdentity::qualified) ?: lit.cageId)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(lit.id in selected, { if (it) selected.add(lit.id) else selected.remove(lit.id) })
+                            Text(litterLabel(lit.id) + " · " + lit.count + "只", Modifier.weight(1f))
                             Button(
                                 onClick = { activeWeanLitter = lit },
                                 modifier = Modifier.heightIn(min = 44.dp).testTag("wean_litter_${lit.id}")
@@ -553,6 +552,8 @@ fun WeaningAssistantScreen(
         WeanLitterDetailDialog(
             litter = lit,
             colony = colony,
+            males = if (lit.id in selected) viewModel.plannedMale else emptyList(),
+            females = if (lit.id in selected) viewModel.plannedFemale else emptyList(),
             onConfirm = { specs ->
                 viewModel.weanLitterDetailed(lit, specs)
                 activeWeanLitter = null
@@ -567,6 +568,8 @@ fun WeaningAssistantScreen(
 internal fun WeanLitterDetailDialog(
     litter: Litter,
     colony: ColonySnapshot,
+    males: List<String> = emptyList(),
+    females: List<String> = emptyList(),
     onConfirm: (List<ColonyRepository.PupWeanSpec>) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -574,8 +577,8 @@ internal fun WeanLitterDetailDialog(
         val parent = colony.mice.find { it.id == litter.damId || it.id == litter.sireId }
         parent?.strain.orEmpty()
     }
-    var maleCage by remember { mutableStateOf("") }
-    var femaleCage by remember { mutableStateOf("") }
+    var maleCage by remember { mutableStateOf(males.singleOrNull().orEmpty()) }
+    var femaleCage by remember { mutableStateOf(females.singleOrNull().orEmpty()) }
     var showCagePickerTarget by remember { mutableStateOf<Int?>(null) }
     fun blankRow() = PupDraftRow(toeId = "", gender = MouseGender.UNKNOWN, targetCage = "", strain = defaultStrain, genotype = "待鉴定")
     var rows by remember(litter.id) { mutableStateOf(List(litter.count.coerceIn(1, 16)) { blankRow() }) }
@@ -659,6 +662,15 @@ internal fun WeanLitterDetailDialog(
                                     }
                                 }
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
+                                    (when(row.gender) {
+                                        MouseGender.M -> males
+                                        MouseGender.F -> females
+                                        else -> emptyList()
+                                    }).forEach { ref ->
+                                        FilterChip(row.targetCage == ref, {
+                                            rows = rows.toMutableList().also { it[idx] = row.copy(targetCage = ref) }
+                                        }, { Text(CageIdentity.referencePreview(colony.cages, ref)) })
+                                    }
                                     listOf(MouseGender.M to "♂ 公", MouseGender.F to "♀ 母", MouseGender.UNKNOWN to "未定").forEach { (g, lbl) ->
                                         FilterChip(
                                             selected = row.gender == g,
@@ -692,7 +704,7 @@ internal fun WeanLitterDetailDialog(
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("confirm_weaning_submit")
                 ) {
-                    Text("确认离乳并建档 ${rows.size} 只小鼠")
+                    Text("确认建档 ${rows.size} 只 · 公 ${rows.count { it.gender == MouseGender.M }} 母 ${rows.count { it.gender == MouseGender.F }}")
                 }
             }
         }

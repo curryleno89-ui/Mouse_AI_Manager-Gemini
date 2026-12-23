@@ -1333,6 +1333,11 @@ object GenotypingSheetFormatter {
         return sb.toString()
     }
 
+    fun batchMix(batch: GenotypingBatch, tasks: List<PCRTask>, samples: List<GenotypingSample>): String =
+        "\uFEFF" + tasks.filter { it.batchId == batch.id }.joinToString("\n\n") {
+            buildPcrMixCsv(batch, it, samples.filter { s -> s.batchId == batch.id }).removePrefix("\uFEFF")
+        }
+
     fun buildPcrMixCsv(
         batch: GenotypingBatch,
         task: PCRTask,

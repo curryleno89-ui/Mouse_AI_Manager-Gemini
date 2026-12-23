@@ -2119,6 +2119,20 @@ private fun CageDetailDialog(
     var editRackCode by remember(cage) {
         mutableStateOf(cage.rackCode.ifBlank { DataCenterExporter.resolveCagePlacement(cage).rackNo })
     }
+    var replacement by remember(cage) { mutableStateOf<Pair<Cage, Cage>?>(null) }
+    replacement?.let { (change, target) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { replacement = null },
+            title = { Text("替换空笼？") },
+            text = { Text("将删除空笼 " + CageIdentity.qualified(target) + " 及其备注：" + target.notes.ifBlank { "无" } + "。保留当前笼及其关联记录。") },
+            confirmButton = { TextButton(onClick = {
+                viewModel.upsertCage(change, target)
+                replacement = null
+                showSettingsPanel = false
+            }) { Text("确认替换") } },
+            dismissButton = { TextButton(onClick = { replacement = null }) { Text("取消") } }
+        )
+    }
     var editLabel by remember(cage) { mutableStateOf(CageIdentity.display(cage)) }
     var editType by remember(cage) { mutableStateOf(cage.type) }
     var editCap by remember(cage) { mutableStateOf(cage.capacity.toString()) }
@@ -2282,8 +2296,7 @@ private fun CageDetailDialog(
                                     Button(
                                         enabled = editLabel.isNotBlank() && (editCap.toIntOrNull() ?: 0) in 1..1000,
                                         onClick = {
-                                            viewModel.upsertCage(
-                                                cage.copy(
+                                            val change = cage.copy(
                                                     label = editLabel,
                                                     zone = editZone,
                                                     rackCode = editRackCode.trim().uppercase(),
@@ -2291,8 +2304,17 @@ private fun CageDetailDialog(
                                                     capacity = editCap.toIntOrNull() ?: 5,
                                                     notes = editNotes
                                                 )
-                                            )
-                                            showSettingsPanel = false
+                                            val other = colony.cages.firstOrNull { it.id != cage.id && CageIdentity.sameSlot(change, it) }
+                                            when {
+                                                other == null -> {
+                                                    viewModel.upsertCage(change)
+                                                    showSettingsPanel = false
+                                                }
+                                                colony.mice.any { it.cageId.equals(other.id, true) } ||
+                                                    colony.litters.any { it.cageId.equals(other.id, true) } ->
+                                                    viewModel.showNotice("目标笼仍关联小鼠或出生窝，请先移走关联记录")
+                                                else -> replacement = change to other
+                                            }
                                         },
                                         modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("save_cage_detail_btn")
                                     ) { Text("保存笼位设置") }
