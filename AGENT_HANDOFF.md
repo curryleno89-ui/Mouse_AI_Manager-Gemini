@@ -1,11 +1,9 @@
 # AGENT_HANDOFF.md — 当前交接（2.2 第六阶段 · 待集中验收）
 ## 现状
-- 用户已单独授权从开发分支发布 GitHub 正式 Release v2.2，包名 com.aistudio.mouselab.krxpzm.v22，versionCode 3，与 2.1 隔离。默认离线，DeepSeek 可选，独立包不启用 Gemini。集中真机验收仍待执行。
-- [CI 51101253717](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51101253717) 7e5e366 全量 126/126、Debug APK 与 Room v9 通过。原有密钥不可用后，按用户授权生成专用长期 JKS。以 GitHub Release 标签和附件核实正式发布状态。
-- GitHub curryleno89-ui/Mouse_AI_Manager-Gemini。新分支 feature/mouselab-v22-local 从第三阶段验收归档提交 a4d29d31068c5df7ad1ff2a3b58e09d037514d21 创建；老分支 feature/chatgpt-v22-feedback-2026-12-22 的后续第四阶段试做未纳入本分支，保留不改。
-- 最新业务 SHA 51eb0cca2ed3324ebc971dd479983caeed23a414，[CI 51086302132](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51086302132) 专项、全量 126/126，失败/错误/跳过均为 0，Debug APK 和 Room v9 校验通过，21 表，identityHash ebab454d2ce88a16bbb91122b2e56658。
+- 已按用户授权发布 [GitHub 正式 Release v2.2](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/releases/tag/v2.2)，包名 com.aistudio.mouselab.krxpzm.v22，versionCode 3，与 2.1 隔离。默认离线，DeepSeek 可选，独立包不启用 Gemini。集中真机验收仍待执行。
+- 发布提交 652c0545885f941c0bd79269d310a2d6fe83f869，[CI 51219883599](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51219883599) 全量 126/126，0 失败、错误或跳过。Debug、Room v9、独立 Release 构建、签名及清单校验和发布均通过。APK SHA-256 为 a98f50456813e16764298c210b25bf25fa4c2792f7a193ea93590fd9a9deb716。
 - 本机未发现 Java / Android SDK36，Gradle 任务使用 Actions。本地 SQLite 3.49.1 内存库分别验证 v5/v6/v7/v8 到 v9 的列定义、旧值保留及新增字段默认值，未触碰真实数据。
-- 当前平台仅 Android 单机离线优先；Kotlin/Compose/Material3、Room SQLite、Gradle 9.3.1/AGP 9.1.1、JDK21、SDK36。2.1 正式版本独立包，2.2 独立安装；真机、正式签名/升级、真实数据副本与在线 AI 未验收。
+- 当前平台仅 Android 单机离线优先；Kotlin/Compose/Material3、Room SQLite、Gradle 9.3.1/AGP 9.1.1、JDK21、SDK36。2.1 正式版本独立包，2.2 独立安装；真机、覆盖升级、真实数据副本与在线 AI 未验收。
 ## 已完成的业务（代码级 CI）
 - 2.1 基础模块：小鼠档案/双编号、三视图笼位板、繁殖窝及离乳、周换笼单、六阶段基因鉴定、人工胶图、AI 确认写入、实验取材、数据中心及完整 ZIP 备份（21 表、附件 SHA256；旧 JSON 兼容）。真实数据不在 GitHub。
 - 2.2 第一阶段：出生数量默认6、步进；快捷出生登记数量/P日龄/MMDD 或 ISO，P0 出生当日，出生日期预览，未知日期/性别，死亡增量或剩余数、撤销死亡；连号起止/数量，记忆录入。
