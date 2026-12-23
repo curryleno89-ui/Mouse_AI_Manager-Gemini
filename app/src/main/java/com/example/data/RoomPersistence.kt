@@ -697,7 +697,8 @@ interface ColonyDao {
     suspend fun commitLitterNumbering(litterId: String, pups: List<MouseEntity>, audit: AuditLogEntity): Boolean {
         val litter = getLitterById(litterId) ?: return false
         val mice = getMice()
-        val existing = mice.count { normalizeLitterId(it.litterId) == litterId }
+        val key = normalizeLitterId(litter.id)
+        val existing = mice.count { normalizeLitterId(it.litterId) == key }
         if (pups.isEmpty() || pups.size > litter.birthCount - litter.deadCount - existing ||
             pups.any { pup -> mice.any { it.id == pup.id } }) return false
         upsertMice(pups)

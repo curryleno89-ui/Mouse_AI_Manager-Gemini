@@ -469,11 +469,15 @@ class MainViewModel(
         catch (e: Exception) { finished(e.localizedMessage ?: "记录已变化，请重新核对") }
     }
 
-    fun saveWeaningSheet(rows: List<com.example.data.SheetRow>) = launchWrite {
-        selectedWeaningSheet = repository.saveWeaningSheet(rows)
-        plannedLitters.removeAll { id -> rows.any { it.litterId == com.example.data.normalizeLitterId(id) } }
-        if (plannedLitters.isEmpty()) { plannedMale.clear(); plannedFemale.clear() }
-        _bannerNotice.value = "已保存，请从记录表逐窝回填"
+    fun saveWeaningSheet(rows: List<com.example.data.SheetRow>, finished: (String?) -> Unit) = viewModelScope.launch {
+        try {
+            selectedWeaningSheet = repository.saveWeaningSheet(rows)
+            val savedKeys = rows.map { it.litterId }.toSet()
+            plannedLitters.removeAll { com.example.data.normalizeLitterId(it) in savedKeys }
+            if (plannedLitters.isEmpty()) { plannedMale.clear(); plannedFemale.clear() }
+            finished(null)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { finished(e.localizedMessage ?: "保存失败，请核对已选窝") }
     }
     val plannedLitters = androidx.compose.runtime.mutableStateListOf<String>()
     val plannedMale = androidx.compose.runtime.mutableStateListOf<String>()

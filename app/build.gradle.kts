@@ -7,6 +7,7 @@ plugins {
 
 // The original application ID remains the default for upgrades with the original key.
 // The standalone release uses a new ID so Android can keep 2.0 and 2.1 installed.
+val weaningPreview = providers.gradleProperty("weaningPreview").orNull == "true"
 val standalone = providers.gradleProperty("mouselabStandalone").orNull == "true"
 val offlineOnly = providers.gradleProperty("mouselabOffline").orNull == "true"
 
@@ -45,6 +46,7 @@ android {
 
     buildTypes {
         debug {
+            if (weaningPreview) applicationIdSuffix = ".weaningtrial"
             signingConfig = signingConfigs.getByName("debugConfig")
         }
         release {
@@ -111,6 +113,9 @@ dependencies {
     implementation(libs.firebase.appcheck.debug)
     implementation(libs.firebase.appcheck.recaptcha)
 
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation("androidx.test:runner:1.6.2")
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

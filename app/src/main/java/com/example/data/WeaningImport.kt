@@ -19,6 +19,7 @@ fun prepareCards(sheet: WeaningSheet, cells: List<List<String>>, cages: List<Cag
         require(i !in sheet.receipts) { prefix + "此窝已建卡，请留空已完成行" }
         val litter = requireNotNull(litters.singleOrNull { normalizeLitterId(it.id) == original.litterId }) { prefix + "原窝不存在或不唯一" }
         val origin = requireNotNull(cages.singleOrNull { it.id == original.cageId }) { prefix + "原笼不存在" }
+        require(original.zone.isBlank() || origin.zone == original.zone) { prefix + "屏障分区已变化" }
         require(litter.birthDate == original.birth && litter.cageId == origin.id && sheetPosition(origin) == original.position) { prefix + "原窝或笼位已变化" }
         val local = cages.filter { it.zone == origin.zone }
         fun groups(offset: Int, sex: String): List<CardGroup> {

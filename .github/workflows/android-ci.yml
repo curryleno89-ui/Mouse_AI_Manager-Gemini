@@ -68,6 +68,15 @@ jobs:
             "client": [
               {
                 "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000002",
+                  "android_client_info": {
+                    "package_name": "com.aistudio.mouselab.krxpzm.weaningtrial"
+                  }
+                },
+                "api_key": [{"current_key": "CI_ONLY_NOT_A_REAL_API_KEY"}]
+              },
+              {
+                "client_info": {
                   "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
                   "android_client_info": {
                     "package_name": "com.aistudio.mouselab.krxpzm"
@@ -93,8 +102,8 @@ jobs:
       - name: Verify classification, AI, strain, backup and migration regressions
         run: ./gradlew --no-daemon :app:testDebugUnitTest --tests '*DirectMutationSafetyTest' --tests '*AiAssistantRegressionTest' --tests '*ColonyBackupTest' --tests '*StartupTabletTest' --tests '*GenotypingModuleTest'
 
-      - name: Verify native PDF generation and selected-page printing on Android
-        if: contains(github.event.head_commit.message, '[verify-pdf]')
+      - name: Verify weaning screen and native PDF generation on Android
+        if: contains(github.event.head_commit.message, '[verify-pdf]') || contains(github.event.head_commit.message, '[verify-weaning]')
         timeout-minutes: 15
         shell: bash
         run: |
@@ -155,7 +164,18 @@ jobs:
           PY
 
       - name: Build debug APK after tests pass
-        run: ./gradlew --no-daemon --stacktrace :app:assembleDebug
+        env:
+          WEANING_PREVIEW: ${{ contains(github.event.head_commit.message, '[verify-weaning]') }}
+        run: |
+          if [ "$WEANING_PREVIEW" = true ]; then
+            mkdir -p app/src/debug/res/values
+            echo '<resources><string name="app_name">MouseLab 选窝测试</string></resources>' > app/src/debug/res/values/weaning_trial.xml
+            ./gradlew --no-daemon --stacktrace -PweaningPreview=true -PmouselabOffline=true :app:assembleDebug
+            "$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)" dump badging app/build/outputs/apk/debug/app-debug.apk > "$RUNNER_TEMP/trial.txt"
+            grep -F "package: name='com.aistudio.mouselab.krxpzm.weaningtrial'" "$RUNNER_TEMP/trial.txt"
+          else
+            ./gradlew --no-daemon --stacktrace :app:assembleDebug
+          fi
 
 
       - name: Verify Room schema compatibility

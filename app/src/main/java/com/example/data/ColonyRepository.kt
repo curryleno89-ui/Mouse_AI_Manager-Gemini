@@ -940,13 +940,39 @@ class ColonyRepository(
         }
     }
 
+    // A sheet stores the display key. Old backups can retain a prefixed Room primary key.
+    private fun Map<String, List<LitterEntity>>.uniqueLitter(key: String): LitterEntity {
+        val matches = get(key).orEmpty()
+        require(matches.isNotEmpty()) { "窝 L$key 已不存在或已改号，请移除此窝后重新选择" }
+        require(matches.size == 1) { "窝 L$key 对应多条记录，请先核对窝号" }
+        return matches.single()
+    }
+
+    private fun checkSheetRow(row: SheetRow, current: LitterEntity, cages: Map<String, Cage>) {
+        val name = "窝 L" + row.litterId
+        require(current.cageId == row.cageId) {
+            name + " 已从 " + row.position + " 移至 " +
+                (cages[current.cageId]?.let(CageIdentity::qualified) ?: current.cageId)
+        }
+        require(current.birthDate == row.birth) { name + " 出生日期已变化，请核对 " + current.birthDate }
+        val cage = cages[row.cageId]
+        require(row.zone.isBlank() || row.zone == cage?.zone) { name + " 原分区或笼位已变化，请核对 " + row.zone }
+        val position = cage?.let(::sheetPosition) ?: row.cageId
+        require(position == row.position) { name + " 原笼位置已从 " + row.position + " 变为 " + position }
+    }
+
     suspend fun saveWeaningSheet(rows: List<SheetRow>): String = protectedWrite {
-        require(rows.isNotEmpty() && rows.distinctBy { it.litterId }.size == rows.size) { "请选择不同的窝" }
+        require(rows.isNotEmpty()) { "请先选择窝" }
         val cages = dao.getCages().associate { it.id to it.toDomain() }
+        val litters = dao.getLitters().groupBy { normalizeLitterId(it.id) }
+        val numbered = dao.getMice().groupingBy { normalizeLitterId(it.litterId) }.eachCount()
+        val seen = mutableSetOf<String>()
         rows.forEach { row ->
-            val current = dao.getLitterById(row.litterId)
-            require(current != null && current.cageId == row.cageId && current.birthDate == row.birth &&
-                (cages[row.cageId]?.let(::sheetPosition) ?: row.cageId) == row.position) { "窝或笼位已变化，请重新选窝" }
+            val id = row.litterId
+            require(seen.add(id)) { "窝 L$id 重复，请核对窝号" }
+            val current = litters.uniqueLitter(id)
+            checkSheetRow(row, current, cages)
+            require(current.birthCount - current.deadCount > (numbered[id] ?: 0)) { "窝 L$id 已无待离乳小鼠" }
         }
         val same = weaningSheets(dao.getAuditLogs().map { it.toDomain() }).firstOrNull {
             it.rows == rows && it.receipts.isEmpty()
@@ -970,8 +996,8 @@ class ColonyRepository(
             val index = sheet.rows.indexOfFirst { it.litterId == normalizeLitterId(litter.id) }
             require(index >= 0 && index !in sheet.receipts && eventType == ActionType.WEAN_LITTER) { "该窝不在此表或已回填" }
             val row = sheet.rows[index]
-            val current = dao.getLitterById(row.litterId)
-            require(current != null && current.birthDate == row.birth && current.cageId == row.cageId) { "原窝已变化，请核对" }
+            val current = dao.getLitters().groupBy { normalizeLitterId(it.id) }.uniqueLitter(row.litterId)
+            checkSheetRow(row, current, dao.getCages().associate { it.id to it.toDomain() })
             sheet.receiptId(index)
         }
         weanLitterInternal(litter, pups, eventType, operatorPrompt, ::allocateNextMouseIdsLocked, receipt)
@@ -982,7 +1008,9 @@ class ColonyRepository(
         allocate: suspend (Int) -> List<String>, receipt: String? = null
     ): AuditLog? {
         val normLitterId = normalizeLitterId(litter.id)
-        val currentLitter = dao.getLitterById(normLitterId) ?: return null
+        val matches = dao.getLitters().groupBy { normalizeLitterId(it.id) }
+        if (normLitterId !in matches) return null
+        val currentLitter = matches.uniqueLitter(normLitterId)
         val existing = dao.getMice().count { normalizeLitterId(it.litterId) == normLitterId }
         if (pups.isEmpty() || pups.size > currentLitter.birthCount - currentLitter.deadCount - existing ||
             pups.any { it.targetCage.isBlank() || it.gender !in listOf(MouseGender.M, MouseGender.F, MouseGender.UNKNOWN) }) return null
@@ -1015,7 +1043,7 @@ class ColonyRepository(
             operatorPrompt = operatorPrompt
         )
         val saved = if (receipt == null) audit else audit.copy(id = receipt)
-        return if (dao.commitLitterNumbering(normLitterId, created, AuditLogEntity.fromDomain(saved))) saved else null
+        return if (dao.commitLitterNumbering(currentLitter.id, created, AuditLogEntity.fromDomain(saved))) saved else null
     }
 
     // ==================== Legacy Genotype Tests & Primers ====================

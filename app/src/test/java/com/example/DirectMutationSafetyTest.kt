@@ -425,4 +425,51 @@ class DirectMutationSafetyTest {
         assertTrue(runCatching { repo.importWeaningCards(plan) }.isFailure)
         assertEquals(before.size + 8, dao.getMice().size)
     }
+
+    @Test fun prefixedLitterKeysWorkAcrossSelectionImportAndManualEntry() = runBlocking {
+        val dao = db.colonyDao()
+        val cage = repo.createCage(Cage(id = "QX5", rackCode = "1", zone = dao.getSettings()!!.defaultZone))
+        val legacy = Litter(id = "L0019", cageId = cage.id, birthCount = 3, birthDate = "2026-12-01")
+        val other = legacy.copy(id = "LITTER-0020")
+        listOf(legacy, other).forEach { dao.upsertLitter(LitterEntity.fromDomain(it)) }
+        val rows = sheetRows(listOf(legacy, other), listOf(cage))
+        val id = repo.saveWeaningSheet(rows)
+        suspend fun sheet() = weaningSheets(dao.getAuditLogs().map { it.toDomain() }).single { it.id == id }
+        val spec = ColonyRepository.PupWeanSpec("01", MouseGender.F, CageIdentity.explicit(cage.id))
+        assertNotNull(repo.weanLitterDetailed(legacy, listOf(spec), sheetId = id))
+        val cells = listOf(listOf("L0019", "1-QX-5", "", "", "", ""),
+            listOf("L0020", "1-QX-5", "1-QX-5", "007-008", "", ""))
+        val plan = prepareCards(sheet(), cells, listOf(cage), listOf(legacy, other), emptyList())
+        assertEquals(2, repo.importWeaningCards(plan).size)
+        assertEquals(3, sheet().mice.size)
+        assertNotNull(dao.getLitterById("LITTER-0020"))
+        assertNull(dao.getLitterById("0020"))
+        assertNull(repo.weanLitterDetailed(other, listOf(spec, spec)))
+    }
+
+    @Test fun conflictsIdentifyTheAffectedLitterWithoutWritingPartialSheets() = runBlocking {
+        val dao = db.colonyDao()
+        val cage = repo.createCage(Cage(id = "QT3", rackCode = "1", zone = dao.getSettings()!!.defaultZone))
+        val lit = Litter(id = "L0008", cageId = cage.id, birthCount = 3, birthDate = "2026-12-01")
+        dao.upsertLitter(LitterEntity.fromDomain(lit))
+        val row = sheetRows(listOf(lit), listOf(cage)).single()
+        suspend fun rejected(r: SheetRow, reason: String) {
+            val message = runCatching { repo.saveWeaningSheet(listOf(r)) }.exceptionOrNull()?.message.orEmpty()
+            assertTrue(message, "L0008" in message && reason in message)
+        }
+        rejected(row.copy(birth = ""), "出生日期")
+        rejected(row.copy(position = "1-QT-4"), "原笼位置")
+        rejected(row.copy(zone = "其他"), "分区")
+        rejected(row.copy(cageId = "other"), "移至")
+        dao.upsertLitter(LitterEntity.fromDomain(lit.copy(id = "0008")))
+        rejected(row, "多条")
+        assertTrue(weaningSheets(dao.getAuditLogs().map { it.toDomain() }).isEmpty())
+    }
+
+    @Test fun sameRackNumbersInDifferentZonesRemainSeparate() {
+        val cages = listOf(Cage("C1", rackCode = "2", zone = "东"), Cage("C2", rackCode = "2", zone = "西"))
+        val groups = groupedLitters(listOf(Litter("005", "C1"), Litter("006", "C2"), Litter("003", "C1")), cages.associateBy { it.id })
+        assertEquals(2, groups.size)
+        assertEquals(listOf("005", "003"), groups.first { it.first.zone == "东" }.second.map { it.id })
+    }
 }

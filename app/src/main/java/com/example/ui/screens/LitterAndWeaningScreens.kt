@@ -1,6 +1,12 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,7 +47,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -434,140 +439,164 @@ fun WeaningAssistantScreen(
     var showToeCalc by remember { mutableStateOf(false) }
     var activeWeanLitter by remember { mutableStateOf<Litter?>(null) }
 
-    val outstanding = remember(colony.auditLogs) {
-        com.example.data.weaningSheets(colony.auditLogs).flatMap { sheet ->
+    val cages = remember(colony.cages) { colony.cages.associateBy { it.id } }
+    val saved = remember(colony.auditLogs, cages, selectedZone) {
+        com.example.data.weaningSheets(colony.auditLogs).filter { sheet ->
+            selectedZone == "全部分区" || sheet.rows.any { row ->
+                row.zone.ifBlank { cages[row.cageId]?.zone.orEmpty() } == selectedZone
+            }
+        }
+    }
+    val outstanding = remember(saved) {
+        saved.flatMap { sheet ->
             sheet.rows.mapIndexedNotNull { index, row ->
                 if (index in sheet.receipts) null else row.litterId to sheet.id
             }
         }.groupBy({ it.first }, { it.second })
     }
     var editingSheet by remember { mutableStateOf<String?>(null) }
-    var mapMode by remember { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var review by rememberSaveable(selectedZone) { mutableStateOf(false) }
     val selected = viewModel.plannedLitters
     val pendingLitters = remember(colony.litters, selectedZone) {
         colony.litters.filter {
-            (selectedZone == "全部分区" || it.zone == selectedZone) &&
-                it.status != LitterStatus.COMPLETE &&
-                it.status != LitterStatus.TERMINATED &&
-                it.count > 0
-        }.sortedByDescending { ageInDays(it.birthDate) ?: 0 }
+            (selectedZone == "全部分区" || it.zone == selectedZone) && it.count > 0
+        }.sortedBy { it.birthDate.ifBlank { "9999" } }
     }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(if (isFullscreen) 10.dp else 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+    val queue = pendingLitters.filter { it.id in selected }
+    val groups = remember(pendingLitters, cages) { groupedLitters(pendingLitters, cages) }
+    var rackFilter by remember(selectedZone) { mutableStateOf<WeaningRack?>(null) }
+    val rack = rackFilter?.takeIf { chosen -> groups.any { it.first == chosen } }
+    var dueOnly by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val mapState = rememberLazyListState()
+    LaunchedEffect(selectedZone, rack, dueOnly) {
+        listState.scrollToItem(0)
+        mapState.scrollToItem(0)
+    }
+    LaunchedEffect(showToeCalc) {
+        if (showToeCalc) listState.scrollToItem(0)
+    }
+    androidx.activity.compose.BackHandler(enabled = review) { review = false }
+    if (review) {
+        PlanReview(colony, queue, viewModel, back = { review = false }, saved = {
+            review = false
+            tab = 2
+        })
+    } else Column(Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = tab) {
+            listOf("选窝", "笼架地图", "记录表").forEachIndexed { index, name ->
+                Tab(selected = tab == index, onClick = { tab = index }, text = { Text(name) },
+                    modifier = Modifier.testTag("weaning_tab_" + index))
+            }
+        }
+        if (tab == 2) {
+            SavedWeaningSheets(colony, pendingLitters, viewModel, saved, onGenotyping) { l, id ->
+                editingSheet = id
+                activeWeanLitter = l
+            }
+        } else {
+            LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                item { FilterChip(rack == null, { rackFilter = null }, { Text("全部架") }) }
+                item { FilterChip(dueOnly, { dueOnly = !dueOnly }, { Text("满21天") }) }
+                items(groups) { (where, _) ->
+                    FilterChip(rack == where, { rackFilter = where }, {
+                        Text(if (selectedZone == "全部分区") where.title else where.name + "号架")
+                    })
+                }
+            }
+            val visible = groups.filter { rack == null || it.first == rack }.mapNotNull { (where, group) ->
+                val shown = if (dueOnly) group.filter { (ageInDays(it.birthDate) ?: -1) >= 21 } else group
+                if (shown.isEmpty()) null else where to shown
+            }
+            LazyColumn(
+                state = if (tab == 0) listState else mapState,
+                modifier = Modifier.weight(1f).fillMaxWidth().testTag("weaning_candidates"),
+                contentPadding = PaddingValues(if (isFullscreen) 8.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("剪尾离乳 (${pendingLitters.size}窝)", style = MaterialTheme.typography.titleMedium)
-                    Text("PND 21天分笼窗口，支持逐只核对性别、笼位与基因型", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                if (showToeCalc) item {
+                    ToeClippingCalculatorCard(defaultPrefix = "", onApplyId = { calcId, code ->
+                        viewModel.showNotice("剪趾编号已推算：" + calcId + "（物理码 #" + code + "）")
+                    })
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(
-                        onClick = { showToeCalc = !showToeCalc },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("toggle_weaning_toe_calc")
-                    ) {
-                        Text(if (showToeCalc) "收起剪趾器" else "剪趾推算")
+                if (visible.isEmpty()) item {
+                    EmptyStateCard(title = "当前筛选下没有待离乳的窝",
+                        subtitle = "可切换分区、笼架或日龄筛选。", icon = Icons.Rounded.CheckCircle)
+                }
+                visible.forEach { (where, group) ->
+                    item {
+                        val all = group.all { it.id in selected }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(where.title + " · " + group.size + "窝", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                            TextButton({
+                                val ids = group.map { it.id }
+                                if (all) selected.removeAll(ids.toSet()) else selected.addAll(ids.filterNot { it in selected })
+                            }) { Text(if (all) "取消本组" else "全选本组") }
+                        }
                     }
-                    if (onToggleFullscreen != null) {
-                        FullscreenToggleButton(
-                            isFullscreen = isFullscreen,
-                            onToggle = onToggleFullscreen,
-                            testTag = "weaning_fullscreen_btn"
-                        )
-                    }
-                }
-            }
-        }
-
-        if (showToeCalc) {
-            item {
-                ToeClippingCalculatorCard(defaultPrefix = "", onApplyId = { calcId, code ->
-                    viewModel.showNotice("剪趾编号已推算：$calcId（物理码 #$code）")
-                })
-            }
-        }
-
-        item {
-            if (viewModel.weanedIds.isNotEmpty()) {
-                Button(onClick = { viewModel.selectedWeaningSheet = null; viewModel.openWeanedSelection = true; onGenotyping() }) {
-                    Text("带入本次离乳记录 · 前往新建鉴定")
-                }
-            }
-            WeaningPlan(colony, pendingLitters, viewModel, mapMode, { mapMode = !mapMode }, onGenotyping) { l, id -> editingSheet = id; activeWeanLitter = l }
-        }
-        if (pendingLitters.isEmpty()) {
-            item {
-                EmptyStateCard(
-                    title = "当前没有待离乳的幼鼠窝",
-                    subtitle = "所有存活窝均已完成离乳建档。",
-                    icon = Icons.Rounded.CheckCircle
-                )
-            }
-        } else if (!mapMode) {
-            items(pendingLitters, key = { it.id }) { lit ->
-                val knownAge = ageInDays(lit.birthDate)
-                val age = knownAge ?: 0
-                val progress = (age / 21f).coerceIn(0f, 1f)
-                val urgencyColor = when {
-                    age >= 21 -> RoseError
-                    age >= 18 -> AmberAccent
-                    else -> EmeraldAccent
-                }
-                val urgencyLabel = when {
-                    knownAge == null -> "出生日期待核对"
-                    age >= 21 -> "已满 ${age} 天 · 建议立即分笼"
-                    age >= 18 -> "已达 ${age} 天 · 进入离乳窗口"
-                    else -> "生后 ${age} 天（距21天还差 ${21 - age} 天）"
-                }
-
-                ElevatedCard(
-                    colors = CardDefaults.elevatedCardColors(containerColor = SlateSurfaceContainer),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(colony.cages.find { it.id == lit.cageId }?.let(CageIdentity::qualified) ?: lit.cageId)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            androidx.compose.material3.Checkbox(lit.id in selected, { if (it) selected.add(lit.id) else selected.remove(lit.id) })
-                            Text(litterLabel(lit.id) + " · " + lit.count + "只", Modifier.weight(1f))
-                            val matches = outstanding[com.example.data.normalizeLitterId(lit.id)].orEmpty()
-                            Button(
-                                onClick = {
+                    if (tab == 1) {
+                        item { key(where) { WeaningRackMap(where, group, cages, colony, selected) } }
+                    } else items(group, key = { it.id }) { lit ->
+                        val days = ageInDays(lit.birthDate)
+                        val checked = lit.id in selected
+                        val matches = outstanding[com.example.data.normalizeLitterId(lit.id)].orEmpty()
+                        val color = when {
+                            days == null -> TextSecondary
+                            days >= 21 -> RoseError
+                            days >= 18 -> AmberAccent
+                            else -> EmeraldAccent
+                        }
+                        Surface(
+                            color = if (checked) MaterialTheme.colorScheme.primaryContainer else SlateSurfaceContainer,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                if (!selected.remove(lit.id)) selected.add(lit.id)
+                            }.testTag("pick_weaning_" + lit.id)
+                        ) {
+                            Row(Modifier.padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.Checkbox(checked, { if (it) selected.add(lit.id) else selected.remove(lit.id) })
+                                Column(Modifier.weight(1f)) {
+                                    Text(litterLabel(lit.id) + " · " + CageIdentity.labelFor(colony.cages, lit.cageId) + " · " + lit.count + "只",
+                                        style = MaterialTheme.typography.titleSmall)
+                                    val age = when {
+                                        days == null -> "待核对"
+                                        days > 21 -> "P" + days + " 超龄"
+                                        days == 21 -> "P21 到龄"
+                                        else -> "P" + days + " 未到龄"
+                                    }
+                                    Text(lit.birthDate + " · " + age, style = MaterialTheme.typography.labelSmall, color = color)
+                                }
+                                TextButton(onClick = {
                                     if (matches.size > 1) {
-                                        viewModel.showNotice("此窝对应多张记录表，请在上方选择原表回填")
+                                        tab = 2
+                                        viewModel.showNotice("此窝对应多张记录表，请选择原表回填")
                                     } else {
                                         editingSheet = matches.singleOrNull()
                                         activeWeanLitter = lit
                                     }
-                                },
-                                modifier = Modifier.heightIn(min = 44.dp).testTag("wean_litter_${lit.id}")
-                            ) {
-                                Text(if (matches.isEmpty()) "执行离乳建卡" else "按表回填")
+                                }, modifier = Modifier.testTag("wean_litter_" + lit.id)) {
+                                    Text(if (matches.isEmpty()) "建卡" else "回填")
+                                }
                             }
-                        }
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            color = urgencyColor,
-                            trackColor = SlateSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().height(6.dp)
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(urgencyLabel, style = MaterialTheme.typography.labelSmall, color = urgencyColor, fontWeight = FontWeight.SemiBold)
-                            Text("出生 ${lit.birthDate} · ${lit.zone}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                         }
                     }
                 }
+            }
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("已选 " + queue.size + " 窝", style = MaterialTheme.typography.titleSmall)
+                    Text("待离乳 " + queue.sumOf { it.count } + " 只", style = MaterialTheme.typography.labelSmall)
+                }
+                TextButton({ showToeCalc = !showToeCalc
+                    if (showToeCalc) tab = 0
+                }, modifier = Modifier.testTag("toggle_weaning_toe_calc")) { Text(if (showToeCalc) "收起" else "剪趾推算") }
+                if (onToggleFullscreen != null) FullscreenToggleButton(isFullscreen = isFullscreen,
+                    onToggle = onToggleFullscreen, testTag = "weaning_fullscreen_btn")
+                Button({ review = true }, enabled = queue.isNotEmpty(), modifier = Modifier.testTag("review_weaning")) { Text("核对已选") }
             }
         }
     }
