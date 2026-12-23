@@ -38,6 +38,9 @@ jobs:
       - name: Ensure Android SDK 36 is installed
         shell: bash
         run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           if [ ! -d "$ANDROID_HOME/platforms/android-36" ]; then
             sdkmanager "platforms;android-36"
           fi
@@ -98,8 +101,8 @@ jobs:
           set -euo pipefail
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
-          sdkmanager "emulator" "system-images;android-35;default;x86_64"
-          echo no | avdmanager create avd -n paper -k "system-images;android-35;default;x86_64"
+          sdkmanager "system-images;android-35;default;x86_64"
+          avdmanager create avd -n paper -k "system-images;android-35;default;x86_64" --device pixel_5
           "$ANDROID_HOME/emulator/emulator" -avd paper -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           emulator_pid=$!
           trap 'kill "$emulator_pid" || true' EXIT
