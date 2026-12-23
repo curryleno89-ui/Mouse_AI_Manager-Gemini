@@ -209,10 +209,10 @@ jobs:
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/mouselab-v22-local' && contains(github.event.head_commit.message, '[publish-v2.2]') }}
         shell: bash
         env:
-          KEYSTORE_B64: ${{ secrets.MOUSELAB_V21_KEYSTORE_BASE64 }}
-          MOUSELAB_SIGNING_STORE_PASSWORD: ${{ secrets.MOUSELAB_V21_KEYSTORE_PASSWORD }}
-          MOUSELAB_SIGNING_KEY_ALIAS: ${{ secrets.MOUSELAB_V21_KEY_ALIAS }}
-          MOUSELAB_SIGNING_KEY_PASSWORD: ${{ secrets.MOUSELAB_V21_KEY_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.MOUSELAB_V22_KEYSTORE_BASE64 }}
+          MOUSELAB_SIGNING_STORE_PASSWORD: ${{ secrets.MOUSELAB_V22_KEYSTORE_PASSWORD }}
+          MOUSELAB_SIGNING_KEY_ALIAS: ${{ secrets.MOUSELAB_V22_KEY_ALIAS }}
+          MOUSELAB_SIGNING_KEY_PASSWORD: ${{ secrets.MOUSELAB_V22_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           missing=0
@@ -246,6 +246,8 @@ jobs:
           if grep -E 'READ_EXTERNAL_STORAGE|READ_MEDIA_' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           mkdir -p release-artifacts
           grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/certificate.txt" > release-artifacts/certificate-sha256.txt
+          test "$(wc -l < release-artifacts/certificate-sha256.txt)" -eq 1
+          grep -Fxi 'Signer #1 certificate SHA-256 digest: a610652eef8c43c24b7f43290bb33afb51126e19d95778f6dca5903149614bd2' release-artifacts/certificate-sha256.txt
           cp "$apk" release-artifacts/MouseLab-AI-2.2-standalone.apk
           cp "$RUNNER_TEMP/badging.txt" release-artifacts/manifest.txt
           cd release-artifacts

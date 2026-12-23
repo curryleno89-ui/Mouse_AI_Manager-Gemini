@@ -35,10 +35,11 @@ android {
             keyPassword = "android"
         }
         create("standaloneRelease") {
-            storeFile = file(System.getenv("MOUSELAB_SIGNING_STORE") ?: "${rootDir}/debug.keystore")
-            storePassword = System.getenv("MOUSELAB_SIGNING_STORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
-            keyAlias = System.getenv("MOUSELAB_SIGNING_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "androiddebugkey"
-            keyPassword = System.getenv("MOUSELAB_SIGNING_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
+            storeFile = System.getenv("MOUSELAB_SIGNING_STORE")?.let { file(it) }
+            storeType = "JKS"
+            storePassword = System.getenv("MOUSELAB_SIGNING_STORE_PASSWORD")
+            keyAlias = System.getenv("MOUSELAB_SIGNING_KEY_ALIAS")
+            keyPassword = System.getenv("MOUSELAB_SIGNING_KEY_PASSWORD")
         }
     }
 
@@ -48,7 +49,11 @@ android {
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName(if (standalone) "standaloneRelease" else "debugConfig")
+            if (standalone && !System.getenv("MOUSELAB_SIGNING_STORE").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("standaloneRelease")
+            } else if (!standalone) {
+                signingConfig = signingConfigs.getByName("debugConfig")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

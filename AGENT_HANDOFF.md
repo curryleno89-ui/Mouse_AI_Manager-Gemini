@@ -1,7 +1,7 @@
 # AGENT_HANDOFF.md — 当前交接（2.2 第六阶段 · 待集中验收）
 ## 现状
 - 用户已单独授权从开发分支发布 GitHub 正式 Release v2.2，包名 com.aistudio.mouselab.krxpzm.v22，versionCode 3，与 2.1 隔离。默认离线，DeepSeek 可选，独立包不启用 Gemini。集中真机验收仍待执行。
-- [CI 51101253717](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51101253717) 7e5e366 全量 126/126、Debug APK 与 Room v9 通过。用户指定沿用已有密钥，缺少签名配置时禁止发布，不用临时密钥替代。以 GitHub Release 标签和附件核实正式发布状态。
+- [CI 51101253717](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51101253717) 7e5e366 全量 126/126、Debug APK 与 Room v9 通过。原有密钥不可用后，按用户授权生成专用长期 JKS。以 GitHub Release 标签和附件核实正式发布状态。
 - GitHub curryleno89-ui/Mouse_AI_Manager-Gemini。新分支 feature/mouselab-v22-local 从第三阶段验收归档提交 a4d29d31068c5df7ad1ff2a3b58e09d037514d21 创建；老分支 feature/chatgpt-v22-feedback-2026-12-22 的后续第四阶段试做未纳入本分支，保留不改。
 - 最新业务 SHA 51eb0cca2ed3324ebc971dd479983caeed23a414，[CI 51086302132](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51086302132) 专项、全量 126/126，失败/错误/跳过均为 0，Debug APK 和 Room v9 校验通过，21 表，identityHash ebab454d2ce88a16bbb91122b2e56658。
 - 本机未发现 Java / Android SDK36，Gradle 任务使用 Actions。本地 SQLite 3.49.1 内存库分别验证 v5/v6/v7/v8 到 v9 的列定义、旧值保留及新增字段默认值，未触碰真实数据。
@@ -16,6 +16,9 @@
 - 第五阶段：[AI 助手](docs/AI_ASSISTANT.md) 默认离线，源笼与同名跨架消歧，分区候选提示，确认事务复核，Gemini 和单次密钥 DeepSeek 可选。未更改数据库版本。
 - 第五阶段业务 SHA 05e47a063d1f5c9f02db48b810b0cf15ffa99157，[CI 51081762229](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51081762229) 专项通过，全量 119/119，失败/错误/跳过均为 0；Debug APK、Room v7 校验成功，未构建正式版。Windows 无 Java/SDK36，使用 Actions。在线仅验证请求结构与模拟响应，未发送真实请求。
 - 第六阶段：[分类词表](docs/MOUSE_CLASSIFICATION.md)。v8 存用途、生长阶段，v9 增繁殖分类、后续实验，基因型沿用原档案。建卡、连号、详情、大盘组合筛选、板图批改、平铺 CSV 和完整备份已接入。入口 data/MouseClassification.kt、ui/components/ClassificationFields.kt、ui/screens/MouseDashboardScreen.kt。
+## 2.2 签名与升级
+- 必须复用项目外 %USERPROFILE%\MouseLabSigning\v22\MouseLab-AI-2.2.jks 和别名 mouselab-v22，证书有效至 2066-12-23。保持独立包名不变，升级递增 versionCode。证书 SHA-256 及四个 MOUSELAB_V22_* Actions Secrets 名称见 AGENTS.md。
+- STORE.dpapi、KEY.dpapi 仅供该 Windows 用户本机解密，需另做离线加密备份。严禁提交或输出私钥、Base64、密码。缺少配置或证书不符时停发，不降级到临时签名。
 ## 入口与工作方法
 - MainActivity → ui/MainViewModel.kt → data/ColonyRepository.kt → RoomPersistence.kt、GenotypingPersistence.kt；Models.kt、GenotypingModels.kt 领域模型；GenotypingRepositorySupport.kt 鉴定服务；ColonyBackupStore.kt 备份。
 - ui/components/Modals.kt（建卡及批录/详情），EntryFields.kt（通用录入），ui/screens/BoardBatchDialog.kt（批量预览），GenotypingLibraryAndBatchTabs.kt 等鉴定页面；遵循已有架构并先搜索实际签名。SeedData.kt 当前预置 ErbB4-flox、Villin-Cre，不猜测其他方案。

@@ -20,3 +20,9 @@ local.properties
 .build-outputs/
 .aistudio/
 
+# Never track Android release key material or Windows password envelopes.
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.dpapi

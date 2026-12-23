@@ -16,3 +16,8 @@
 - AI 写操作必须通过 PendingConfirmation 及人工确认链路；禁止猜测、自动判读胶图或自动处置动物。鉴定结果独立位点、版本快照，人工确认前不得改写基因型；冲突须拦截并人工选择；未测不得当阴性。
 - 保留现有 Android 权限边界：Photo Picker 零权限，不新增 READ_EXTERNAL_STORAGE/READ_MEDIA_*。保留 metadata.json 的 MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API；不擅自改签名配置。
 - 持久化品系库必须纳入备份/恢复范围，不能仅靠临时 UI 状态或未备份的独立偏好作为唯一数据来源。详细第四阶段规则见专项文档。若方案涉及数据库 schema，按迁移红线验收。
+
+## 2.2 正式签名管理
+- 用户已单独授权 GitHub Release v2.2。独立包 com.aistudio.mouselab.krxpzm.v22 从 versionCode 3 起，后续覆盖升级必须保留包名、同一私钥并递增 versionCode。不得重建、替换签名或使用临时/调试密钥发布。后续发布需另行授权。
+- Windows 签名库位于项目外 %USERPROFILE%\MouseLabSigning\v22\MouseLab-AI-2.2.jks，别名 mouselab-v22。证书有效至 2066-12-23，公开证书 SHA-256 为 a610652eef8c43c24b7f43290bb33afb51126e19d95778f6dca5903149614bd2。签名库和两项密码需另做受控的离线加密备份，不能仅依赖当前账户 DPAPI 文件。
+- 只通过 GitHub Actions 仓库 Secrets 管理 MOUSELAB_V22_KEYSTORE_BASE64、MOUSELAB_V22_KEYSTORE_PASSWORD、MOUSELAB_V22_KEY_ALIAS、MOUSELAB_V22_KEY_PASSWORD。禁止将密钥文件、Base64、密码或 DPAPI 文件写入仓库、聊天、构建日志和制品。CI 在临时目录解码、结束清理，签名、包名、版本、证书指纹及非调试标记全部通过方可发布。不得影响 2.1。
