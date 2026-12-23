@@ -453,6 +453,8 @@ class MainViewModel(
         _bannerNotice.value = "已删除窝记录 $litterId"
     }
 
+    val weanedIds = androidx.compose.runtime.mutableStateListOf<String>()
+    var openWeanedSelection = false
     val plannedLitters = androidx.compose.runtime.mutableStateListOf<String>()
     val plannedMale = androidx.compose.runtime.mutableStateListOf<String>()
     val plannedFemale = androidx.compose.runtime.mutableStateListOf<String>()
@@ -461,6 +463,7 @@ class MainViewModel(
     fun weanLitterDetailed(litter: Litter, pups: List<ColonyRepository.PupWeanSpec>, eventType: String = com.example.data.ActionType.WEAN_LITTER) = launchWrite {
         val log = repository.weanLitterDetailed(litter, pups, eventType)
         if (log != null) {
+            weanedIds.addAll(log.targetMice)
             plannedLitters.remove(litter.id)
             if (plannedLitters.isEmpty()) { plannedMale.clear(); plannedFemale.clear() }
         }
@@ -564,7 +567,7 @@ class MainViewModel(
     }
 
     fun addSamplesToBatch(batchId: String, mouseIds: List<String>, geneIds: List<String>) = viewModelScope.launch {
-        val added = repository.genotyping?.addSamplesToBatch(batchId, mouseIds, geneIds).orEmpty()
+        val added = repository.genotyping?.addSamplesToBatch(batchId, mouseIds, geneIds, alreadyClipped = true).orEmpty()
         _bannerNotice.value = if (added.isNotEmpty()) {
             "已追加 ${added.size} 只样本（编号 ${added.minOf { it.sampleNumber }}..${added.maxOf { it.sampleNumber }}）"
         } else {

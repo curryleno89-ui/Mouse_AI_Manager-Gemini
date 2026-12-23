@@ -337,4 +337,21 @@ class DirectMutationSafetyTest {
         assertEquals(1, csv.count { it == '\uFEFF' })
         assertTrue("&lt;A&amp;B&gt;" in weaningHtml(listOf(listOf("<A&B>"))))
     }
+
+    @Test fun clippedSelectionAndSummaryKeepDistinctIdentities() = runBlocking {
+        val service = requireNotNull(repo.genotyping)
+        val a = repo.saveMouse(Mouse(toeId = "007", cageId = "A1"), true)
+        val b = repo.saveMouse(Mouse(toeId = "007", cageId = "A2"), true)
+        val (batch, samples) = service.createBatchWithSamples(name = "session", selectedMouseIds = listOf(a.id),
+            selectedGeneIds = listOf("gene_erbb4_flox"), alreadyClipped = true)
+        val all = samples + service.addSamplesToBatch(batch.id, listOf(b.id), alreadyClipped = true)
+        assertEquals(2, all.size)
+        assertTrue(all.all { it.clipStatus == GenotypingStatuses.CLIP_CLIPPED && it.clippedAt.isNotBlank() })
+        val result = PCRInterpretation(batchId = batch.id, geneName = "fixture", sampleNumber = 1, resultValue = "manual", notes = "weak")
+        val report = experimentRecord(ColonySnapshot(genotypingSamples = all, pcrInterpretations = listOf(
+            result, result.copy(batchId = "another", resultValue = "outside"))), batch)
+        assertTrue(a.id in report && b.id in report && "007" in report)
+        assertTrue("1(weak)" in report && "outside" !in report)
+        assertEquals(a.genotype, db.colonyDao().getMouseById(a.id)?.genotype)
+    }
 }

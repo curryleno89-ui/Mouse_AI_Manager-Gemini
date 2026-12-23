@@ -4,6 +4,8 @@ import android.print.PrintManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -26,27 +28,32 @@ internal fun WeaningPlan(colony: ColonySnapshot, pending: List<Litter>, vm: Main
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedButton(toggle) { Text(if (map) "切换窝列表" else "按笼架选窝") }
         if (map) {
-            Text("按架显示有待离乳窝的笼位 · 同笼可分窝选择")
-            pending.groupBy { l -> cages[l.cageId]?.let { it.zone + " / " + CageIdentity.rack(it) + "号架" } ?: l.zone }
-                .forEach { (rack, group) ->
-                    Text(rack)
-                    group.sortedBy { cages[it.cageId]?.let(CageIdentity::display) ?: it.cageId }.chunked(3).forEach { line ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            line.forEach { l ->
-                                val days = ageInDays(l.birthDate)
-                                val status = when {
-                                    days == null -> "待核对"
-                                    days > 21 -> "超龄"
-                                    days == 21 -> "到龄"
-                                    else -> "未到龄"
+            Text("按架查看 · 红色到龄或超龄 · 同笼可分窝选择")
+            pending.groupBy { l -> cages[l.cageId]?.let { it.zone to CageIdentity.rack(it) } ?: (l.zone to "其他") }
+                .forEach { (key, group) ->
+                    val (zone, rack) = key
+                    val grid = CageLayoutHelper.buildRackGrid(zone, rack)
+                    val bySlot = group.groupBy { l ->
+                        CageIdentity.slotKey(cages[l.cageId]?.let(CageIdentity::display) ?: l.cageId, rack)
+                    }
+                    Text(grid.title)
+                    val slots = grid.rows.indices.map { r -> grid.columns.indices.map { c -> grid.slotLabel(c, r) } }
+                    Column(Modifier.horizontalScroll(rememberScrollState())) {
+                        slots.forEach { row ->
+                            Row {
+                                row.forEach { slot ->
+                                    val litters = bySlot[CageIdentity.slotKey(slot, rack)].orEmpty()
+                                    Column(Modifier.width(108.dp).padding(2.dp)) {
+                                        if (litters.isEmpty()) Text(slot, Modifier.padding(10.dp), color = MaterialTheme.colorScheme.outline)
+                                        litters.forEach { l -> PlanChip(l, slot, ids) }
+                                    }
                                 }
-                                FilterChip(l.id in ids, { if (!ids.remove(l.id)) ids.add(l.id) },
-                                    { Text(CageIdentity.labelFor(colony.cages, l.cageId) + " · " + litterLabel(l.id) +
-                                        "\n" + status + " P" + (days ?: "?"),
-                                        color = if ((days ?: 0) >= 21) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) },
-                                    modifier = Modifier.weight(1f))
                             }
                         }
+                    }
+                    val placed = slots.flatten().map { CageIdentity.slotKey(it, rack) }.toSet()
+                    bySlot.filterKeys { it !in placed }.values.flatten().forEach { l ->
+                        PlanChip(l, CageIdentity.labelFor(colony.cages, l.cageId), ids)
                     }
                 }
         }
@@ -97,4 +104,19 @@ internal fun weaningHtml(rows: List<List<String>>) = buildString {
         append("</tr>")
     }
     append("</tbody></table>")
+}
+
+@Composable
+private fun PlanChip(l: Litter, slot: String, ids: MutableList<String>) {
+    val days = ageInDays(l.birthDate)
+    val status = when {
+        days == null -> "待核对"
+        days > 21 -> "超龄"
+        days == 21 -> "到龄"
+        else -> "未到龄"
+    }
+    FilterChip(l.id in ids, { if (!ids.remove(l.id)) ids.add(l.id) }, {
+        Text(slot + " · " + litterLabel(l.id) + "\n" + status + " P" + (days ?: "?"),
+            color = if ((days ?: 0) >= 21) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+    })
 }

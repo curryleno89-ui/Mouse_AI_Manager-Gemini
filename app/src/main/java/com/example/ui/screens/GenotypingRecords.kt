@@ -37,7 +37,7 @@ internal fun prefillLanes(gel: PCRGelImage, samples: List<GenotypingSample>, dra
 }
 
 @Composable
-internal fun LaneGrid(gel: PCRGelImage, samples: List<GenotypingSample>, draft: MutableMap<Int, PCRLaneMapping>, select: (Int) -> Unit) {
+internal fun LaneGrid(gel: PCRGelImage, samples: List<GenotypingSample>, draft: MutableMap<Int, PCRLaneMapping>, invalid: MutableMap<Int, String>, select: (Int) -> Unit) {
     val byNumber = samples.associateBy { it.sampleNumber }
     Text("输入本任务样本号，向右拖动 ↦ 递增填充空格。预填后请逐项核对。")
     repeat(gel.rowCount) { row ->
@@ -51,16 +51,20 @@ internal fun LaneGrid(gel: PCRGelImage, samples: List<GenotypingSample>, draft: 
                     GenotypingStatuses.LANE_NEG_CTRL -> "-"
                     else -> entry?.sampleNumber?.toString().orEmpty()
                 }
-                var value by remember(gel.id, lane, label) { mutableStateOf(label) }
+                val value = invalid[lane] ?: label
                 Column(Modifier.width(88.dp)) {
                     TextButton({ select(lane) }) { Text("L" + (col + 1)) }
                     OutlinedTextField(value, { raw ->
-                        value = raw.trim()
-                        val sample = byNumber[value.toIntOrNull()]
-                        draft[lane] = laneDraft(gel, lane, sample)
+                        val input = raw.trim()
+                        val sample = byNumber[input.toIntOrNull()]
+                        if (input.isNotEmpty() && sample == null) {
+                            invalid[lane] = input
+                        } else {
+                            invalid.remove(lane)
+                            draft[lane] = laneDraft(gel, lane, sample)
+                        }
                         select(lane)
-                    }, singleLine = true, isError = value.isNotBlank() && entry?.sampleId == null &&
-                        entry?.laneType == GenotypingStatuses.LANE_SAMPLE)
+                    }, singleLine = true, isError = lane in invalid)
                     Text(if (entry?.sampleId != null) "拖动 ↦" else "", Modifier.fillMaxWidth()
                         .pointerInput(gel.id, lane, entry?.sampleNumber, samples) {
                             val start = entry?.sampleNumber ?: return@pointerInput
@@ -71,6 +75,7 @@ internal fun LaneGrid(gel: PCRGelImage, samples: List<GenotypingSample>, draft: 
                                 val end = (distance / 88.dp.toPx()).toInt().coerceAtMost(gel.lanesPerRow - col - 1)
                                 for (i in 1..end) {
                                     val sample = byNumber[start + i] ?: break
+                                    if (lane+i in invalid) continue
                                     val old = draft[lane+i]
                                     if (old?.confirmed == true || old?.sampleId != null ||
                                         (old != null && old.laneType != GenotypingStatuses.LANE_SAMPLE)) continue
@@ -133,11 +138,17 @@ internal fun experimentRecord(colony: ColonySnapshot, batch: GenotypingBatch) = 
 @Composable
 internal fun RecordExport(colony: ColonySnapshot, batch: GenotypingBatch) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf("") }
     val save = rememberLauncherForActivityResult(CreateDocument("text/plain")) { uri ->
         if (uri != null) {
-            val ok = runCatching { requireNotNull(context.contentResolver.openOutputStream(uri)).bufferedWriter().use { it.write(pending) } }.isSuccess
-            Toast.makeText(context, if (ok) "已导出记录" else "导出失败", Toast.LENGTH_SHORT).show()
+            val content = pending
+            if (content.isNotBlank()) scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching { requireNotNull(context.contentResolver.openOutputStream(uri)).bufferedWriter().use { it.write(content) } }.isSuccess
+                }
+                Toast.makeText(context, if (ok) "已导出记录" else "导出失败", Toast.LENGTH_SHORT).show()
+            }
         }
     }
     OutlinedButton({ pending = experimentRecord(colony, batch); save.launch(batch.batchCode + "-汇总与实验记录.txt") }) {

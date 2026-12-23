@@ -163,7 +163,8 @@ class GenotypingRepositorySupport(
     suspend fun addSamplesToBatch(
         batchId: String,
         mouseIds: List<String>,
-        geneIds: List<String> = emptyList()
+        geneIds: List<String> = emptyList(),
+        alreadyClipped: Boolean = false
     ): List<GenotypingSample> {
         val batch = genotypingDao.getBatchById(batchId)?.toDomain() ?: return emptyList()
         val existingSamples = genotypingDao.getSamplesForBatch(batchId).map { it.toDomain() }
@@ -189,7 +190,8 @@ class GenotypingRepositorySupport(
                 strainSnapshot = m.strain,
                 existingGenotypeSnapshot = m.genotype,
                 recommendedGeneIds = effectiveGenes,
-                clipStatus = GenotypingStatuses.CLIP_UNCLIPPED
+                clipStatus = if (alreadyClipped) GenotypingStatuses.CLIP_CLIPPED else GenotypingStatuses.CLIP_UNCLIPPED,
+                clippedAt = if (alreadyClipped) nowIso() else ""
             )
         }
         if (added.isNotEmpty()) {

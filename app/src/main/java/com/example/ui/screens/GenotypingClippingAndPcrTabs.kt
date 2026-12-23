@@ -222,12 +222,12 @@ fun BatchClippingTab(
                         }
                         Button(
                             onClick = onGoToPcr,
-                            enabled = batchSamples.isNotEmpty(),
+                            enabled = clippedCount > 0,
                             modifier = Modifier.heightIn(min = 48.dp).testTag("go_to_pcr_tasks_btn")
                         ) {
                             Icon(Icons.Rounded.Science, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("创建 PCR 检测 ->")
+                            Text("完成样本核对，进入 PCR 检测")
                         }
                     }
                 }
@@ -361,7 +361,7 @@ fun BatchClippingTab(
                         showAppendDialog = false
                     },
                     enabled = toAdd.isNotEmpty()
-                ) { Text("确认追加 (${toAdd.size})") }
+                ) { Text("确认已剪尾并追加 (${toAdd.size})") }
             },
             dismissButton = { TextButton(onClick = { showAppendDialog = false }) { Text("取消") } }
         )

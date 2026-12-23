@@ -423,6 +423,7 @@ private data class PupDraftRow(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WeaningAssistantScreen(
+    onGenotyping: () -> Unit = {},
     colony: ColonySnapshot,
     selectedZone: String,
     viewModel: MainViewModel,
@@ -487,6 +488,11 @@ fun WeaningAssistantScreen(
         }
 
         item {
+            if (viewModel.weanedIds.isNotEmpty()) {
+                Button(onClick = { viewModel.openWeanedSelection = true; onGenotyping() }) {
+                    Text("带入本次离乳记录 · 前往新建鉴定")
+                }
+            }
             WeaningPlan(colony, pendingLitters, viewModel, mapMode, { mapMode = !mapMode }) { activeWeanLitter = it }
         }
         if (pendingLitters.isEmpty()) {
@@ -499,7 +505,8 @@ fun WeaningAssistantScreen(
             }
         } else if (!mapMode) {
             items(pendingLitters, key = { it.id }) { lit ->
-                val age = ageInDays(lit.birthDate) ?: 0
+                val knownAge = ageInDays(lit.birthDate)
+                val age = knownAge ?: 0
                 val progress = (age / 21f).coerceIn(0f, 1f)
                 val urgencyColor = when {
                     age >= 21 -> RoseError
@@ -507,6 +514,7 @@ fun WeaningAssistantScreen(
                     else -> EmeraldAccent
                 }
                 val urgencyLabel = when {
+                    knownAge == null -> "出生日期待核对"
                     age >= 21 -> "已满 ${age} 天 · 建议立即分笼"
                     age >= 18 -> "已达 ${age} 天 · 进入离乳窗口"
                     else -> "生后 ${age} 天（距21天还差 ${21 - age} 天）"

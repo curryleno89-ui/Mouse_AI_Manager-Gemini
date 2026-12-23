@@ -386,8 +386,9 @@ fun NewGenotypingBatchTab(
         colony.auditLogs.filter { it.eventType == com.example.data.ActionType.WEAN_LITTER && it.status == "SUCCESS" }
             .sortedByDescending { it.timestamp }
     }
-    var source by remember { mutableStateOf<String?>(null) }
-    val sourceIds = entries.find { it.id == source }?.targetMice.orEmpty().toSet()
+    var source by remember { mutableStateOf<String?>(if (viewModel.openWeanedSelection) "recent" else null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { viewModel.openWeanedSelection = false }
+    val sourceIds = if (source == "recent") viewModel.weanedIds.toSet() else entries.find { it.id == source }?.targetMice.orEmpty().toSet()
     var onlyPendingGenotype by remember { mutableStateOf(true) }
 
     val selectedMouseIds = remember { mutableStateListOf<String>() }
@@ -458,7 +459,7 @@ fun NewGenotypingBatchTab(
     val effectiveInferences = remember(inferences, inferenceSelectionState.toMap()) {
         inferences.map { inf ->
             val key = "${inf.mouseId}_${inf.geneId}"
-            val chosen = inferenceSelectionState[key] ?: inf.selectedForTest
+            val chosen = inferenceSelectionState[key] ?: false
             inf.copy(selectedForTest = chosen)
         }
     }
@@ -530,7 +531,7 @@ fun NewGenotypingBatchTab(
         item {
             ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = SlateSurfaceContainer)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Text("步骤 2 · 选择需要鉴定的小鼠（已选 ${selectedMouseIds.size} 只）", style = MaterialTheme.typography.titleMedium, color = IndigoLight)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TextButton(onClick = {
@@ -570,6 +571,7 @@ fun NewGenotypingBatchTab(
 
                     Text("按离乳记录逐窝选择，可跨窝累加。也可搜索或手动展开全部。")
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (viewModel.weanedIds.isNotEmpty()) FilterChip(source == "recent", { source = "recent" }, { Text("本次离乳") })
                         FilterChip(source == "*", { source = if (source == "*") null else "*" }, { Text("全部小鼠") })
                         entries.forEach { log ->
                             FilterChip(source == log.id, {
@@ -582,12 +584,14 @@ fun NewGenotypingBatchTab(
                         }
                     }
                     if (cageOptions.size > 1 || litterOptions.size > 1) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            cageOptions.take(8).forEach { c ->
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            cageOptions.forEach { c ->
                                 FilterChip(selected = cageFilter == c, onClick = { cageFilter = c }, label = { Text(if (c == "全部") "全部笼" else "笼:${CageIdentity.labelFor(colony.cages, c)}") })
                             }
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             litterOptions.forEach { l ->
-                                FilterChip(selected = litterFilter == l, onClick = { litterFilter = l }, label = { Text(if (l == "全部") "全部窝" else "窝:$l") })
+                                FilterChip(selected = litterFilter == l, onClick = { source = null; litterFilter = l }, label = { Text(if (l == "全部") "全部窝" else "窝:$l") })
                             }
                         }
                     }
@@ -687,7 +691,7 @@ fun NewGenotypingBatchTab(
                                         Text(sampleInf.geneName, style = MaterialTheme.typography.labelLarge, color = IndigoLight)
                                         StatusPill(badgeLabel, badgeColor)
                                     }
-                                    list.take(4).forEach { inf ->
+                                    list.forEach { inf ->
                                         val mouse = miceById[inf.mouseId.uppercase()]
                                         val label = mouse?.let { mousePrimaryLabel(it) } ?: inf.mouseId
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -706,9 +710,7 @@ fun NewGenotypingBatchTab(
                                             }
                                         }
                                     }
-                                    if (list.size > 4) {
-                                        Text("…… 另有 ${list.size - 4} 只同规则小鼠", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                                    }
+
                                 }
                             }
                         }
@@ -748,6 +750,7 @@ fun NewGenotypingBatchTab(
                                     inferences = effectiveInferences
                                 )
                                 if (created != null) {
+                                    viewModel.weanedIds.removeAll(selectedMouseIds.toSet())
                                     selectedMouseIds.clear()
                                     batchCode = ""
                                     batchName = ""

@@ -65,7 +65,7 @@ fun GenotypingScreen(
     onToggleFullscreen: (() -> Unit)? = null
 ) {
     // 0=基因库, 1=新建鉴定, 2=鉴定批次, 3=PCR检测, 4=胶图判读, 5=鉴定历史
-    var subTab by remember { mutableIntStateOf(if (colony.genotypingBatches.isEmpty()) 1 else 2) }
+    var subTab by remember { mutableIntStateOf(if (viewModel.openWeanedSelection || colony.genotypingBatches.isEmpty()) 1 else 2) }
     val activeBatchId by viewModel.activeGenotypingBatchId.collectAsStateWithLifecycle()
     val activeTaskId by viewModel.activePcrTaskId.collectAsStateWithLifecycle()
 
@@ -78,7 +78,7 @@ fun GenotypingScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         val ready = listOf(true, true, activeBatch != null,
-            activeBatch != null && colony.genotypingSamples.any { it.batchId == activeBatch.id },
+            activeBatch != null && (colony.genotypingSamples.any { it.batchId == activeBatch.id && it.clipStatus == com.example.data.GenotypingStatuses.CLIP_CLIPPED } || colony.pcrTasks.any { it.batchId == activeBatch.id }),
             activeBatch != null && colony.pcrTasks.any { it.batchId == activeBatch.id }, true)
         val tabs = listOf("基因库", "新建鉴定", "鉴定批次", "PCR检测", "胶图判读", "鉴定历史")
         Row(
@@ -133,7 +133,7 @@ fun GenotypingScreen(
         }
 
         if (!ready[subTab]) {
-            Text(listOf("", "", "新建批次后可核对样本、登记异常", "添加批次样本后可查看和创建任务", "创建任务后可查看胶图、映射泳道并人工判读")[subTab], Modifier.padding(16.dp))
+            Text(listOf("", "", "新建批次后可核对样本、登记异常", "确认已剪尾样本后可查看和创建任务", "创建任务后可查看胶图、映射泳道并人工判读")[subTab], Modifier.padding(16.dp))
         } else when (subTab) {
             0 -> GeneLibraryTab(colony = colony, viewModel = viewModel)
             1 -> NewGenotypingBatchTab(

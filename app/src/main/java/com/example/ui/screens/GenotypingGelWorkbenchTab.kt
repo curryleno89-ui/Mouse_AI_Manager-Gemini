@@ -303,7 +303,7 @@ fun GelInterpretationWorkbenchTab(
         genotypeOptions + GenotypingStatuses.NON_GENOTYPE_OPTIONS
     }
 
-    val draftInterpretationsList = remember(draftResults.toMap(), draftNotes.toMap(), taskSamples, currentTask.id) {
+    val draftInterpretationsList = remember(draftResults.toMap(), draftNotes.toMap(), taskSamples, currentTask.id, currentGel?.id, draftMappings.toMap(), persistedInterps) {
         val sampleByNum = taskSamples.associateBy { it.sampleNumber }
         val laneBySampleNum = draftMappings.values
             .filter { it.laneType == GenotypingStatuses.LANE_SAMPLE && it.sampleNumber != null }
@@ -312,6 +312,8 @@ fun GelInterpretationWorkbenchTab(
             val clean = res.trim()
             if (clean.isBlank()) return@mapNotNull null
             val s = sampleByNum[sNum]
+            val previous = persistedInterps.find { it.sampleId == s?.id }
+            val keepPrevious = laneBySampleNum[sNum] == null && previous != null && previous.gelId != currentGel?.id
             PCRInterpretation(
                 id = "draft-$sNum",
                 taskId = currentTask.id,
@@ -321,12 +323,24 @@ fun GelInterpretationWorkbenchTab(
                 mouseId = s?.mouseId ?: "",
                 geneId = currentTask.geneId,
                 geneName = currentTask.geneName,
-                gelId = currentGel?.id ?: "",
-                laneNumber = laneBySampleNum[sNum]?.laneNumber,
+                gelId = if (keepPrevious) previous?.gelId.orEmpty() else currentGel?.id.orEmpty(),
+                laneNumber = if (keepPrevious) previous?.laneNumber else laneBySampleNum[sNum]?.laneNumber,
                 resultValue = clean,
                 isNonGenotypeStatus = clean in GenotypingStatuses.NON_GENOTYPE_OPTIONS,
                 notes = draftNotes[sNum].orEmpty()
             )
+        }
+    }
+
+    fun saveEntries(inputs: List<InterpretationEntryInput>) {
+        viewModel.saveInterpretations(currentTask.id, inputs, currentTask.operator) {
+            val complete = batchTasks.all { task ->
+                task.sampleIds.all { sid ->
+                    (task.id == currentTask.id && inputs.any { it.sampleId == sid && it.resultValue.isNotBlank() }) ||
+                        colony.pcrInterpretations.any { it.taskId == task.id && it.sampleId == sid && it.resultValue.isNotBlank() }
+                }
+            }
+            if (complete) onGoToSummaryConfirm()
         }
     }
 
@@ -451,12 +465,7 @@ fun GelInterpretationWorkbenchTab(
                                     notes = it.notes
                                 )
                             }
-                            viewModel.saveInterpretations(currentTask.id, inputs, currentTask.operator) {
-                                if (batchTasks.all { t -> t.sampleIds.all { sid ->
-                                    (t.id == currentTask.id && inputs.any { it.sampleId == sid && it.resultValue.isNotBlank() }) ||
-                                        colony.pcrInterpretations.any { it.taskId == t.id && it.sampleId == sid && it.resultValue.isNotBlank() }
-                                } }) onGoToSummaryConfirm()
-                            }
+                            saveEntries(inputs)
                         }
                     }
                 )
@@ -464,9 +473,9 @@ fun GelInterpretationWorkbenchTab(
 
             if (isWide) {
                 Row(modifier = Modifier.fillMaxSize()) {
-                    gelViewerSection(Modifier.weight(1.15f).fillMaxHeight())
+                    gelViewerSection(Modifier.weight(1.15f).fillMaxHeight().verticalScroll(rememberScrollState()))
                     Spacer(Modifier.width(1.dp).fillMaxHeight().background(SlateBorder))
-                    interpPanelSection(Modifier.weight(1f).fillMaxHeight())
+                    interpPanelSection(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()))
                 }
             } else {
                 LazyColumn(
@@ -575,12 +584,7 @@ fun GelInterpretationWorkbenchTab(
                             notes = it.notes
                         )
                     }
-                    viewModel.saveInterpretations(currentTask.id, inputs, currentTask.operator) {
-                                if (batchTasks.all { t -> t.sampleIds.all { sid ->
-                                    (t.id == currentTask.id && inputs.any { it.sampleId == sid && it.resultValue.isNotBlank() }) ||
-                                        colony.pcrInterpretations.any { it.taskId == t.id && it.sampleId == sid && it.resultValue.isNotBlank() }
-                                } }) onGoToSummaryConfirm()
-                            }
+                    saveEntries(inputs)
                     showWarningsConfirmDialog = false
                 }) { Text("确认保存判读") }
             },
@@ -704,6 +708,7 @@ private fun GelViewerAndLaneSection(
             }
         }
 
+        val invalidLanes = remember(currentGel.id) { mutableStateMapOf<Int, String>() }
         val capture = rememberGraphicsLayer()
         var finalLabels by remember(currentGel.id) { mutableStateOf(false) }
         // Gel image + Unified Dual-Row Overlay Layer
@@ -833,9 +838,9 @@ private fun GelViewerAndLaneSection(
             TextButton({ finalLabels = !finalLabels; showOverlay = true }) {
                 Text(if (finalLabels) "显示泳道号" else "预览上样编号")
             }
-            GelExport(capture, currentGel.id, loadedBitmap != null && finalLabels && showOverlay &&
+            GelExport(capture, currentGel.id, loadedBitmap != null && finalLabels && showOverlay && invalidLanes.isEmpty() &&
                 draftMappings.values.any { it.sampleId != null } &&
-                draftMappings.values.none { it.sampleId != null && !it.confirmed })
+                draftMappings.values.none { (it.sampleId != null || it.laneType != GenotypingStatuses.LANE_SAMPLE) && !it.confirmed })
         }
         // Fine adjustment sliders + Save alignment + Replace image
         Card(colors = CardDefaults.cardColors(containerColor = SlateSurfaceContainer), border = BorderStroke(1.dp, SlateBorder)) {
@@ -906,7 +911,8 @@ private fun GelViewerAndLaneSection(
             }
         }
 
-        LaneGrid(currentGel, taskSamples, draftMappings, onSelectLane)
+        LaneGrid(currentGel, taskSamples, draftMappings, invalidLanes, onSelectLane)
+        if (invalidLanes.isNotEmpty()) Text("样本号不在本任务中，请更正红色单元格后保存", color = RoseError)
         // Manual Lane Mapping Editor for selectedLaneNum
         val activeLane = draftMappings[selectedLaneNum] ?: PCRLaneMapping(
             id = "LM-${currentGel.id.takeLast(6)}-$selectedLaneNum",
@@ -918,11 +924,11 @@ private fun GelViewerAndLaneSection(
         Card(colors = CardDefaults.cardColors(containerColor = SlateSurfaceContainer), border = BorderStroke(1.dp, IndigoPrimary.copy(alpha = 0.5f))) {
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("手动泳道映射 · 当前选中 L$selectedLaneNum", style = MaterialTheme.typography.labelLarge, color = IndigoLight)
+                    Text("手动映射 · L$selectedLaneNum", style = MaterialTheme.typography.labelLarge, color = IndigoLight)
                     TextButton(onClick = {
-                        prefillLanes(currentGel, taskSamples, draftMappings)
+                        if (invalidLanes.isEmpty()) prefillLanes(currentGel, taskSamples, draftMappings)
                     }) {
-                        Text("按顺序预填(待确认)")
+                        Text("预填空位")
                     }
                 }
 
@@ -932,6 +938,7 @@ private fun GelViewerAndLaneSection(
                         FilterChip(
                             selected = activeLane.laneType == typeKey,
                             onClick = {
+                                invalidLanes.remove(selectedLaneNum)
                                 draftMappings[selectedLaneNum] = activeLane.copy(
                                     laneType = typeKey,
                                     sampleId = if (typeKey == GenotypingStatuses.LANE_SAMPLE) activeLane.sampleId else null,
@@ -952,6 +959,7 @@ private fun GelViewerAndLaneSection(
                             FilterChip(
                                 selected = isThisSample,
                                 onClick = {
+                                    invalidLanes.remove(selectedLaneNum)
                                     draftMappings[selectedLaneNum] = activeLane.copy(
                                         laneType = GenotypingStatuses.LANE_SAMPLE,
                                         sampleId = s.id,
@@ -965,15 +973,15 @@ private fun GelViewerAndLaneSection(
                     }
                 }
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
                             checked = activeLane.confirmed,
                             onCheckedChange = { draftMappings[selectedLaneNum] = activeLane.copy(confirmed = it) }
                         )
-                        Text("确认 L$selectedLaneNum 映射无误", style = MaterialTheme.typography.labelSmall)
+                        Text("确认 L$selectedLaneNum", style = MaterialTheme.typography.labelSmall)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(onClick = {
                             val confirmedAll = draftMappings.mapValues { (_, v) -> v.copy(confirmed = true) }
                             draftMappings.putAll(confirmedAll)
@@ -990,6 +998,7 @@ private fun GelViewerAndLaneSection(
                                 }
                                 onSaveMappings(currentGel.id, ordered)
                             },
+                            enabled = invalidLanes.isEmpty(),
                             modifier = Modifier.testTag("save_lane_mappings_btn")
                         ) { Text("保存泳道映射") }
                     }

@@ -304,6 +304,7 @@ fun MouseLabAppShell(viewModel: MainViewModel) {
                                 )
 
                                 AppRoute.WEANING -> WeaningAssistantScreen(
+                                    onGenotyping = { navigateTo(AppRoute.GENOTYPING) },
                                     colony = colony,
                                     selectedZone = selectedZone,
                                     viewModel = viewModel,
