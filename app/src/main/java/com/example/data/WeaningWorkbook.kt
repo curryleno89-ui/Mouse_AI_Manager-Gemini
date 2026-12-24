@@ -229,6 +229,7 @@ object WeaningWorkbook {
             females.clear()
             notes.clear()
         }
+        var previous = 0
         for (n in rows) {
             fun get(c: Char) = cells["$c$n"].orEmpty()
             val name = get('A')
@@ -247,10 +248,12 @@ object WeaningWorkbook {
                 }
                 reported = get('C').toIntOrNull()?.takeIf { it in 0..1000 } ?: error("C$n 请填整数数量")
             } else {
-                require(source != null && (marker == null || marker == source) && get('B').isBlank() && get('C').isBlank()) {
+                require(source != null && (if (marker == null) n == previous + 1 else marker == source) &&
+                    get('B').isBlank() && get('C').isBlank()) {
                     "第 ${n} 行无法匹配来源窝，请在窝内插入完整行"
                 }
             }
+            previous = n
             val male = get('D')
             val female = get('E')
             require(male.isBlank() || female.isBlank()) { "第 ${n} 行不能同时填公和母" }

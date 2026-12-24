@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.data.*
 import com.example.ui.MainViewModel
 import com.example.ui.screens.WeaningAssistantScreen
+import com.example.ui.screens.DetailReviewDialog
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -17,6 +18,32 @@ import java.util.UUID
 
 class WeaningScreenTest {
     @get:Rule val ui = createComposeRule()
+
+    @Test fun excelReviewNeedsExplicitDeathAndAllowsSkippingUnresolvedLitter() {
+        val cage = Cage("E1", rackCode = "1")
+        val litters = listOf("101", "102").map { Litter(it, cage.id, birthCount = 2) }
+        val colony = ColonySnapshot(cages = listOf(cage), litters = litters)
+        val sheet = WeaningSheet("WS-MOCK", "", sheetRows(litters, colony.cages), emptyMap())
+        val sources = detailSources(sheet, colony.cages, litters, emptyList())
+        val groups = listOf(DetailGroup(sources[0], 2, males = listOf("001", "002")),
+            DetailGroup(sources[1], 2, note = "整窝死亡"))
+        val plan = reviewDetails(sheet, groups, colony.cages, litters, emptyList())
+        var submitted: List<DetailDecision>? = null
+        ui.setContent { MaterialTheme { DetailReviewDialog(plan, colony, false, {}, { submitted = it }) } }
+        ui.onNodeWithText("仅提交已核对的 1 窝").assertIsDisplayed().performClick()
+        ui.runOnIdle {
+            org.junit.Assert.assertEquals("101", submitted!!.single().review.group.source.key)
+            submitted = null
+        }
+        ui.onNodeWithText("核实本窝").performScrollTo().performClick()
+        ui.onNodeWithTag("detail_reason_0").performScrollTo().performTextInput("2")
+        ui.onNodeWithText("核实死亡 2 只及本窝数量").assertIsNotEnabled()
+        ui.onNodeWithTag("detail_whole_death").performScrollTo().performClick()
+        ui.onNodeWithText("核实死亡 2 只及本窝数量").performClick()
+        ui.runOnIdle { org.junit.Assert.assertNull(submitted) }
+        ui.onNodeWithText("仅提交已核对的 2 窝").performClick()
+        ui.runOnIdle { org.junit.Assert.assertTrue(submitted!!.last().distribution.wholeDeath) }
+    }
 
     @Test fun pickingFarDownDoesNotShiftListAndReviewReturnsToSamePlace() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

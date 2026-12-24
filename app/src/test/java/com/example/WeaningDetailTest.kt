@@ -109,6 +109,7 @@ class WeaningDetailTest {
         fun reject(block: (String) -> String) = assertTrue(runCatching { read(change(bytes,block)) }.isFailure)
         reject { it.fill("D4","001").fill("E4","002") }
         reject { it.fill("D4","001-003") }
+        reject { it.replace("</sheetData>", """<row r="999"><c r="D999" t="inlineStr"><is><t>001</t></is></c></row></sheetData>""") }
         reject { it.replaceFirst("<t></t>", "<f>2+2</f>") }
         reject { it.replaceFirst("L901","L902") }
         reject { it.replaceFirst(sources[0].stamp,sources[1].stamp) }
@@ -132,6 +133,21 @@ class WeaningDetailTest {
         DetailDecision(rows[7],Distribution(deaths=1,correction= -1,later=1,unknown=1,explanation="多记"),true).check(cages)
         DetailDecision(rows[7],Distribution(other=4,explanation="另行复查"),true).check(cages)
         DetailDecision(rows[8],Distribution(correction=1,explanation="原登记少记"),true).check(cages)
+    }
+
+    @Test fun changedQuantityAloneDoesNotCorrectCountsOrAuthorizeDeaths() {
+        val groups = read(change(blank()) { it.replaceFirst("""r="C4" s="8"><v>4""","""r="C4" s="8"><v>0""") })
+        val row = reviewDetails(sheet,groups,cages,litters,emptyList()).first()
+        assertEquals(4,row.group.source.pending)
+        assertEquals(0,row.group.reported)
+        assertTrue(row.group.blank)
+        assertTrue(row.needsReview)
+        assertNotNull(Distribution().problem(row))
+        assertNotNull(Distribution(deaths=4).problem(row))
+        val changed = litters.toMutableList().apply { this[0] = first().copy(deadCount=1) }
+        val rechecked = reviewDetails(sheet,groups,cages,changed,emptyList())
+        assertTrue(rechecked.first().blocked.isNotBlank())
+        assertTrue(rechecked[1].blocked.isEmpty())
     }
 
     @Test fun reorderedSourcesAndRepeatedNumbersRequireDisambiguation() {
@@ -169,7 +185,8 @@ class WeaningDetailTest {
             repo.ensureSeeded()
             val zone = dao.getSettings()!!.defaultZone
             val cage = repo.createCage(Cage(id="TX1",zone=zone,rackCode="1"))
-            val mother = repo.saveMouse(Mouse(toeId="dam",strain="demo",cageId=cage.id),true)
+            val strain = Strains.defaults.first()
+            val mother = repo.saveMouse(Mouse(toeId="dam",strain=strain.name,strainId=strain.id,cageId=cage.id),true)
             val father = repo.saveMouse(Mouse(toeId="sire",strain="demo",cageId=cage.id),true)
             val batch = litters.mapIndexed { i, l ->
                 l.copy(id="99$i",cageId=cage.id,damId=mother.id,sireId=father.id).also { repo.upsertLitter(it) }
@@ -209,7 +226,7 @@ class WeaningDetailTest {
             assertEquals(father.id,after.getValue("998").sireId)
             val ids = reload().mice
             assertEquals(22,ids.size)
-            assertTrue(pups().filter { it.id in ids }.all { it.strain == "demo" && it.cageId == cage.id })
+            assertTrue(pups().filter { it.id in ids }.all { it.strain == strain.name && it.strainId == strain.id && it.cageId == cage.id })
             assertTrue(pups().any { it.toeId == "001" && it.litterId == "990" && it.gender == MouseGender.M })
             assertTrue(runCatching { repo.applyDetails(rest) }.isFailure)
             assertTrue(reviews()[4].blocked.isNotBlank())

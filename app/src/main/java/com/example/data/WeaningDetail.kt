@@ -50,7 +50,7 @@ fun detailSources(sheet: WeaningSheet, cages: List<Cage>, litters: List<Litter>,
 data class DetailReview(
     val sheetId: String, val index: Int, val row: SheetRow, val group: DetailGroup,
     val litter: Litter? = null, val origin: Cage? = null, val strain: String = "",
-    val repeated: Boolean = false, val blocked: String = ""
+    val strainId: String = "", val repeated: Boolean = false, val blocked: String = ""
 ) {
     val needsReview get() = group.difference != 0 || group.note.isNotBlank() ||
         group.reported != group.source.pending || repeated
@@ -78,11 +78,11 @@ fun reviewDetails(sheet: WeaningSheet, groups: List<DetailGroup>, cages: List<Ca
         require(numbers.all(::singlePupNumber)) { "请一行只填一个编号" }
         val used = pups.map { toeKey(it.toeId) }.toMutableSet()
         val repeated = numbers.any { !used.add(toeKey(it)) }
-        val strain = mice.firstOrNull { it.id == litter.damId }?.strain.orEmpty().ifBlank {
-            mice.firstOrNull { it.id == litter.sireId }?.strain.orEmpty()
+        val parent = listOf(litter.damId, litter.sireId).firstNotNullOfOrNull { id ->
+            mice.firstOrNull { id.isNotBlank() && it.id == id && it.strain.isNotBlank() }
         }
         review.copy(litter = litter.copy(zone = origin.zone, weanedCount = pups.size), origin = origin,
-            strain = strain, repeated = repeated)
+            strain = parent?.strain.orEmpty(), strainId = parent?.strainId.orEmpty(), repeated = repeated)
     }
 }
 

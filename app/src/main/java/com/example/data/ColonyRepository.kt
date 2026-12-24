@@ -935,6 +935,7 @@ class ColonyRepository(
         selected.zip(checked).forEach { (decision, now) ->
             require(decision.review == now) { "L${now.row.litterId} 已处理或发生变化，请重新核对" }
             decision.check(cages)
+            if (now.group.total > 0) checkStrainLink(now.strainId, now.strain)
         }
         selected.flatMap { decision ->
             val review = decision.review
@@ -952,7 +953,8 @@ class ColonyRepository(
             val pups = pups(group.males, MouseGender.M, decision.maleCage) +
                 pups(group.females, MouseGender.F, decision.femaleCage)
             val created = if (pups.isEmpty()) emptyList() else requireNotNull(
-                weanLitterInternal(litter, pups, ActionType.WEAN_LITTER, "", ::allocateNextMouseIdsLocked)
+                weanLitterInternal(litter, pups, ActionType.WEAN_LITTER, "", ::allocateNextMouseIdsLocked,
+                    strainId = review.strainId)
             ) { "建卡失败，本次已撤销" }.targetMice
             val description = buildString {
                 append("逐鼠核对 $id，L${review.row.litterId}，原笼 ${review.row.position}，原出生 ${litter.birthCount}，原死亡 ${litter.deadCount}")
@@ -1049,7 +1051,7 @@ class ColonyRepository(
 
     private suspend fun weanLitterInternal(
         litter: Litter, pups: List<PupWeanSpec>, eventType: String, operatorPrompt: String,
-        allocate: suspend (Int) -> List<String>, receipt: String? = null
+        allocate: suspend (Int) -> List<String>, receipt: String? = null, strainId: String = ""
     ): AuditLog? {
         val normLitterId = normalizeLitterId(litter.id)
         val matches = dao.getLitters().groupBy { normalizeLitterId(it.id) }
@@ -1067,6 +1069,7 @@ class ColonyRepository(
                 toeId = normalizeToeId(spec.toeId),
                 gender = spec.gender,
                 strain = spec.strain,
+                strainId = strainId,
                 genotype = spec.genotype.ifBlank { "待鉴定" },
                 cageId = cage,
                 origin = MouseOrigin.BORN_HERE,

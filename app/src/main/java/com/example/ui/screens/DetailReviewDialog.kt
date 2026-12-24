@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -57,6 +58,7 @@ internal fun DetailReviewDialog(
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text("L${row.source.key}   原笼 ${review.row.position}    $status", style = MaterialTheme.typography.titleSmall)
                                 DetailCounts(row)
+                                if (review.strain.isNotBlank() && row.total > 0) Text("品系  " + review.strain)
                                 if (row.note.isNotBlank()) Text("现场备注  ${row.note}")
                                 if (review.repeated) Text("同窝有重号，须确认是不同个体")
                                 if (row.males.isNotEmpty()) Text("公  " + row.males.joinToString() +
@@ -162,7 +164,7 @@ private fun DetailEditor(initial: DetailDecision, colony: ColonySnapshot, cancel
                             indices.forEach { i ->
                                 OutlinedTextField(counts[i], { value ->
                                     if (value.length <= 4 && value.all { it in '0'..'9' }) counts[i] = value
-                                }, singleLine = true, label = { Text(labels[i]) }, modifier = Modifier.weight(1f),
+                                }, singleLine = true, label = { Text(labels[i]) }, modifier = Modifier.weight(1f).testTag("detail_reason_$i"),
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                             }
                         }
@@ -170,7 +172,7 @@ private fun DetailEditor(initial: DetailDecision, colony: ColonySnapshot, cancel
                     OutlinedTextField(reason, { reason = it }, label = { Text("核实原因（登记修正或其他必填）") })
                     if (g.total == 0) {
                         Row {
-                            Checkbox(all, { all = it })
+                            Checkbox(all, { all = it }, modifier = Modifier.testTag("detail_whole_death"))
                             Text(if (review.litter?.weanedCount == 0) "明确确认整窝死亡，不建卡" else "明确确认剩余幼鼠全部死亡，不建卡",
                                 color = MaterialTheme.colorScheme.error)
                         }
