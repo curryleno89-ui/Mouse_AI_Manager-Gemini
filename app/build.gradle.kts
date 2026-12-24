@@ -19,7 +19,7 @@ android {
         applicationId = if (standalone) "com.aistudio.mouselab.krxpzm.v22" else "com.aistudio.mouselab.krxpzm"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
+        versionCode = rootProject.file("tablet-version.txt").readText().trim().toInt().also { require(it in 4..2100000000) }
         versionName = "2.3"
         buildConfigField("boolean", "OFFLINE_ONLY", offlineOnly.toString())
         buildConfigField("boolean", "GEMINI_ENABLED", (!offlineOnly && !standalone).toString())

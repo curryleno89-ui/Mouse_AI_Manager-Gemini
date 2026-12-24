@@ -250,6 +250,31 @@ jobs:
           print("Standalone Release manifest verified:", manifest.get("package"))
           PY
 
+      # Tablet builds never request signing secrets or write to Releases.
+      - name: Compile unsigned tablet update for local signing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/mouselab-v22-local' && contains(github.event.head_commit.message, '[tablet-build]')
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon :app:assembleRelease -PmouselabStandalone=true
+          mkdir -p tablet-artifacts
+          cp app/build/outputs/apk/release/app-release-unsigned.apk tablet-artifacts/unsigned.apk
+          cp tablet-version.txt tablet-artifacts/
+          echo "$GITHUB_SHA" > tablet-artifacts/commit.txt
+          tools_dir=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools_dir/aapt" dump badging tablet-artifacts/unsigned.apk > "$RUNNER_TEMP/tablet-badging.txt"
+          grep -F "package: name='com.aistudio.mouselab.krxpzm.v22' versionCode='$(cat tablet-version.txt)'" "$RUNNER_TEMP/tablet-badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/tablet-badging.txt"; then exit 1; fi
+
+      - name: Upload unsigned tablet update
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/mouselab-v22-local' && contains(github.event.head_commit.message, '[tablet-build]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: tablet-unsigned
+          path: tablet-artifacts/
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Build signed standalone 2.3 release APK
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feature/mouselab-v22-local' && contains(github.event.head_commit.message, '[publish-v2.3]') }}
         shell: bash
