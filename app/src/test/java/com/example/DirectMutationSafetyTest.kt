@@ -403,10 +403,14 @@ class DirectMutationSafetyTest {
         suspend fun reload() = weaningSheets(dao.getAuditLogs().map { it.toDomain() }).single { it.id == id }
         val sheet = reload()
         val bytes = java.io.ByteArrayOutputStream()
-        WeaningWorkbook.write(bytes, sheet, sheetColumns)
-        val template = WeaningWorkbook.read(bytes.toByteArray().inputStream(), sheet, sheetColumns)
+        val sources = detailSources(sheet, cages, litters, emptyList())
+        WeaningWorkbook.write(bytes, sheet, sources)
+        val groups = WeaningWorkbook.read(bytes.toByteArray().inputStream(), sheet)
+        assertEquals(sources.map { DetailGroup(it, 5) }, groups)
+        assertTrue(runCatching { WeaningWorkbook.read(bytes.toByteArray().inputStream(), sheet.copy(id = "other")) }.isFailure)
+        // The separate in-app quick entry still accepts grouped ranges and explicit cages.
+        val template = sheet.rows.map { listOf(litterLabel(it.litterId), it.position, "", "", "", "") }
         assertEquals(listOf("L9831","1-WX-1","","","",""), template.first())
-        assertTrue(runCatching { WeaningWorkbook.read(bytes.toByteArray().inputStream(), sheet.copy(id = "other"), sheetColumns) }.isFailure)
         val cells = template.map { it.take(2) + listOf("1-WX-2;1-WX-1","001-002;008","WX2","001") }
         fun preview(lines: List<List<String>>) = prepareCards(sheet, lines, cages, litters, emptyList())
         assertTrue(runCatching { preview(template) }.isFailure)

@@ -458,6 +458,21 @@ class MainViewModel(
     val weanedIds = androidx.compose.runtime.mutableStateListOf<String>()
     var openWeanedSelection = false
     var selectedWeaningSheet by androidx.compose.runtime.mutableStateOf<String?>(null)
+    fun applyDetails(selected: List<com.example.data.DetailDecision>, finished: (String?) -> Unit) = viewModelScope.launch {
+        try {
+            val ids = repository.applyDetails(selected)
+            val sheetId = selected.first().review.sheetId
+            selected.forEach { decision ->
+                repeat(4) { field -> weaningDraft.remove("$sheetId/${decision.review.index}/$field") }
+            }
+            weanedIds.addAll(ids)
+            selectedWeaningSheet = sheetId
+            _bannerNotice.value = "已核对 ${selected.size} 窝，建卡 ${ids.size} 只"
+            finished(null)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { finished(e.localizedMessage ?: "记录已变化，请重新核对") }
+    }
+
     fun importCards(preview: com.example.data.CardImport, finished: (String?) -> Unit) = viewModelScope.launch {
         try {
             val ids = repository.importWeaningCards(preview)

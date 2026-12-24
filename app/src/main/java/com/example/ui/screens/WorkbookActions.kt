@@ -18,7 +18,7 @@ import kotlinx.coroutines.*
 internal fun WorkbookActions(sheet: WeaningSheet, colony: ColonySnapshot, vm: MainViewModel) {
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
-    var preview by remember { mutableStateOf<CardImport?>(null) }
+    var preview by remember { mutableStateOf<List<DetailReview>?>(null) }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     fun perform(work: suspend () -> String) {
@@ -33,7 +33,8 @@ internal fun WorkbookActions(sheet: WeaningSheet, colony: ColonySnapshot, vm: Ma
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(WeaningWorkbook.mime)) { uri ->
         if (uri != null) perform {
             withContext(Dispatchers.IO) {
-                requireNotNull(resolver.openOutputStream(uri)).use { WeaningWorkbook.write(it, sheet, sheetColumns) }
+                val pending = detailSources(sheet, colony.cages, colony.litters, colony.mice)
+                requireNotNull(resolver.openOutputStream(uri)).use { WeaningWorkbook.write(it, sheet, pending) }
             }
             "已保存。请在 Excel 或 WPS 填写黄色区域，保存为原格式后导入。"
         }
@@ -41,14 +42,14 @@ internal fun WorkbookActions(sheet: WeaningSheet, colony: ColonySnapshot, vm: Ma
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) perform {
             preview = withContext(Dispatchers.IO) {
-                val cells = requireNotNull(resolver.openInputStream(uri)).use { WeaningWorkbook.read(it, sheet, sheetColumns) }
-                prepareCards(sheet, cells, colony.cages, colony.litters, colony.mice)
+                val cells = requireNotNull(resolver.openInputStream(uri)).use { WeaningWorkbook.read(it, sheet) }
+                reviewDetails(sheet, cells, colony.cages, colony.litters, colony.mice)
             }
             ""
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text("按纸表填写 Excel 后导入。只填未建卡的窝，整行留空可跳过。")
+        Text("Excel 每只一行，公母只填一列。整窝留空默认跳过，部分离乳后重新导出剩余幼鼠。")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton({ export.launch("剪尾离乳-" + sheet.id.takeLast(5) + ".xlsx") }, enabled = !busy) { Text("导出 Excel") }
             Button({ open.launch(arrayOf(WeaningWorkbook.mime, "application/octet-stream")) }, enabled = !busy) { Text("导入并预览建卡") }
@@ -56,10 +57,10 @@ internal fun WorkbookActions(sheet: WeaningSheet, colony: ColonySnapshot, vm: Ma
         if (message.isNotEmpty()) Text(message)
     }
     preview?.let { plan ->
-        CardReview(plan, busy, { preview = null }) {
+        DetailReviewDialog(plan, colony, busy, { preview = null }) { selected ->
             busy = true
-            vm.importCards(plan) { failure ->
-                message = failure ?: "已建卡 " + plan.count + " 只，可前往基因鉴定选样"
+            vm.applyDetails(selected) { failure ->
+                message = failure ?: "已处理 ${selected.size} 窝，建卡 ${selected.sumOf { it.review.group.total }} 只，死亡 ${selected.sumOf { it.distribution.deaths }} 只"
                 busy = false
                 preview = null
             }

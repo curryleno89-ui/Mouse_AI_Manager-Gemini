@@ -143,7 +143,8 @@ internal fun SavedWeaningSheets(colony: ColonySnapshot, pending: List<Litter>, v
                     val receipt = sheet.receipts[index]
                     val name = litterLabel(row.litterId) + " · " + row.position
                     when {
-                        receipt != null -> Text(name + " · 已建卡 " + receipt.size + " 只")
+                        receipt != null -> Text(name + " · 已核对，建卡 " + receipt.size + " 只" +
+                            (litter?.let { "，剩余 " + it.count + " 只可重新导出" } ?: ""))
                         litter == null -> Text(name + " · 当前分区无唯一待离乳记录")
                         else -> Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -926,6 +926,50 @@ class ColonyRepository(
         recordAudit("DELETE_LITTER", emptyList(), targetLitter = litterId, details = "删除窝记录 $litterId")
     }
 
+    suspend fun applyDetails(selected: List<DetailDecision>): List<String> = protectedWrite {
+        val id = selected.firstOrNull()?.review?.sheetId ?: error("未选择可提交的窝")
+        val sheet = weaningSheets(dao.getAuditLogs().map { it.toDomain() }).single { it.id == id }
+        val cages = dao.getCages().map { it.toDomain() }
+        val checked = reviewDetails(sheet, selected.map { it.review.group }, cages,
+            dao.getLitters().map { it.toDomain() }, dao.getMice().map { it.toDomain() })
+        selected.zip(checked).forEach { (decision, now) ->
+            require(decision.review == now) { "L${now.row.litterId} 已处理或发生变化，请重新核对" }
+            decision.check(cages)
+        }
+        selected.flatMap { decision ->
+            val review = decision.review
+            val group = review.group
+            val litter = requireNotNull(review.litter)
+            val split = decision.distribution
+            val current = requireNotNull(dao.getLitterById(litter.id))
+            if (split.correction != 0 || split.deaths != 0) {
+                dao.upsertLitter(current.copy(birthCount = current.birthCount + split.correction,
+                    deadCount = current.deadCount + split.deaths))
+            }
+            fun pups(numbers: List<String>, gender: String, destination: Cage?) = numbers.map {
+                PupWeanSpec(it, gender, CageIdentity.explicit(requireNotNull(destination).id), strain = review.strain)
+            }
+            val pups = pups(group.males, MouseGender.M, decision.maleCage) +
+                pups(group.females, MouseGender.F, decision.femaleCage)
+            val created = if (pups.isEmpty()) emptyList() else requireNotNull(
+                weanLitterInternal(litter, pups, ActionType.WEAN_LITTER, "", ::allocateNextMouseIdsLocked)
+            ) { "建卡失败，本次已撤销" }.targetMice
+            val description = buildString {
+                append("逐鼠核对 $id，L${review.row.litterId}，原笼 ${review.row.position}，原出生 ${litter.birthCount}，原死亡 ${litter.deadCount}")
+                append("，原待处理 ${group.source.pending}，表填 ${group.reported}，公 ${group.males.size}，母 ${group.females.size}，建卡 ${created.size}")
+                append("，${split.summary()}，剩余 ${split.remaining}")
+                if (split.wholeDeath) append(if (litter.weanedCount == 0) "，确认整窝死亡" else "，确认剩余全部死亡")
+                if (split.separateIds) append("，已核实重号为不同个体")
+                if (split.explanation.isNotBlank()) append("，核实原因 ${split.explanation}")
+                if (group.note.isNotBlank()) append("，现场备注 ${group.note}")
+            }
+            val receipt = makeAudit(ActionType.UPDATE_LITTER, created, litter.cageId, review.row.litterId,
+                description).copy(id = review.receipt)
+            dao.upsertAuditLog(AuditLogEntity.fromDomain(receipt))
+            created
+        }
+    }
+
     suspend fun importWeaningCards(preview: CardImport): List<String> = protectedWrite {
         val sheet = weaningSheets(dao.getAuditLogs().map { it.toDomain() }).single { it.id == preview.sheetId }
         val verified = prepareCards(sheet, preview.cells, dao.getCages().map { it.toDomain() },

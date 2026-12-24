@@ -5,7 +5,8 @@ import org.json.JSONArray
 data class SheetRow(val litterId: String, val cageId: String, val position: String, val birth: String,
                     val males: List<String> = emptyList(), val females: List<String> = emptyList(),
                     val zone: String = "")
-data class WeaningSheet(val id: String, val date: String, val rows: List<SheetRow>, val receipts: Map<Int, List<String>>) {
+data class WeaningSheet(val id: String, val date: String, val rows: List<SheetRow>, val receipts: Map<Int, List<String>>,
+                        val detailReceipts: Set<String> = emptySet()) {
     val label get() = date.take(16).replace('T',' ') + " · " + id.takeLast(5)
     val mice get() = rows.indices.flatMap { receipts[it].orEmpty() }.distinct()
     fun receiptId(index: Int) = "$id/$index"
@@ -33,6 +34,8 @@ fun encodeSheet(rows: List<SheetRow>): String = JSONArray().apply {
 
 fun weaningSheets(logs: List<AuditLog>): List<WeaningSheet> {
     val receipts = logs.filter { it.eventType == ActionType.WEAN_LITTER && it.status == "SUCCESS" }.associateBy { it.id }
+    val detail = logs.filter { it.status == "SUCCESS" && "/detail/" in it.id &&
+        it.eventType in setOf(ActionType.UPDATE_LITTER, ActionType.WEAN_LITTER) }.groupBy { it.id.substringBefore("/detail/") }
     return logs.filter { it.eventType == SHEET_EVENT && it.status == "SUCCESS" }.mapNotNull { log ->
         runCatching {
             val json = JSONArray(log.details)
@@ -42,9 +45,13 @@ fun weaningSheets(logs: List<AuditLog>): List<WeaningSheet> {
                 SheetRow(item.getString(0), item.getString(1), item.getString(2), item.getString(3), refs(4), refs(5), item.optString(6, ""))
             }
             val sheet = WeaningSheet(log.id, log.timestamp, rows, emptyMap())
+            val processed = mutableSetOf<String>()
             sheet.copy(receipts = rows.indices.mapNotNull { i ->
-                receipts[sheet.receiptId(i)]?.takeIf { it.targetLitter == rows[i].litterId }?.let { i to it.targetMice }
-            }.toMap())
+                val key = sheet.receiptId(i)
+                val all = (listOfNotNull(receipts[key]) + detail[key].orEmpty()).filter { it.targetLitter == rows[i].litterId }
+                processed.addAll(all.map { it.id })
+                if (all.isEmpty()) null else i to all.flatMap { it.targetMice }.distinct()
+            }.toMap(), detailReceipts = processed)
         }.getOrNull()
     }.sortedByDescending { it.date }
 }
