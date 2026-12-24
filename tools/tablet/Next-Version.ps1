@@ -18,7 +18,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw '请先提交当前版本基线。' }
     if ($current -ne [int]$headCode) { throw '已有未提交版本，请先核对，勿重复递增。' }
     $max = [Math]::Max(4,$current)
-    $folder = Join-Path $root 'app\build\outputs\tablet'
+    $folder = Join-Path $root '.build-outputs\tablet'
     if (Test-Path -LiteralPath $folder) {
         foreach ($f in Get-ChildItem -LiteralPath $folder -File -Filter 'MouseLab-v22-*.apk') {
             if ($f.Name -match '^MouseLab-v22-(\d+)\.apk$') { $max = [Math]::Max($max,[int]$Matches[1]) }

@@ -1,4 +1,8 @@
 # MouseLab AI 2.2 — 当前开发路线
+## 2.3 后修订 · 本地平板覆盖交付
+- [交付流程](docs/TABLET_UPDATE.md) 已写入 AGENTS.md。正式版 625f04a（2.3 / 4）→ dd20bfa（2.3 / 5，含地图选窝与回录）。[CI 51499140680](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51499140680) 专项、全量 138/138、Room v9、Debug 及独立包构建通过。Windows 原 JKS 签名，与 2.3 原包同包同证书。仅本地交付，未发布。
+- Windows PowerShell 5.1 离线检查 26 项通过，使用模拟设备及合成 ZIP。真实 ADB 只读检查未发现平板，未安装。下一步由用户确认后用根目录一键脚本核验备份、覆盖及启动，实机核对原数据、胶图和设置。后续应用交付从当前 tablet-version.txt 自动递增。
+
 ## 2.3 后修订 · 笼位地图选窝与直接回录
 - d20e939 [CI 51389461282](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51389461282) 专项、全量 138/138、Android 15 模拟器 3/3 通过。模拟器覆盖长列表位置保持、同笼单窝触控及回录建卡、原生 PDF 分页。Room v9、Debug、正式变体编译与清单检查通过，未发布。
 - [复验说明](docs/DEVICE_FEEDBACK_2_2.md)包含窝号前缀修复、按日龄选窝、复用笼位管理地图、固定底栏及按公母回录。手机缩放与键盘布局待验。选窝实机测试包为 com.aistudio.mouselab.krxpzm.weaningtrial，数据与其他包隔离。复验构建可在提交信息中加入 [verify-weaning]。
