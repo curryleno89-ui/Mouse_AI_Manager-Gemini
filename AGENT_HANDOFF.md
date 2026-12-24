@@ -1,4 +1,9 @@
 # AGENT_HANDOFF.md — 当前交接（2.2 第六阶段 · 待集中验收）
+## 2.3 后修订 · 剪尾离乳 Excel 每鼠一行（本地交付 6）
+- 5478b5a [CI 51515535253](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51515535253) 专项、全量 146/146、Android 15 模拟器 4/4、Room v9、Debug 及独立包构建通过。参见[逐窝核对与验收](docs/DEVICE_FEEDBACK_2_2.md)。新版 Excel 取代下文的范围模板，保留 APP 手工入口和原 PDF。旧记录表需重新导出。
+- 原正式签名、包名和版本代码 4→6、5→6 校验通过，离线更新检查 26/26，已连接平板只读核验 5→6 通过。未安装、未发 Release。下一步确认备份后真机验收文件选择、WPS/移动 Excel 往返、触控及部分离乳再导出。
+- 本机 .build-outputs\tablet\MouseLab-v22-6.apk，SHA-256 为 876051259cf049069dc883f12ef686b327e8bf8da38d17a9154ad7eadaaaca24。模拟样表、两份 A4 打印预览及按窝核对预览在 .build-outputs\outputs\weaning-6\集中验收。Excel 桌面版验证每份 2 页、重复表头及另存后编号、来源标识一致。示例只供查看和打印，不能导入真实批次。
+
 ## 2.3 后修订 · 本地平板覆盖交付
 - [交付流程](docs/TABLET_UPDATE.md) 已写入 AGENTS.md。正式版 625f04a（2.3 / 4）→ dd20bfa（2.3 / 5，含地图选窝与回录）。[CI 51499140680](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51499140680) 专项、全量 138/138、Room v9、Debug 及独立包构建通过。Windows 原 JKS 签名，与 2.3 原包同包同证书。仅本地交付，未发布。
 - Windows PowerShell 5.1 离线检查 26 项通过，使用模拟设备及合成 ZIP。真实 ADB 只读检查未发现平板，未安装。下一步由用户确认后用根目录一键脚本核验备份、覆盖及启动，实机核对原数据、胶图和设置。后续应用交付从当前 tablet-version.txt 自动递增。
