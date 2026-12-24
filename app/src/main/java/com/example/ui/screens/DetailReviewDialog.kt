@@ -163,6 +163,10 @@ private fun Summary(flow: ReviewFlow, colony: ColonySnapshot, busy: Boolean, can
                             }
                         }
                     }
+                    items(selected.filter { it.review.group.reported != it.review.group.source.pending }) { choice ->
+                        val g = choice.review.group
+                        Text("L${g.source.key}  表填数量 ${g.reported}，按系统待处理 ${g.source.pending} 核对")
+                    }
                     item { Text("笼位分配预览", style = MaterialTheme.typography.titleMedium) }
                     items(check.loads) { load ->
                         val sex = load.arrivals.map { sexLabel(it.sex) }.distinct().joinToString("/")
@@ -179,8 +183,10 @@ private fun Summary(flow: ReviewFlow, colony: ColonySnapshot, busy: Boolean, can
                         val row = choice.review
                         Text("L${row.group.source.key}    ${row.row.position}    ${row.strain}", style = MaterialTheme.typography.titleMedium)
                         DetailCounts(row.group)
-                        row.routes.forEachIndexed { i, pup ->
-                            Text("${sexLabel(pup.sex)}  ${pup.number}    ${choice.destinations[i]?.let(CageIdentity::qualified) ?: "待修正"}")
+                        row.routes.indices.groupBy { row.routes[it].sex to choice.destinations[it] }.forEach { (target, indices) ->
+                            Text("${sexLabel(target.first)}    ${target.second?.let(CageIdentity::qualified) ?: "待修正"}")
+                            Text(indices.joinToString { row.routes[it].number })
+                            TextButton({ picker = choice to indices }, enabled = !busy) { Text("调整这 ${indices.size} 只的笼位") }
                         }
                     }
                 }

@@ -48,17 +48,17 @@ object WeaningWorkbook {
             part("xl/styles.xml", styles())
             part("xl/worksheets/sheet1.xml", worksheet(sheet, sources, cages.associateBy { it.id }))
             part("xl/worksheets/sheet2.xml", buildString {
-                append("""<worksheet xmlns="$ns"><cols><col min="1" max="2" width="42" customWidth="1"/><col min="3" max="3" hidden="1" width="12" customWidth="1"/></cols><sheetData>""")
-                fun option(n: Int, title: String, location: String, key: String) {
+                append("""<worksheet xmlns="$ns"><cols><col min="1" max="2" width="42" customWidth="1"/><col min="3" max="4" hidden="1" width="12" customWidth="1"/></cols><sheetData>""")
+                fun option(n: Int, title: String, location: String, key: String, label: String) {
                     append("""<row r="$n">""")
-                    listOf(title, location, key).forEachIndexed { i, text ->
+                    listOf(title, location, key, label).forEachIndexed { i, text ->
                         val ref = ('A'+i).toString() + n
                         append("""<c r="$ref" s="3" t="inlineStr"><is><t>${escape(text)}</t></is></c>""")
                     }
                     append("</row>")
                 }
-                option(1,"目标笼","完整位置","笼位标识")
-                options.forEachIndexed { i, item -> option(i+2, item.text, CageIdentity.qualified(item.cage), item.cage.id) }
+                option(1,"目标笼","完整位置","笼位标识","原始显示号")
+                options.forEachIndexed { i, item -> option(i+2, item.text, CageIdentity.qualified(item.cage), item.cage.id, CageIdentity.display(item.cage)) }
                 append("</sheetData></worksheet>")
             })
         }
@@ -235,10 +235,17 @@ object WeaningWorkbook {
         require(cells["H1"] == sheet.id && titles == headers) { "请检查批次、原表及列标题" }
         val directory = mutableMapOf<String,String>()
         parse(requireNotNull(files["xl/worksheets/sheet2.xml"]) { "笼位清单缺失，请重新导出" }, false, directory)
-        val targets = directory.keys.filter { it.startsWith("A") && it != "A1" }.map { ref ->
+        val targets = mutableMapOf<String, WorkbookTarget>()
+        directory.keys.filter { it.startsWith("A") && it != "A1" }.forEach { ref ->
             val n = ref.drop(1)
-            WorkbookTarget(directory.getValue(ref), directory.getValue("C$n"), directory.getValue("B$n"))
-        }.associateBy { CageIdentity.normalizeLabel(it.text) }
+            val target = WorkbookTarget(directory.getValue(ref), directory.getValue("C$n"), directory.getValue("B$n"))
+            listOf(target.text, target.location, directory.getValue("D$n")).distinct().forEach { alias ->
+                val key = CageIdentity.normalizeLabel(alias)
+                val existing = targets[key]
+                targets[key] = if (existing != null && existing.expectedId != target.expectedId)
+                    WorkbookTarget(alias, ambiguous = true) else target
+            }
+        }
         return parseRows(sheet, cells, false, targets)
     }
 

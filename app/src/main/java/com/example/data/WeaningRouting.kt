@@ -2,7 +2,7 @@ package com.example.data
 
 // Snapshot the ID behind a dropdown choice. Re-resolve the displayed text as well:
 // a deleted cage replaced by another with the same label must not silently receive pups.
-data class WorkbookTarget(val text: String, val expectedId: String = "", val location: String = "")
+data class WorkbookTarget(val text: String, val expectedId: String = "", val location: String = "", val ambiguous: Boolean = false)
 data class PupRoute(val number: String, val sex: String, val target: WorkbookTarget, val cage: Cage?, val issue: String = "")
 data class CageOption(val text: String, val cage: Cage)
 
@@ -14,26 +14,33 @@ fun cageOptions(cages: List<Cage>): List<CageOption> {
     }
 }
 
-fun resolveRoutes(group: DetailGroup, origin: Cage, cages: List<Cage>): List<PupRoute> {
+// Build once per preview, including alternate rack spelling and exact picker IDs.
+internal class TargetIndex(cages: List<Cage>) {
+    private val lookup = mutableMapOf<String, MutableList<Cage>>()
+    init {
+        cages.forEach { cage ->
+            val names = listOf(CageIdentity.display(cage), CageIdentity.qualified(cage), sheetPosition(cage))
+                .filterNot { it.startsWith("@") } + CageIdentity.explicit(cage.id)
+            names.map(CageIdentity::normalizeLabel).distinct().forEach { key ->
+                lookup.getOrPut(key) { mutableListOf() }.add(cage)
+            }
+        }
+    }
+    fun matches(text: String): List<Cage> = lookup[CageIdentity.normalizeLabel(text)].orEmpty()
+}
+
+internal fun resolveRoutes(group: DetailGroup, origin: Cage, index: TargetIndex): List<PupRoute> {
     fun routes(numbers: List<String>, targets: List<WorkbookTarget>, sex: String): List<PupRoute> {
         require(targets.isEmpty() || targets.size == numbers.size) { "目标笼与编号未对应" }
         return numbers.mapIndexed { i, number ->
             // Older six-column records did not have destination cells.
             val target = targets.getOrNull(i) ?: WorkbookTarget(CageIdentity.explicit(origin.id))
             val text = target.text.trim()
-            val matches = when {
-                text.isEmpty() -> emptyList()
-                text.startsWith("@") -> cages.filter { it.id.equals(text.drop(1), true) }
-                else -> cages.filter {
-                    CageIdentity.qualified(it).equals(text, true) ||
-                        CageIdentity.normalizeLabel(CageIdentity.display(it)) == CageIdentity.normalizeLabel(text) ||
-                        sheetPosition(it).equals(text, true)
-                }
-            }
+            val matches = index.matches(text)
             val match = matches.singleOrNull()
             val issue = when {
                 text.isEmpty() -> "未填写目标笼"
-                matches.size > 1 -> "同名笼位，请指定分区和架号"
+                target.ambiguous || matches.size > 1 -> "同名笼位，请指定分区和架号"
                 match == null -> "目标笼不存在"
                 match.zone != origin.zone -> "目标笼不在原分区"
                 target.expectedId.isNotEmpty() && (match.id != target.expectedId ||
@@ -120,7 +127,9 @@ data class ReviewFlow(
             require(issue == null) { issue.orEmpty() }
             DetailDecision(review, it, true, answers[review.index]?.destinations ?: review.routes.map { route -> route.cage })
         }
-        return copy(cursor = cursor + 1, answers = answers + (review.index to decision),
+        // Going back several steps must not require reconfirming unchanged answers.
+        val next = (cursor + 1 until exceptions.size).firstOrNull { exceptions[it].index !in answers } ?: exceptions.size
+        return copy(cursor = next, answers = answers + (review.index to decision),
             kept = if (keep) kept + review.index else kept - review.index)
     }
     fun replace(index: Int, decision: DetailDecision?) = copy(answers = answers + (index to decision))

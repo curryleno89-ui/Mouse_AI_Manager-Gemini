@@ -64,6 +64,7 @@ fun reviewDetails(sheet: WeaningSheet, groups: List<DetailGroup>, cages: List<Ca
     require(groups.isNotEmpty() && groups.distinctBy { it.source.key }.size == groups.size) { "记录表为空或来源窝重复" }
     val byKey = litters.groupBy { normalizeLitterId(it.id) }
     val linked = mice.groupBy { normalizeLitterId(it.litterId) }
+    val targets = TargetIndex(cages)
     return groups.map { g ->
         val index = sheet.rows.indices.single { sheet.rows[it].litterId == g.source.key }
         val row = sheet.rows[index]
@@ -87,7 +88,7 @@ fun reviewDetails(sheet: WeaningSheet, groups: List<DetailGroup>, cages: List<Ca
         }
         review.copy(litter = litter.copy(zone = origin.zone, weanedCount = pups.size), origin = origin,
             strain = parent?.strain.orEmpty(), strainId = parent?.strainId.orEmpty(), repeated = repeated,
-            routes = resolveRoutes(g, origin, cages))
+            routes = resolveRoutes(g, origin, targets))
     }
 }
 

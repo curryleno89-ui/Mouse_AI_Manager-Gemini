@@ -189,8 +189,13 @@ class WeaningDetailTest {
         val list = cages + another + outside
         assertEquals(3,cageOptions(list).filter { it.cage.label == "B01" }.map { it.text }.distinct().size)
         fun resolve(text:String) = resolveRoutes(DetailGroup(sources.first(),4,males=listOf("001"),
-            maleTargets=listOf(WorkbookTarget(text))),cages.first(),list).single().cage
+            maleTargets=listOf(WorkbookTarget(text))),cages.first(),TargetIndex(list)).single().cage
         assertNull(resolve("B01"))
+        val file = ByteArrayOutputStream()
+        WeaningWorkbook.write(file,sheet,sources,list)
+        val manual = read(change(file.toByteArray()) { it.fill("E4","B01").fill("D4","01") })
+        // The ambiguous short label stays unsafe even if one cage is removed after export.
+        assertNull(reviewDetails(sheet,manual,cages,litters,emptyList()).first().routes.first().cage)
         assertEquals(another,resolve(CageIdentity.qualified(another)))
         assertEquals(another,resolve("@other"))
         assertNull(resolve("@outside"))
@@ -231,18 +236,29 @@ class WeaningDetailTest {
         assertEquals(-1,flow.answers[6]!!.distribution.correction)
         assertEquals(1,flow.answers[8]!!.distribution.correction)
         assertEquals(7,flow.selected.size)
+        val revised = flow.back().back().back().choose(QuickAction.LATER)
+        assertNull(revised.current)
+        assertEquals(1,revised.answers[6]!!.distribution.later)
+        assertNull(revised.answers[7])
+        assertEquals(1,revised.answers[8]!!.distribution.correction)
         assertTrue(transferPlan(flow.selected,emptyList()).issues.isEmpty())
         for (count in listOf(0,1,3,5)) {
-            val batch = List(20) { i -> previewRow(flow,i,count) }
-            var queue = ReviewFlow(batch)
+            val slots = List(20) { i -> Cage(id="slot$i",label="X$i",rackCode="1") }
+            val lots = List(20) { i -> Litter("60$i",slots[i].id, birthCount=2) }
+            val record = WeaningSheet("WS-20","",sheetRows(lots,slots),emptyMap())
+            val batch = detailSources(record,slots,lots,emptyList()).mapIndexed { i, source ->
+                val numbers = if (i < count) listOf("01") else listOf("01","02")
+                DetailGroup(source,2,males=numbers,maleTargets=numbers.map { WorkbookTarget("X$i") })
+            }
+            var queue = ReviewFlow(reviewDetails(record,batch,slots,lots,emptyList()))
             var clicks = 1
             while (queue.current != null) { queue = queue.choose(QuickAction.LATER); clicks++ }
             assertEquals(count+1,clicks)
             assertEquals(20,queue.selected.size)
+            assertTrue(transferPlan(queue.selected, emptyList()).issues.isEmpty())
+            queue.selected.forEach { it.check(slots) }
         }
     }
-
-    private fun previewRow(flow: ReviewFlow,i:Int,count:Int) = flow.rows[if(i<count) 3 else 0].copy(index=i)
 
     @Test fun oldSixColumnsStillReadTextNumbersAndNotes() {
         val src = sources.first()
@@ -256,6 +272,24 @@ class WeaningDetailTest {
             } + "</sheetData></worksheet>"
         }
         assertEquals(DetailGroup(src,4,females=listOf("001"),note="待核实"),read(data).single())
+    }
+
+    @Test fun oldRangeTemplateStillMatchesByBatchAndLitter() {
+        val data = change(blank()) {
+            val row = listOf("L901",sheet.rows.first().position,"B01;B02","001-002;003","C01","004")
+            val titles = listOf("窝号","原笼","公分笼暂存笼位","公编号范围","母分笼暂存笼位","母编号范围")
+            fun line(n: Int, values: List<String>) = values.mapIndexed { i, value ->
+                """<c r="${'A'+i}$n" t="inlineStr"><is><t>$value</t></is></c>"""
+            }.joinToString("")
+            """<worksheet><sheetData><c r="B1" t="inlineStr"><is><t>${sheet.id}</t></is></c>""" +
+                line(3,titles) + line(4,row) + "</sheetData></worksheet>"
+        }
+        val groups = WeaningWorkbook.read(data.inputStream(),sheet,sources)
+        val review = reviewDetails(sheet,groups,cages,litters,emptyList()).single()
+        assertEquals(listOf("001","002","003"),review.group.males)
+        assertEquals(listOf("B01","B01","B02","C01"),review.routes.map { it.cage?.label })
+        assertTrue(review.needsReview)
+        assertTrue(runCatching { WeaningWorkbook.read(data.inputStream(),sheet.copy(id="other"),sources) }.isFailure)
     }
 
     @Test fun createPrintableExamplesAndPreviewFromRealParser() {
@@ -320,6 +354,21 @@ class WeaningDetailTest {
                 DetailDecision(rows[7],Distribution(deaths=1,correction= -1,later=1,unknown=1,explanation="多记"),true),
                 DetailDecision(rows[8],Distribution(correction=1,explanation="少记"),true)
             )
+            // Force a late write failure after earlier cards and death changes in the same transaction.
+            val sqlite = db.openHelper.writableDatabase
+            val originalLogs = dao.getAuditLogs().map { it.id }.toSet()
+            val originalSeq = dao.getSettings()!!.nextMouseSeq
+            val originalLitters = current()
+            val originalCards = pups()
+            sqlite.execSQL("""CREATE TRIGGER reject_final BEFORE INSERT ON mice WHEN NEW.toeId='022'
+                BEGIN SELECT RAISE(ABORT, 'simulated late failure'); END""")
+            try {
+                assertTrue(runCatching { repo.applyDetails(rest) }.isFailure)
+                assertEquals(originalLogs,dao.getAuditLogs().map { it.id }.toSet())
+                assertEquals(originalSeq,dao.getSettings()!!.nextMouseSeq)
+                assertEquals(originalLitters,current())
+                assertEquals(originalCards,pups())
+            } finally { sqlite.execSQL("DROP TRIGGER reject_final") }
             assertEquals(12,repo.applyDetails(rest).size)
             val after = current().associateBy { it.id }
             assertEquals(LitterStatus.TERMINATED,after.getValue("994").status)
