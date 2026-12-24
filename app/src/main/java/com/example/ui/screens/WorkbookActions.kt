@@ -34,7 +34,7 @@ internal fun WorkbookActions(sheet: WeaningSheet, colony: ColonySnapshot, vm: Ma
         if (uri != null) perform {
             withContext(Dispatchers.IO) {
                 val pending = detailSources(sheet, colony.cages, colony.litters, colony.mice)
-                requireNotNull(resolver.openOutputStream(uri)).use { WeaningWorkbook.write(it, sheet, pending) }
+                requireNotNull(resolver.openOutputStream(uri)).use { WeaningWorkbook.write(it, sheet, pending, colony.cages) }
             }
             "已保存。请在 Excel 或 WPS 填写黄色区域，保存为原格式后导入。"
         }
@@ -42,17 +42,21 @@ internal fun WorkbookActions(sheet: WeaningSheet, colony: ColonySnapshot, vm: Ma
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) perform {
             preview = withContext(Dispatchers.IO) {
-                val cells = requireNotNull(resolver.openInputStream(uri)).use { WeaningWorkbook.read(it, sheet) }
+                val cells = requireNotNull(resolver.openInputStream(uri)).use {
+                    WeaningWorkbook.read(it, sheet, runCatching {
+                        detailSources(sheet, colony.cages, colony.litters, colony.mice)
+                    }.getOrDefault(emptyList()))
+                }
                 reviewDetails(sheet, cells, colony.cages, colony.litters, colony.mice)
             }
             ""
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text("Excel 每只一行，公母只填一列。整窝留空默认跳过，部分离乳后重新导出剩余幼鼠。")
+        Text("先在 Excel 规划公母目标笼，同窝同性别向下沿用。每只一行，导入后只核实异常。")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton({ export.launch("剪尾离乳-" + sheet.id.takeLast(5) + ".xlsx") }, enabled = !busy) { Text("导出 Excel") }
-            Button({ open.launch(arrayOf(WeaningWorkbook.mime, "application/octet-stream")) }, enabled = !busy) { Text("导入并预览建卡") }
+            Button({ open.launch(arrayOf(WeaningWorkbook.mime, "application/octet-stream")) }, enabled = !busy) { Text("导入并预览分笼") }
         }
         if (message.isNotEmpty()) Text(message)
     }

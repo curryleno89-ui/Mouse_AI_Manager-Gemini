@@ -404,9 +404,9 @@ class DirectMutationSafetyTest {
         val sheet = reload()
         val bytes = java.io.ByteArrayOutputStream()
         val sources = detailSources(sheet, cages, litters, emptyList())
-        WeaningWorkbook.write(bytes, sheet, sources)
+        WeaningWorkbook.write(bytes, sheet, sources, cages)
         val groups = WeaningWorkbook.read(bytes.toByteArray().inputStream(), sheet)
-        assertEquals(sources.map { DetailGroup(it, 5) }, groups)
+        assertEquals(sources.map { DetailGroup(it, 5, sourceLabel = CageIdentity.display(origin)) }, groups)
         assertTrue(runCatching { WeaningWorkbook.read(bytes.toByteArray().inputStream(), sheet.copy(id = "other")) }.isFailure)
         // The separate in-app quick entry still accepts grouped ranges and explicit cages.
         val template = sheet.rows.map { listOf(litterLabel(it.litterId), it.position, "", "", "", "") }

@@ -30,19 +30,39 @@ class WeaningScreenTest {
         val plan = reviewDetails(sheet, groups, colony.cages, litters, emptyList())
         var submitted: List<DetailDecision>? = null
         ui.setContent { MaterialTheme { DetailReviewDialog(plan, colony, false, {}, { submitted = it }) } }
-        ui.onNodeWithText("仅提交已核对的 1 窝").assertIsDisplayed().performClick()
-        ui.runOnIdle {
-            org.junit.Assert.assertEquals("101", submitted!!.single().review.group.source.key)
-            submitted = null
-        }
-        ui.onNodeWithText("核实本窝").performScrollTo().performClick()
-        ui.onNodeWithTag("detail_reason_0").performScrollTo().performTextInput("2")
-        ui.onNodeWithText("核实死亡 2 只及本窝数量").assertIsNotEnabled()
-        ui.onNodeWithTag("detail_whole_death").performScrollTo().performClick()
-        ui.onNodeWithText("核实死亡 2 只及本窝数量").performClick()
+        ui.onNodeWithText("整窝无编号（1/1）").assertIsDisplayed()
+        ui.onNodeWithText("跳过该窝").performClick()
+        ui.onNodeWithText("建卡 2 只    公 2    母 0").assertIsDisplayed()
         ui.runOnIdle { org.junit.Assert.assertNull(submitted) }
-        ui.onNodeWithText("仅提交已核对的 2 窝").performClick()
+        ui.onNodeWithText("上一条").performClick()
+        ui.onNodeWithTag("quick_death").performClick()
+        ui.runOnIdle { org.junit.Assert.assertNull(submitted) }
+        ui.onNodeWithTag("submit_details").assertIsEnabled().performClick()
         ui.runOnIdle { org.junit.Assert.assertTrue(submitted!!.last().distribution.wholeDeath) }
+    }
+
+    @Test fun consecutiveExceptionsCanGoBackAndCancelWithoutWriting() {
+        val cage = Cage("E1", rackCode = "1")
+        val litters = listOf("101", "102").map { Litter(it,cage.id,birthCount=2) }
+        val sheet = WeaningSheet("WS-MOCK","",sheetRows(litters,listOf(cage)),emptyMap())
+        val sources = detailSources(sheet,listOf(cage),litters,emptyList())
+        val groups = listOf(DetailGroup(sources[0],2,males=listOf("01")),
+            DetailGroup(sources[1],2,males=listOf("02","03","04")))
+        val rows = reviewDetails(sheet,groups,listOf(cage),litters,emptyList())
+        var cancelled = false
+        ui.setContent { MaterialTheme {
+            DetailReviewDialog(rows,ColonySnapshot(cages=listOf(cage),litters=litters),false,
+                { cancelled=true }, { error("取消时不能提交") })
+        } }
+        ui.onNodeWithText("数量减少（1/2）").assertIsDisplayed()
+        ui.onNodeWithText("剩余 1 只暂未离乳").performClick()
+        ui.onNodeWithText("数量增加（2/2）").assertIsDisplayed()
+        ui.onNodeWithText("上一条").performClick()
+        ui.onNodeWithTag("quick_death").performScrollTo().performClick()
+        ui.onNodeWithText("确认修正为 3 只").performClick()
+        ui.onNodeWithTag("submit_details").assertIsEnabled()
+        ui.onNodeWithText("取消导入").performClick()
+        ui.runOnIdle { org.junit.Assert.assertTrue(cancelled) }
     }
 
     @Test fun pickingFarDownDoesNotShiftListAndReviewReturnsToSamePlace() {

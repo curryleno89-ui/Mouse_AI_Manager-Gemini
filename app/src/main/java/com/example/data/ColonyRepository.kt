@@ -937,6 +937,8 @@ class ColonyRepository(
             decision.check(cages)
             if (now.group.total > 0) checkStrainLink(now.strainId, now.strain)
         }
+        val allocation = transferPlan(selected, dao.getMice().map { it.toDomain() })
+        require(allocation.issues.isEmpty()) { "笼位状态已变化，请重新导入核对分笼" }
         selected.flatMap { decision ->
             val review = decision.review
             val group = review.group
@@ -947,11 +949,9 @@ class ColonyRepository(
                 dao.upsertLitter(current.copy(birthCount = current.birthCount + split.correction,
                     deadCount = current.deadCount + split.deaths))
             }
-            fun pups(numbers: List<String>, gender: String, destination: Cage?) = numbers.map {
-                PupWeanSpec(it, gender, CageIdentity.explicit(requireNotNull(destination).id), strain = review.strain)
+            val pups = review.routes.mapIndexed { i, route ->
+                PupWeanSpec(route.number, route.sex, CageIdentity.explicit(requireNotNull(decision.destinations[i]).id), strain = review.strain)
             }
-            val pups = pups(group.males, MouseGender.M, decision.maleCage) +
-                pups(group.females, MouseGender.F, decision.femaleCage)
             val created = if (pups.isEmpty()) emptyList() else requireNotNull(
                 weanLitterInternal(litter, pups, ActionType.WEAN_LITTER, "", ::allocateNextMouseIdsLocked,
                     strainId = review.strainId)
@@ -960,6 +960,9 @@ class ColonyRepository(
                 append("逐鼠核对 $id，L${review.row.litterId}，原笼 ${review.row.position}，原出生 ${litter.birthCount}，原死亡 ${litter.deadCount}")
                 append("，原待处理 ${group.source.pending}，表填 ${group.reported}，公 ${group.males.size}，母 ${group.females.size}，建卡 ${created.size}")
                 append("，${split.summary()}，剩余 ${split.remaining}")
+                if (created.isNotEmpty()) append("，分笼 " + created.mapIndexed { i, mouseId ->
+                    mouseId + "→" + requireNotNull(decision.destinations[i]).id
+                }.joinToString())
                 if (split.wholeDeath) append(if (litter.weanedCount == 0) "，确认整窝死亡" else "，确认剩余全部死亡")
                 if (split.separateIds) append("，已核实重号为不同个体")
                 if (split.explanation.isNotBlank()) append("，核实原因 ${split.explanation}")

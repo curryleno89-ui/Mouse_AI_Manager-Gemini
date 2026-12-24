@@ -10,7 +10,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -23,87 +22,190 @@ internal fun DetailReviewDialog(
     plan: List<DetailReview>, colony: ColonySnapshot, busy: Boolean, cancel: () -> Unit,
     submit: (List<DetailDecision>) -> Unit
 ) {
-    val accepted = remember(plan) {
-        mutableStateMapOf<Int, DetailDecision>().apply {
-            plan.filter { it.blocked.isEmpty() && !it.needsReview }.forEach { put(it.index, DetailDecision(it)) }
+    var flow by remember(plan) { mutableStateOf(ReviewFlow(plan)) }
+    val current = flow.current
+    if (current != null) {
+        key(current.index) {
+            var editor by remember { mutableStateOf(false) }
+            val previous = flow.answers[current.index]
+            if (editor) {
+                DetailEditor(previous ?: DetailDecision(current), { editor = false }) {
+                    flow = flow.answer(it.distribution)
+                }
+            } else {
+                QuickException(flow, cancel, { flow = it }, { editor = true })
+            }
         }
+        return
     }
-    val skipped = remember(plan) { mutableStateMapOf<Int, Boolean>() }
-    var editing by remember(plan) { mutableStateOf<DetailReview?>(null) }
-    val selected = plan.mapNotNull { accepted[it.index] }
-    val outstanding = plan.count { it.blocked.isEmpty() && !it.group.blank && it.index !in accepted && it.index !in skipped }
+    Summary(flow, colony, busy, cancel, { flow = it }, submit)
+}
+
+private fun sexLabel(sex: String) = if (sex == MouseGender.M) "公" else "母"
+
+@Composable
+private fun QuickException(flow: ReviewFlow, cancel: () -> Unit, update: (ReviewFlow) -> Unit, other: () -> Unit) {
+    val row = requireNotNull(flow.current)
+    val g = row.group
+    val missing = -g.difference
+    val heading = when {
+        g.total == 0 -> "整窝无编号"
+        missing > 0 -> "数量减少"
+        missing < 0 -> "数量增加"
+        else -> "核对记录"
+    }
+    var error by remember { mutableStateOf("") }
+    fun choose(action: QuickAction) {
+        try { update(flow.choose(action)) }
+        catch (e: IllegalArgumentException) { error = e.message.orEmpty() }
+    }
+    AlertDialog(
+        onDismissRequest = { if (flow.cursor > 0) update(flow.back()) else cancel() },
+        title = { Text("$heading（${flow.cursor + 1}/${flow.exceptions.size}）") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("L${g.source.key}    原笼 ${CageIdentity.display(requireNotNull(row.origin))}", style = MaterialTheme.typography.titleMedium)
+                DetailCounts(g)
+                if (g.note.isNotBlank()) Text(g.note)
+                if (row.repeated) {
+                    Text("同窝重号，请通过其他处理核实不同个体。", color = MaterialTheme.colorScheme.error)
+                    Text("公 " + g.males.joinToString() + "    母 " + g.females.joinToString())
+                }
+                if (row.index in flow.answers) {
+                    Text("上次选择  " + (flow.answers[row.index]?.distribution?.summary()
+                        ?: if (row.index in flow.kept) "暂未离乳" else "已跳过"))
+                }
+                val wide = Modifier.fillMaxWidth()
+                if (!row.repeated) {
+                    if (g.total == 0) {
+                        Button({ choose(QuickAction.KEEP) }, wide) { Text("暂未离乳，保留原记录") }
+                    } else if (missing > 0) {
+                        Button({ choose(QuickAction.LATER) }, wide) { Text("剩余 ${missing} 只暂未离乳") }
+                        OutlinedButton({ choose(QuickAction.CORRECT) }, wide) { Text("原登记错误，修正为 ${g.total} 只") }
+                    } else if (missing < 0) {
+                        Button({ choose(QuickAction.CORRECT) }, wide) { Text("确认修正为 ${g.total} 只") }
+                    } else {
+                        Button({ choose(QuickAction.ACCEPT) }, wide) { Text("按当前数量建卡") }
+                    }
+                    if (missing > 0) {
+                        OutlinedButton({ choose(QuickAction.DEATH) }, wide.testTag("quick_death")) {
+                            Text(when {
+                                g.total != 0 -> "确认死亡 ${missing} 只"
+                                row.litter?.weanedCount == 0 -> "确认整窝死亡（${missing} 只）"
+                                else -> "确认剩余全部死亡（${missing} 只）"
+                            }, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+                Row(wide, horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton({ choose(QuickAction.SKIP) }) { Text("跳过该窝") }
+                    TextButton(other) { Text("其他处理") }
+                }
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = { if (flow.cursor > 0) TextButton({ update(flow.back()) }) { Text("上一条") } },
+        dismissButton = { TextButton(cancel) { Text("取消导入") } }
+    )
+}
+
+@Composable
+private fun Summary(flow: ReviewFlow, colony: ColonySnapshot, busy: Boolean, cancel: () -> Unit,
+                    update: (ReviewFlow) -> Unit, submit: (List<DetailDecision>) -> Unit) {
+    val selected = remember(flow) { flow.selected }
+    val check = remember(selected, colony.mice) { transferPlan(selected, colony.mice) }
+    val conflicts = selected.filter { it.review.index in check.issues }
+    val excluded = flow.rows.filter { row -> selected.none { it.review.index == row.index } }
+    val blocked = excluded.filter { it.blocked.isNotEmpty() }
+    val normal = selected.count { !it.review.needsReview }
+    val pending = selected.sumOf { it.distribution.remaining } +
+        excluded.filter { it.blocked.isBlank() }.sumOf { it.group.source.pending }
+    var expanded by remember { mutableStateOf(false) }
+    var picker by remember { mutableStateOf<Pair<DetailDecision,List<Int>>?>(null) }
     Dialog(onDismissRequest = { if (!busy) cancel() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(.96f).heightIn(max = 780.dp).imePadding(), shape = MaterialTheme.shapes.large) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("按窝核对  ${plan.size} 窝", style = MaterialTheme.typography.titleLarge)
-                Text("默认建在原笼，可按公母改选暂存笼。待核实和已跳过的窝不提交。", style = MaterialTheme.typography.bodySmall)
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(plan, key = { it.index }) { review ->
-                        val row = review.group
-                        val choice = accepted[review.index]
-                        val status = when {
-                            review.blocked.isNotEmpty() -> review.blocked
-                            review.index in skipped -> "已跳过"
-                            choice != null -> if (choice.confirmed) "已核实" else "正常，待提交"
-                            row.blank -> "空白跳过，保留待处理"
-                            else -> "待逐窝核实"
-                        }
-                        val color = when {
-                            review.blocked.isNotEmpty() -> Color(0xffeef1f4)
-                            (choice?.distribution?.deaths ?: 0) > 0 || (row.total == 0 && !row.blank) -> Color(0xffffe4e1)
-                            review.needsReview -> Color(0xffffefbd)
-                            else -> Color(0xffdcf5e5)
-                        }
-                        Surface(color = color, contentColor = Color(0xff1c3042), shape = MaterialTheme.shapes.medium) {
-                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text("L${row.source.key}   原笼 ${review.row.position}    $status", style = MaterialTheme.typography.titleSmall)
-                                DetailCounts(row)
-                                if (review.strain.isNotBlank() && row.total > 0) Text("品系  " + review.strain)
-                                if (row.note.isNotBlank()) Text("现场备注  ${row.note}")
-                                if (review.repeated) Text("同窝有重号，须确认是不同个体")
-                                if (row.males.isNotEmpty()) Text("公  " + row.males.joinToString() +
-                                    (choice?.maleCage?.let { "   → " + CageIdentity.qualified(it) } ?: ""))
-                                if (row.females.isNotEmpty()) Text("母  " + row.females.joinToString() +
-                                    (choice?.femaleCage?.let { "   → " + CageIdentity.qualified(it) } ?: ""))
-                                if (choice?.confirmed == true) {
-                                    Text(choice.distribution.summary())
-                                    if (choice.distribution.explanation.isNotBlank()) Text(choice.distribution.explanation)
+        Surface(Modifier.fillMaxWidth(.96f).heightIn(max = 770.dp), shape = MaterialTheme.shapes.large) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("剪尾离乳导入确认", style = MaterialTheme.typography.titleLarge)
+                Text("导入 ${flow.rows.size} 窝    正常 $normal    已核实异常 ${selected.size-normal + flow.kept.size}    跳过 ${excluded.size-flow.kept.size-blocked.size}")
+                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                        Text("建卡 ${selected.sumOf { it.review.group.total }} 只    公 ${selected.sumOf { it.review.group.males.size }}    母 ${selected.sumOf { it.review.group.females.size }}")
+                        Text("登记死亡 ${selected.sumOf { it.distribution.deaths }}    剩余待离乳 $pending    目标笼 ${check.loads.size}")
+                    }
+                }
+                LazyColumn(Modifier.weight(1f,fill=false), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    items(blocked) { row -> Text("L${row.group.source.key}  ${row.blocked}，未计入本次处理", color = MaterialTheme.colorScheme.error) }
+                    if (conflicts.isNotEmpty()) item {
+                        Text("请修正目标笼或跳过对应窝，其他已匹配的笼位会保留。", color = MaterialTheme.colorScheme.error)
+                    }
+                    items(conflicts, key = { it.review.index }) { decision ->
+                        val index = decision.review.index
+                        val issues = check.issues.getValue(index)
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(8.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("L${decision.review.group.source.key}  分笼冲突", color = MaterialTheme.colorScheme.error)
+                                    TextButton({ update(flow.replace(index,null)) }) { Text("跳过该窝") }
                                 }
-                                if (review.blocked.isEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilledTonalButton({ editing = review }, enabled = !busy) {
-                                        Text(if (review.needsReview) "核实本窝" else "调整笼位")
-                                    }
-                                    if (choice != null || (!row.blank && review.index !in skipped)) {
-                                        TextButton({
-                                            accepted.remove(review.index)
-                                            skipped[review.index] = true
-                                        }, enabled = !busy) { Text("跳过") }
+                                issues.keys.groupBy { i ->
+                                    val pup = decision.review.routes[i]
+                                    pup.sex to (decision.destinations[i]?.id ?: pup.target.text)
+                                }.values.forEach { indices ->
+                                    val first = indices.first()
+                                    val pup = decision.review.routes[first]
+                                    val cage = decision.destinations[first]?.let(CageIdentity::qualified) ?: pup.target.text
+                                    Text("${sexLabel(pup.sex)}  $cage  ${issues[first]}")
+                                    if (indices.size > 1) OutlinedButton({ picker = decision to indices }) { Text("为这 ${indices.size} 只选笼") }
+                                    indices.forEach { i ->
+                                        TextButton({ picker = decision to listOf(i) }) { Text("${decision.review.routes[i].number}   选择目标笼") }
                                     }
                                 }
                             }
                         }
                     }
-                }
-                HorizontalDivider()
-                Text("本次 ${selected.size} 窝，建卡 ${selected.sumOf { it.review.group.total }} 只，死亡 ${selected.sumOf { it.distribution.deaths }} 只")
-                if (outstanding > 0) Text("另有 ${outstanding} 窝尚未核实，本次不处理。", color = MaterialTheme.colorScheme.error)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(cancel, enabled = !busy) { Text("取消") }
-                    Button({ submit(selected) }, enabled = selected.isNotEmpty() && !busy) {
-                        Text(if (busy) "提交中…" else "仅提交已核对的 ${selected.size} 窝")
+                    item { Text("笼位分配预览", style = MaterialTheme.typography.titleMedium) }
+                    items(check.loads) { load ->
+                        val sex = load.arrivals.map { sexLabel(it.sex) }.distinct().joinToString("/")
+                        Text("${CageIdentity.qualified(load.cage)}    $sex +${load.arrivals.size}    合计 ${load.existing+load.arrivals.size}/${load.cage.capacity}")
+                    }
+                    items(selected.filter { it.review.needsReview }) { decision ->
+                        Text("L${decision.review.group.source.key}  ${decision.distribution.summary()}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    items(excluded.filter { it.blocked.isBlank() }) { row ->
+                        Text("L${row.group.source.key}  " + (if (row.index in flow.kept) "暂未离乳，保持原记录" else "跳过该窝"))
+                    }
+                    item { TextButton({ expanded = !expanded }) { Text(if (expanded) "收起明细" else "展开全部明细") } }
+                    if (expanded) items(selected) { choice ->
+                        val row = choice.review
+                        Text("L${row.group.source.key}    ${row.row.position}    ${row.strain}", style = MaterialTheme.typography.titleMedium)
+                        DetailCounts(row.group)
+                        row.routes.forEachIndexed { i, pup ->
+                            Text("${sexLabel(pup.sex)}  ${pup.number}    ${choice.destinations[i]?.let(CageIdentity::qualified) ?: "待修正"}")
+                        }
                     }
                 }
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(cancel,enabled = !busy) { Text("取消导入") }
+                    if (flow.cursor > 0) TextButton({ update(flow.back()) },enabled = !busy) { Text("上一条") }
+                }
+                if (selected.isEmpty()) Button(cancel, Modifier.fillMaxWidth()) { Text("无待写入数据，关闭") }
+                else Button({ submit(selected) }, Modifier.fillMaxWidth().testTag("submit_details"),
+                    enabled = !busy && conflicts.isEmpty()) { Text(if (busy) "提交中…" else "确认并完成建卡分笼") }
             }
         }
     }
-    editing?.let { review ->
-        key(review.index) {
-            DetailEditor(accepted[review.index] ?: DetailDecision(review), colony, { editing = null }) {
-                accepted[review.index] = it
-                skipped.remove(review.index)
-                editing = null
+    picker?.let { (decision, positions) ->
+        val local = colony.cages.filter { it.zone == decision.review.origin?.zone }
+        CageTreePickerDialog(local, colony.mice, colony.zones, colony.racks, "", { ref ->
+            val cage = runCatching { CageIdentity.resolve(local, ref) }.getOrNull()
+            if (cage != null) {
+                val changed = decision.destinations.toMutableList()
+                positions.forEach { changed[it] = cage }
+                update(flow.replace(decision.review.index,decision.copy(destinations = changed)))
+                picker = null
             }
-        }
+        }, { picker = null })
     }
 }
 
@@ -115,13 +217,10 @@ private fun DetailCounts(g: DetailGroup) {
 }
 
 @Composable
-private fun DetailEditor(initial: DetailDecision, colony: ColonySnapshot, cancel: () -> Unit, done: (DetailDecision) -> Unit) {
+private fun DetailEditor(initial: DetailDecision, cancel: () -> Unit, done: (DetailDecision) -> Unit) {
     val review = initial.review
     val g = review.group
     val previous = initial.distribution
-    var male by remember { mutableStateOf(initial.maleCage) }
-    var female by remember { mutableStateOf(initial.femaleCage) }
-    var picker by remember { mutableStateOf("") }
     var less by remember { mutableStateOf(previous.correction < 0) }
     var all by remember { mutableStateOf(previous.wholeDeath) }
     var distinct by remember { mutableStateOf(previous.separateIds) }
@@ -134,7 +233,6 @@ private fun DetailEditor(initial: DetailDecision, colony: ColonySnapshot, cancel
     val split = Distribution(number(0), number(1) * (if (less) -1 else 1), number(2), number(3), number(4),
         reason.trim(), all, distinct)
     val problem = split.problem(review)
-    val local = colony.cages.filter { it.zone == review.origin?.zone }
     AlertDialog(
         onDismissRequest = cancel,
         title = { Text("核实 L${g.source.key}   ${review.row.position}") },
@@ -142,13 +240,6 @@ private fun DetailEditor(initial: DetailDecision, colony: ColonySnapshot, cancel
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 DetailCounts(g)
                 if (g.note.isNotBlank()) Text("现场备注  ${g.note}")
-                listOf("公" to male, "母" to female).forEach { (sex, cage) ->
-                    val numbers = if (sex == "公") g.males else g.females
-                    if (numbers.isNotEmpty()) {
-                        Text("$sex  " + numbers.joinToString())
-                        OutlinedButton({ picker = sex }) { Text("$sex 鼠笼位  " + CageIdentity.qualified(requireNotNull(cage))) }
-                    }
-                }
                 if (review.repeated) {
                     Row { Checkbox(distinct, { distinct = it }); Text("确认重号分别对应不同个体") }
                 }
@@ -183,17 +274,10 @@ private fun DetailEditor(initial: DetailDecision, colony: ColonySnapshot, cancel
             }
         },
         confirmButton = {
-            Button({ done(DetailDecision(review, split, true, male, female)) }, enabled = problem == null) {
+            Button({ done(initial.copy(distribution=split, confirmed=true)) }, enabled = problem == null) {
                 Text(if (split.deaths > 0) "核实死亡 ${split.deaths} 只及本窝数量" else "核实本窝")
             }
         },
         dismissButton = { TextButton(cancel) { Text("取消") } }
     )
-    if (picker.isNotEmpty()) CageTreePickerDialog(local, colony.mice, colony.zones, colony.racks, "", { ref ->
-        val cage = runCatching { CageIdentity.resolve(local, ref) }.getOrNull()
-        if (cage != null) {
-            if (picker == "公") male = cage else female = cage
-            picker = ""
-        }
-    }, { picker = "" })
 }

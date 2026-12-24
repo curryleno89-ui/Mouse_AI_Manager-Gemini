@@ -7,7 +7,9 @@ import java.security.MessageDigest
 data class DetailSource(val key: String, val pending: Int, val stamp: String)
 data class DetailGroup(
     val source: DetailSource, val reported: Int, val males: List<String> = emptyList(),
-    val females: List<String> = emptyList(), val note: String = ""
+    val females: List<String> = emptyList(), val note: String = "",
+    val maleTargets: List<WorkbookTarget> = emptyList(), val femaleTargets: List<WorkbookTarget> = emptyList(),
+    val sourceLabel: String = ""
 ) {
     val total get() = males.size + females.size
     val difference get() = total - source.pending
@@ -50,10 +52,10 @@ fun detailSources(sheet: WeaningSheet, cages: List<Cage>, litters: List<Litter>,
 data class DetailReview(
     val sheetId: String, val index: Int, val row: SheetRow, val group: DetailGroup,
     val litter: Litter? = null, val origin: Cage? = null, val strain: String = "",
-    val strainId: String = "", val repeated: Boolean = false, val blocked: String = ""
+    val strainId: String = "", val repeated: Boolean = false, val blocked: String = "",
+    val routes: List<PupRoute> = emptyList()
 ) {
-    val needsReview get() = group.difference != 0 || group.note.isNotBlank() ||
-        group.reported != group.source.pending || repeated
+    val needsReview get() = group.difference != 0 || group.note.isNotBlank() || repeated
     val receipt get() = "$sheetId/$index/detail/" + group.source.stamp
 }
 
@@ -71,6 +73,8 @@ fun reviewDetails(sheet: WeaningSheet, groups: List<DetailGroup>, cages: List<Ca
         val origin = try { checkOrigin(row, litter, cages) } catch (e: IllegalArgumentException) {
             return@map review.copy(blocked = e.message ?: "原笼已变化")
         }
+        if (g.sourceLabel.isNotBlank() && g.sourceLabel != CageIdentity.display(origin))
+            return@map review.copy(blocked = "原笼显示号已经变化，请重新导出")
         val pups = linked[row.litterId].orEmpty()
         if (detailSource(sheet, index, litter, pups) != g.source || g.source.pending <= 0)
             return@map review.copy(blocked = "原窝数量、亲本或建卡记录已变化，请重新导出")
@@ -82,7 +86,8 @@ fun reviewDetails(sheet: WeaningSheet, groups: List<DetailGroup>, cages: List<Ca
             mice.firstOrNull { id.isNotBlank() && it.id == id && it.strain.isNotBlank() }
         }
         review.copy(litter = litter.copy(zone = origin.zone, weanedCount = pups.size), origin = origin,
-            strain = parent?.strain.orEmpty(), strainId = parent?.strainId.orEmpty(), repeated = repeated)
+            strain = parent?.strain.orEmpty(), strainId = parent?.strainId.orEmpty(), repeated = repeated,
+            routes = resolveRoutes(g, origin, cages))
     }
 }
 
@@ -117,15 +122,17 @@ data class Distribution(
 
 data class DetailDecision(
     val review: DetailReview, val distribution: Distribution = Distribution(),
-    val confirmed: Boolean = false, val maleCage: Cage? = review.origin, val femaleCage: Cage? = review.origin
+    val confirmed: Boolean = false,
+    val destinations: List<Cage?> = review.routes.map { it.cage }
 ) {
     fun check(cages: List<Cage>) {
         val problem = distribution.problem(review)
         require(problem == null) { problem.orEmpty() }
         require(confirmed || (!review.needsReview && distribution == Distribution())) { "异常窝须逐窝确认" }
-        listOf(maleCage to review.group.males, femaleCage to review.group.females).forEach { (cage, numbers) ->
-            if (numbers.isNotEmpty()) require(cage != null && cage.zone == review.origin?.zone &&
-                cages.singleOrNull { it.id == cage.id } == cage) { "目标笼位已变化" }
+        require(destinations.size == review.group.total && destinations.size == review.routes.size)
+        destinations.forEach { cage ->
+            require(cage != null && cage.zone == review.origin?.zone &&
+                cages.singleOrNull { it.id.equals(cage.id, true) } == cage) { "目标笼位缺失或已变化" }
         }
     }
 }

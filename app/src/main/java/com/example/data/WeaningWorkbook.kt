@@ -14,9 +14,13 @@ object WeaningWorkbook {
     private const val rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     private const val pkg = "http://schemas.openxmlformats.org/package/2006/relationships"
 
-    val headers = listOf("窝号", "原笼", "数量", "公编号", "母编号", "异常记录")
+    val headers = listOf("窝号", "原笼", "数量", "公编号", "公鼠目标笼", "母编号", "母鼠目标笼")
+    private val previousHeaders = listOf("窝号", "原笼", "数量", "公编号", "母编号", "异常记录")
+    private val rangeHeaders = listOf("窝号", "原笼", "公分笼暂存笼位", "公编号范围", "母分笼暂存笼位", "母编号范围")
 
-    fun write(out: OutputStream, sheet: WeaningSheet, sources: List<DetailSource>) {
+    fun write(out: OutputStream, sheet: WeaningSheet, sources: List<DetailSource>, cages: List<Cage>) {
+        val options = cageOptions(cages)
+        require(options.isNotEmpty()) { "没有可用笼位清单" }
         require(sources.isNotEmpty() && sources.all { it.pending in 1..1000 } &&
             sources.sumOf { it.pending.toLong() } <= 6000) { "请按批次导出，每批最多 6000 只" }
         ZipOutputStream(out).use { zip ->
@@ -30,17 +34,33 @@ object WeaningWorkbook {
                 <Default Extension="xml" ContentType="application/xml"/>
                 <Override PartName="/xl/workbook.xml" ContentType="$mime.main+xml"/>
                 <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+                <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
                 <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>""")
             part("_rels/.rels", """<Relationships xmlns="$pkg"><Relationship Id="rId1" Type="$rel/officeDocument" Target="xl/workbook.xml"/></Relationships>""")
             val end = sources.sumOf { it.pending } + 3
             val dollar = '$'
-            part("xl/workbook.xml", """<workbook xmlns="$ns" xmlns:r="$rel"><sheets><sheet name="剪尾离乳记录" sheetId="1" r:id="rId1"/></sheets>
-                <definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">'剪尾离乳记录'!${dollar}1:${dollar}3</definedName>
-                <definedName name="_xlnm.Print_Area" localSheetId="0">'剪尾离乳记录'!${dollar}A${dollar}1:${dollar}F$dollar$end</definedName></definedNames>
+            part("xl/workbook.xml", """<workbook xmlns="$ns" xmlns:r="$rel"><sheets><sheet name="剪尾离乳记录" sheetId="1" r:id="rId1"/><sheet name="笼位清单" sheetId="2" state="hidden" r:id="rId3"/></sheets>
+                <definedNames><definedName name="CageOptions">'笼位清单'!${dollar}A${dollar}2:${dollar}A$dollar${options.size+1}</definedName>
+                <definedName name="_xlnm.Print_Titles" localSheetId="0">'剪尾离乳记录'!${dollar}1:${dollar}3</definedName>
+                <definedName name="_xlnm.Print_Area" localSheetId="0">'剪尾离乳记录'!${dollar}A${dollar}1:${dollar}G$dollar$end</definedName></definedNames>
                 <calcPr calcMode="autoNoTable" iterate="1" iterateCount="100" iterateDelta="0.001"/></workbook>""")
-            part("xl/_rels/workbook.xml.rels", """<Relationships xmlns="$pkg"><Relationship Id="rId1" Type="$rel/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="$rel/styles" Target="styles.xml"/></Relationships>""")
+            part("xl/_rels/workbook.xml.rels", """<Relationships xmlns="$pkg"><Relationship Id="rId1" Type="$rel/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="$rel/styles" Target="styles.xml"/><Relationship Id="rId3" Type="$rel/worksheet" Target="worksheets/sheet2.xml"/></Relationships>""")
             part("xl/styles.xml", styles())
-            part("xl/worksheets/sheet1.xml", worksheet(sheet, sources))
+            part("xl/worksheets/sheet1.xml", worksheet(sheet, sources, cages.associateBy { it.id }))
+            part("xl/worksheets/sheet2.xml", buildString {
+                append("""<worksheet xmlns="$ns"><cols><col min="1" max="2" width="42" customWidth="1"/><col min="3" max="3" hidden="1" width="12" customWidth="1"/></cols><sheetData>""")
+                fun option(n: Int, title: String, location: String, key: String) {
+                    append("""<row r="$n">""")
+                    listOf(title, location, key).forEachIndexed { i, text ->
+                        val ref = ('A'+i).toString() + n
+                        append("""<c r="$ref" s="3" t="inlineStr"><is><t>${escape(text)}</t></is></c>""")
+                    }
+                    append("</row>")
+                }
+                option(1,"目标笼","完整位置","笼位标识")
+                options.forEachIndexed { i, item -> option(i+2, item.text, CageIdentity.qualified(item.cage), item.cage.id) }
+                append("</sheetData></worksheet>")
+            })
         }
     }
 
@@ -81,24 +101,26 @@ object WeaningWorkbook {
         append("""</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>""")
     }
 
-    private fun worksheet(sheet: WeaningSheet, sources: List<DetailSource>) = buildString {
+    private fun escape(text: String) = text.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+
+    private fun worksheet(sheet: WeaningSheet, sources: List<DetailSource>, cages: Map<String,Cage>) = buildString {
         append("""<worksheet xmlns="$ns"><sheetPr><pageSetUpPr fitToPage="0"/></sheetPr>
             <sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>""")
-        listOf(15,16,8,16,16,26).forEachIndexed { i, width ->
+        listOf(12,12,7,13,20,13,20).forEachIndexed { i, width ->
             append("""<col min="${i+1}" max="${i+1}" width="$width" customWidth="1"/>""")
         }
-        append("""<col min="7" max="10" hidden="1" width="12" customWidth="1"/></cols><sheetData>""")
-        val merges = mutableListOf("A1:F1", "A2:F2")
+        append("""<col min="8" max="11" hidden="1" width="12" customWidth="1"/></cols><sheetData>""")
+        val merges = mutableListOf("A1:G1", "A2:G2")
         val breaks = mutableListOf<Int>()
         fun cell(ref: String, text: String, style: Int) {
-            val value = text.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+            val value = escape(text)
             append("""<c r="$ref" s="$style" t="inlineStr"><is><t>$value</t></is></c>""")
         }
         append("""<row r="1" ht="29" customHeight="1">""")
-        cell("A1","剪尾离乳记录    " + sheet.label,1)
-        cell("G1",sheet.id,3)
+        cell("A1","剪尾离乳记录    " + sheet.date.take(10),1)
+        cell("H1",sheet.id,3)
         append("""</row><row r="2" ht="22" customHeight="1">""")
-        cell("A2","每行只填公或母的一个编号。加行请在窝内插入整行。异常原因在导入后核实。",0)
+        cell("A2","每行只填一个编号。同窝公母分别沿用上方目标笼，换笼时再填。加行请在窝内插入。",0)
         append("""</row><row r="3" ht="24" customHeight="1">""")
         headers.forEachIndexed { i, name -> cell(('A'+i).toString()+"3",name,2) }
         append("</row>")
@@ -107,35 +129,36 @@ object WeaningWorkbook {
         var used = 0
         for (source in sources) {
             val row = byKey.getValue(source.key)
-            if (used > 0 && used + source.pending > 21) {
+            if (used > 0 && used + source.pending > 20) {
                 breaks.add(n-1)
                 used = 0
             }
-            if (source.pending > 1) for (c in "ABCF") merges.add("$c$n:$c${n+source.pending-1}")
+            if (source.pending > 1) for (c in "ABC") merges.add("$c$n:$c${n+source.pending-1}")
             repeat(source.pending) { i ->
                 val first = i == 0
                 val last = i == source.pending - 1
                 val edges = (if (first) 1 else 0) + (if (last) 2 else 0)
                 val style = 4 + 3 * edges
-                append("""<row r="$n" ht="32" customHeight="1">""")
+                append("""<row r="$n" ht="34" customHeight="1">""")
                 cell("A$n",if (first) litterLabel(row.litterId) else "",style)
-                cell("B$n",if (first) row.position else "",style)
+                cell("B$n",if (first) CageIdentity.display(cages.getValue(row.cageId)) else "",style)
                 if (first) append("""<c r="C$n" s="${style+1}"><v>${source.pending}</v></c>""")
                 else cell("C$n","",style+1)
-                for (c in "DEF") cell("$c$n","",style+2)
-                cell("G$n",source.key,3)
-                cell("H$n",source.pending.toString(),3)
-                cell("I$n",source.stamp,3)
-                cell("J$n",sheet.id,3)
+                for (c in "DEFG") cell("$c$n","",style+2)
+                cell("H$n",source.key,3)
+                cell("I$n",source.pending.toString(),3)
+                cell("J$n",source.stamp,3)
+                cell("K$n",sheet.id,3)
                 append("</row>")
                 n++
                 used++
-                if (used == 21 && !last) { breaks.add(n-1); used = 0 }
+                if (used == 20 && !last) { breaks.add(n-1); used = 0 }
             }
         }
         append("""</sheetData><mergeCells count="${merges.size}">""")
         merges.forEach { append("""<mergeCell ref="$it"/>""") }
-        append("""</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.35" bottom="0.4" header="0.15" footer="0.15"/>
+        append("""</mergeCells><dataValidations count="1"><dataValidation type="list" allowBlank="1" showErrorMessage="0" showDropDown="0" sqref="E4:E${n-1} G4:G${n-1}"><formula1>CageOptions</formula1></dataValidation></dataValidations>""")
+        append("""<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.35" bottom="0.4" header="0.15" footer="0.15"/>
             <pageSetup paperSize="9" orientation="portrait" scale="92"/><headerFooter><oddFooter>&amp;C第 &amp;P / &amp;N 页</oddFooter></headerFooter>""")
         if (breaks.isNotEmpty()) {
             append("""<rowBreaks count="${breaks.size}" manualBreakCount="${breaks.size}">""")
@@ -146,16 +169,16 @@ object WeaningWorkbook {
     }
 
     // Read only the worksheet and string table. Never follow workbook links.
-    fun read(input: InputStream, sheet: WeaningSheet): List<DetailGroup> {
+    fun read(input: InputStream, sheet: WeaningSheet, active: List<DetailSource> = emptyList()): List<DetailGroup> {
         val files = mutableMapOf<String, ByteArray>()
         ZipInputStream(input).use { zip ->
-            var remaining = 8 * 1024 * 1024
+            var remaining = 16 * 1024 * 1024
             var count = 0
             val buffer = ByteArray(8192)
             while (true) {
                 val name = zip.nextEntry?.name ?: break
                 require(++count <= 128 && name !in files) { "工作簿结构异常" }
-                val keep = name == "xl/worksheets/sheet1.xml" || name == "xl/sharedStrings.xml"
+                val keep = name == "xl/worksheets/sheet1.xml" || name == "xl/worksheets/sheet2.xml" || name == "xl/sharedStrings.xml"
                 val bytes = java.io.ByteArrayOutputStream()
                 while (true) {
                     val size = zip.read(buffer)
@@ -169,7 +192,7 @@ object WeaningWorkbook {
         }
         val strings = mutableListOf<String>()
         val cells = mutableMapOf<String, String>()
-        fun parse(bytes: ByteArray, shared: Boolean) {
+        fun parse(bytes: ByteArray, shared: Boolean, cells: MutableMap<String,String>) {
             val xml = Xml.newPullParser()
             xml.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
             xml.setInput(bytes.inputStream(), null)
@@ -190,7 +213,7 @@ object WeaningWorkbook {
                     require(value.length <= 2048) { "单元格内容过长" }
                     if (shared) strings.add(value.toString())
                     else if (value.isNotBlank()) {
-                        require(ref.matches(Regex("[A-J][1-9][0-9]{0,5}")) && ref !in cells) { "请保持六列模板：$ref" }
+                        require(ref.matches(Regex("[A-K][1-9][0-9]{0,5}")) && ref !in cells) { "请保持原始模板：$ref" }
                         cells[ref] = when (type) {
                             "s" -> strings[value.toString().toInt()]
                             "inlineStr", "str" -> value.toString()
@@ -204,14 +227,49 @@ object WeaningWorkbook {
                 }
             }
         }
-        files["xl/sharedStrings.xml"]?.let { parse(it, true) }
-        parse(requireNotNull(files["xl/worksheets/sheet1.xml"]) { "请选择导出的 .xlsx 记录表" }, false)
-        require(cells["G1"] == sheet.id) { "表号不符或格式已更新，请从对应记录表重新导出逐鼠模板" }
-        require(('A'..'F').map { cells["${it}3"] } == headers) { "请勿修改六列标题" }
-        return parseRows(sheet, cells)
+        files["xl/sharedStrings.xml"]?.let { parse(it, true, cells) }
+        parse(requireNotNull(files["xl/worksheets/sheet1.xml"]) { "请选择导出的 .xlsx 记录表" }, false, cells)
+        val titles = ('A'..'G').mapNotNull { cells["${it}3"] }
+        if (titles == rangeHeaders && cells["B1"] == sheet.id) return rangeRows(sheet, cells, active)
+        if (titles == previousHeaders && cells["G1"] == sheet.id) return parseRows(sheet, cells, true, emptyMap())
+        require(cells["H1"] == sheet.id && titles == headers) { "请检查批次、原表及列标题" }
+        val directory = mutableMapOf<String,String>()
+        parse(requireNotNull(files["xl/worksheets/sheet2.xml"]) { "笼位清单缺失，请重新导出" }, false, directory)
+        val targets = directory.keys.filter { it.startsWith("A") && it != "A1" }.map { ref ->
+            val n = ref.drop(1)
+            WorkbookTarget(directory.getValue(ref), directory.getValue("C$n"), directory.getValue("B$n"))
+        }.associateBy { CageIdentity.normalizeLabel(it.text) }
+        return parseRows(sheet, cells, false, targets)
     }
 
-    internal fun parseRows(sheet: WeaningSheet, cells: Map<String,String>): List<DetailGroup> {
+    // Pre-detail templates carry a batch and a stable litter label, but no historical count stamp.
+    private fun rangeRows(sheet: WeaningSheet, cells: Map<String,String>, active: List<DetailSource>): List<DetailGroup> {
+        val rows = cells.keys.map { it.drop(1).toInt() }.filter { it >= 4 }.distinct().sorted()
+        return rows.map { n ->
+            val key = normalizeLitterId(cells["A$n"].orEmpty())
+            val i = sheet.rows.indices.singleOrNull { sheet.rows[it].litterId == key } ?: error("第 ${n} 行来源窝无效")
+            require(sheet.rows[i].position == cells["B$n"]) { "第 ${n} 行原笼不符" }
+            val old = i in sheet.receipts
+            val source = if (old) DetailSource(key,0,"processed") else active.singleOrNull { it.key == key }
+                ?: error("L$key 已变化，请核查旧版表格")
+            fun parseSex(cage: String, numbers: String): List<Pair<String,WorkbookTarget>> {
+                if (numbers.isBlank()) return emptyList()
+                val ranges = numbers.split(';','；')
+                val labels = cage.split(';','；')
+                require(labels.size == ranges.size) { "第 ${n} 行笼号和编号分组不符" }
+                return ranges.flatMapIndexed { j, text ->
+                    requireNotNull(sheetNumbers(text)) { "第 ${n} 行编号范围错误" }.map { it to WorkbookTarget(labels[j].trim()) }
+                }
+            }
+            val m = parseSex(cells["C$n"].orEmpty(),cells["D$n"].orEmpty())
+            val f = parseSex(cells["E$n"].orEmpty(),cells["F$n"].orEmpty())
+            DetailGroup(source,source.pending,m.map { it.first },f.map { it.first },
+                "早期范围表无导出数量快照，请核对当前数量",m.map { it.second },f.map { it.second })
+        }
+    }
+
+    private fun parseRows(sheet: WeaningSheet, cells: Map<String,String>, legacy: Boolean,
+                          targets: Map<String,WorkbookTarget>): List<DetailGroup> {
         val rows = cells.keys.map { it.drop(1).toInt() }.filter { it >= 4 }.distinct().sorted()
         require(rows.size in 1..10000) { "明细为空或行数过多" }
         val sources = sheet.rows.associateBy { it.litterId }
@@ -222,9 +280,20 @@ object WeaningWorkbook {
         val males = mutableListOf<String>()
         val females = mutableListOf<String>()
         val notes = mutableListOf<String>()
+        val maleTargets = mutableListOf<WorkbookTarget>()
+        val femaleTargets = mutableListOf<WorkbookTarget>()
+        var maleTarget = WorkbookTarget("")
+        var femaleTarget = WorkbookTarget("")
+        var sourceLabel = ""
+        fun target(text: String) = targets[CageIdentity.normalizeLabel(text)]?.copy(text = text) ?: WorkbookTarget(text)
         fun finish() {
             val current = source ?: return
-            result.add(DetailGroup(current, reported, males.toList(), females.toList(), notes.distinct().joinToString(" / ")))
+            result.add(DetailGroup(current, reported, males.toList(), females.toList(), notes.distinct().joinToString(" / "),
+                maleTargets.toList(), femaleTargets.toList(), sourceLabel))
+            maleTargets.clear()
+            femaleTargets.clear()
+            maleTarget = WorkbookTarget("")
+            femaleTarget = WorkbookTarget("")
             males.clear()
             females.clear()
             notes.clear()
@@ -233,19 +302,20 @@ object WeaningWorkbook {
         for (n in rows) {
             fun get(c: Char) = cells["$c$n"].orEmpty()
             val name = get('A')
-            val identity = ('G'..'J').map(::get)
+            val identity = (if (legacy) 'G'..'J' else 'H'..'K').map(::get)
             val marker = if (identity.all { it.isBlank() }) null else {
-                require(get('J') == sheet.id && get('I').matches(Regex("[0-9a-f]{64}"))) { "第 ${n} 行批次或来源无效" }
-                DetailSource(get('G'), get('H').toInt(), get('I'))
+                require(identity[3] == sheet.id && identity[2].matches(Regex("[0-9a-f]{64}"))) { "第 ${n} 行批次或来源无效" }
+                DetailSource(identity[0], identity[1].toInt(), identity[2])
             }
             if (name.isNotBlank()) {
                 finish()
                 val start = requireNotNull(marker) { "第 ${n} 行缺少窝来源" }
                 source = start
                 val row = requireNotNull(sources[start.key]) { "第 ${n} 行窝号不存在" }
-                require(seen.add(start.key) && litterLabel(row.litterId) == name && get('B') == row.position) {
+                require(seen.add(start.key) && litterLabel(row.litterId) == name && (if (legacy) get('B') == row.position else get('B').isNotBlank())) {
                     "第 ${n} 行窝号或原笼与记录表不符"
                 }
+                sourceLabel = if (legacy) "" else get('B')
                 reported = get('C').toIntOrNull()?.takeIf { it in 0..1000 } ?: error("C$n 请填整数数量")
             } else {
                 require(source != null && (if (marker == null) n == previous + 1 else marker == source) &&
@@ -255,14 +325,24 @@ object WeaningWorkbook {
             }
             previous = n
             val male = get('D')
-            val female = get('E')
+            val female = get(if (legacy) 'E' else 'F')
+            if (!legacy) {
+                if (get('E').isNotBlank()) maleTarget = target(get('E'))
+                if (get('G').isNotBlank()) femaleTarget = target(get('G'))
+            }
             require(male.isBlank() || female.isBlank()) { "第 ${n} 行不能同时填公和母" }
             if (male.isNotBlank() || female.isNotBlank()) {
                 val number = male.ifBlank { female }
                 require(singlePupNumber(number)) { "第 ${n} 行请填写一个编号，不能填写范围或列表" }
-                (if (male.isNotBlank()) males else females).add(number)
+                if (male.isNotBlank()) {
+                    males.add(number)
+                    if (!legacy) maleTargets.add(maleTarget)
+                } else {
+                    females.add(number)
+                    if (!legacy) femaleTargets.add(femaleTarget)
+                }
             }
-            if (get('F').isNotBlank()) notes.add(get('F'))
+            if (legacy && get('F').isNotBlank()) notes.add(get('F'))
         }
         finish()
         return result
