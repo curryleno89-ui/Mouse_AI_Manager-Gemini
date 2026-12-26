@@ -62,11 +62,13 @@ private fun ColonySnapshot.locusHistory(): Map<String, Map<String, LocusState>> 
             val records = reads[gene].orEmpty()
             val read = records.maxByOrNull { it.interpretedAt }
             val next = when {
+                read == null && gene in tasks[s.id].orEmpty() && s.clipStatus != GenotypingStatuses.CLIP_LOST -> LocusState.ACTIVE
                 read == null && (b.status == GenotypingStatuses.BATCH_CONFIRMED ||
                     s.clipStatus == GenotypingStatuses.CLIP_LOST) -> LocusState.PENDING
                 read == null -> LocusState.ACTIVE
+                records.map { it.resultValue }.distinct().size > 1 -> LocusState.REVIEW
                 read.resultValue.trim() in setOf("未测", "未检测", "待测", "待鉴定") -> LocusState.PENDING
-                !read.isDefinitive() || records.map { it.resultValue }.distinct().size > 1 -> LocusState.REVIEW
+                !read.isDefinitive() -> LocusState.REVIEW
                 confirmed != null && confirmed.locusResults[read.geneName] == read.resultValue &&
                     confirmed.confirmedAt >= read.interpretedAt -> LocusState.DONE
                 else -> LocusState.AWAITING
@@ -90,6 +92,9 @@ fun ColonySnapshot.planMice(ids: Set<String>): List<MousePlan> {
     val versions = genes.filter { it.id.isNotBlank() && active[it.currentVersionId]?.geneId == it.id }
         .associate { it.id to it.currentVersionId }
     val history = locusHistory()
+    val names = genes.flatMap { gene ->
+        listOf(gene.name, gene.shortName).map { it.trim().lowercase() }.filter { it.isNotEmpty() }.map { it to gene.id }
+    }.groupBy({ it.first }, { it.second }).mapValues { it.value.distinct() }
     val referenceGenes = genes.filter { it.id in setOf("gene_erbb4_flox", "gene_villin_cre") }
     val references = mutableMapOf<String, List<BreedingGenotypeInference>>()
     return ids.mapNotNull { id ->
@@ -113,6 +118,18 @@ fun ColonySnapshot.planMice(ids: Set<String>): List<MousePlan> {
                 strain != null && !strain.enabled -> issues += "品系已停用 ${strain.name}"
                 strain != null && matches.isNotEmpty() && matches.none { it.id == strain.id } -> issues += "品系名称与引用冲突"
                 strain != null -> targets += strain.genes
+            }
+        }
+        // A recorded, explicitly named locus may link a custom project. Never match a substring.
+        if (!invalidFamily) parents.forEach { parent ->
+            parent.genotype.split(';', '；', '\n').forEach { part ->
+                val term = part.trim().lowercase()
+                val exact = names.keys.filter { term.startsWith("$it ") || term.startsWith("$it:") || term.startsWith("$it：") }
+                    .maxByOrNull { it.length }
+                if (exact != null) {
+                    val match = names.getValue(exact).singleOrNull()
+                    if (match == null) issues += "亲本位点名称冲突 $exact" else targets += match
+                }
             }
         }
         // Use only the two stable IDs supported by the existing inheritance engine.

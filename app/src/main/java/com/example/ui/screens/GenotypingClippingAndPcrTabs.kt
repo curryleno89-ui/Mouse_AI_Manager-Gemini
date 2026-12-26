@@ -84,6 +84,7 @@ import com.example.data.PcrRecipeSnapshot
 import com.example.data.computeZoneDuplicateMouseIds
 import com.example.data.isZoneDuplicateMouse
 import com.example.data.isMouseAlive
+import com.example.data.planMice
 import com.example.data.mousePrimaryLabel
 import com.example.data.todayIso
 import com.example.ui.MainViewModel
@@ -325,7 +326,15 @@ fun BatchClippingTab(
 
     if (showAppendDialog) {
         val existingSet = batchSamples.map { it.mouseId.uppercase() }.toSet()
-        val candidates = colony.mice.filter { isMouseAlive(it.status) && it.id.uppercase() !in existingSet }
+        val candidates = remember(colony, activeBatch) {
+            val alive = colony.mice.filter { isMouseAlive(it.status) && it.id.uppercase() !in existingSet }
+            if (colony.auditLogs.none { it.id == "PLAN-${activeBatch.id}" }) alive else {
+                val ids = colony.planMice(alive.map { it.id }.toSet()).filter { p ->
+                    p.pending.any { it in activeBatch.selectedGeneIds }
+                }.map { it.id }.toSet()
+                alive.filter { it.id in ids }
+            }
+        }
         val toAdd = remember { mutableStateListOf<String>() }
 
         AlertDialog(
@@ -337,7 +346,7 @@ fun BatchClippingTab(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (candidates.isEmpty()) {
-                        Text("所有存活小鼠均已在当前批次中。", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                        Text("没有可追加的待测小鼠。", style = MaterialTheme.typography.bodySmall, color = TextMuted)
                     } else {
                         candidates.take(40).forEach { m ->
                             val checked = m.id in toAdd
@@ -420,7 +429,12 @@ fun PcrTasksTab(
     var gelFormatWells by remember { mutableIntStateOf(25) }
     var taskName by remember { mutableStateOf("") }
     var operator by remember(activeBatch.id) { mutableStateOf(activeBatch.operator) }
-    val planned = remember(colony.auditLogs, activeBatch.id) { colony.auditLogs.any { it.id == "PLAN-${activeBatch.id}" } }
+    val pinned = remember(colony.auditLogs, activeBatch.id) {
+        colony.auditLogs.firstOrNull { it.id == "PLAN-${activeBatch.id}" }?.let {
+            runCatching { org.json.JSONObject(it.details).getJSONObject("versions") }.getOrElse { org.json.JSONObject() }
+        }
+    }
+    val planned = pinned != null
     val eligible = remember(batchSamples, selectedGeneId, planned) {
         batchSamples.filter { !planned || selectedGeneId in it.recommendedGeneIds }
     }
@@ -436,7 +450,7 @@ fun PcrTasksTab(
     var editingTaskSamples by remember { mutableStateOf<PCRTask?>(null) }
 
     val selectedGene = genesById[selectedGeneId] ?: colony.genes.firstOrNull()
-    val selectedVersion = selectedGene?.let { versionsById[it.currentVersionId] }
+    val selectedVersion = selectedGene?.let { versionsById[pinned?.optString(it.id) ?: it.currentVersionId] }
     val liveCalc = remember(chosenSampleIds.size, gelFormatWells) {
         PcrMixCalculator.calculateSummary(chosenSampleIds.size, gelFormatWells)
     }
@@ -545,7 +559,7 @@ fun PcrTasksTab(
                                     color = EmeraldAccent
                                 )
                                 if (selectedVersion != null) {
-                                    Text("绑定当前方案版本：${selectedVersion.versionLabel}（${selectedVersion.bandsSummary()}）", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                    Text("绑定方案版本：${selectedVersion.versionLabel}（${selectedVersion.bandsSummary()}）", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                                 }
                             }
                         }

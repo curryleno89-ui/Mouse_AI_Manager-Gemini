@@ -96,6 +96,21 @@ class GenotypingRepositorySupport(
         return "$prefix${(maxSeq + 1).toString().padStart(3, '0')}"
     }
 
+    private suspend fun planningSnapshot(): ColonySnapshot = with(genotypingDao) {
+        ColonySnapshot(
+            mice = colonyDao.getMice().map { it.toDomain() },
+            litters = colonyDao.getLitters().map { it.toDomain() },
+            settings = colonyDao.getSettings()?.toDomain() ?: SystemSettings(),
+            genes = getGenes().map { it.toDomain() },
+            geneAssayVersions = planGeneVersions().map { it.toDomain() },
+            genotypingBatches = getBatches().map { it.toDomain() },
+            genotypingSamples = planSamples().map { it.toDomain() },
+            pcrTasks = planPcrTasks().map { it.toDomain() },
+            pcrInterpretations = planInterpretations().map { it.toDomain() },
+            genotypeConfirmations = planConfirmations().map { it.toDomain() }
+        )
+    }
+
     suspend fun createPlannedBatch(
         code: String, name: String, date: String, operator: String, notes: String,
         source: String, expected: List<MousePlan>, selection: PlanSelection
@@ -103,20 +118,7 @@ class GenotypingRepositorySupport(
         val chosen = selection.candidates(expected) - selection.excluded
         require(chosen.isNotEmpty()) { "请选择待鉴定项目" }
         val ids = chosen.map { it.mouse }.toSet()
-        val current = with(genotypingDao) {
-            ColonySnapshot(
-                mice = colonyDao.getMice().map { it.toDomain() },
-                litters = colonyDao.getLitters().map { it.toDomain() },
-                settings = colonyDao.getSettings()?.toDomain() ?: SystemSettings(),
-                genes = getGenes().map { it.toDomain() },
-                geneAssayVersions = planGeneVersions().map { it.toDomain() },
-                genotypingBatches = getBatches().map { it.toDomain() },
-                genotypingSamples = planSamples().map { it.toDomain() },
-                pcrTasks = planPcrTasks().map { it.toDomain() },
-                pcrInterpretations = planInterpretations().map { it.toDomain() },
-                genotypeConfirmations = planConfirmations().map { it.toDomain() }
-            )
-        }
+        val current = planningSnapshot()
         val actual = current.planMice(ids)
         require(actual == expected.filter { it.id in ids } && actual.size == ids.size) {
             "小鼠、检测方案或任务状态已变化，请重新核对计划"
@@ -208,8 +210,8 @@ class GenotypingRepositorySupport(
         mouseIds: List<String>,
         geneIds: List<String> = emptyList(),
         alreadyClipped: Boolean = false
-    ): List<GenotypingSample> {
-        val batch = genotypingDao.getBatchById(batchId)?.toDomain() ?: return emptyList()
+    ): List<GenotypingSample> = protectedWrite {
+        val batch = genotypingDao.getBatchById(batchId)?.toDomain() ?: return@protectedWrite emptyList()
         val existingSamples = genotypingDao.getSamplesForBatch(batchId).map { it.toDomain() }
         val existingMouseIds = existingSamples.map { it.mouseId }.toSet()
         val maxExistingNum = existingSamples.maxOfOrNull { it.sampleNumber } ?: 0
@@ -218,9 +220,13 @@ class GenotypingRepositorySupport(
         val cageSnapshots = colonyDao.getCages().associate { it.id to CageIdentity.qualified(it.toDomain()) }
         val effectiveGenes = geneIds.ifEmpty { batch.selectedGeneIds }.distinct()
 
+        val obligations = if (colonyDao.getPlanAudit("PLAN-$batchId") != null)
+            planningSnapshot().planMice(mouseIds.toSet()).associate { it.id to it.pending } else null
         val added = mutableListOf<GenotypingSample>()
         mouseIds.distinct().filter { !existingMouseIds.contains(it) }.forEach { mid ->
             val m = miceById[mid]?.toDomain() ?: return@forEach
+            val pending = obligations?.let { effectiveGenes.intersect(it[mid].orEmpty()).toList() } ?: effectiveGenes
+            if (obligations != null && pending.isEmpty()) return@forEach
             added += GenotypingSample(
                 id = "smp_${batchId}_${nextNum}_${UUID.randomUUID().toString().take(4)}",
                 batchId = batchId,
@@ -232,7 +238,7 @@ class GenotypingRepositorySupport(
                 genderSnapshot = m.gender,
                 strainSnapshot = m.strain,
                 existingGenotypeSnapshot = m.genotype,
-                recommendedGeneIds = effectiveGenes,
+                recommendedGeneIds = pending,
                 clipStatus = if (alreadyClipped) GenotypingStatuses.CLIP_CLIPPED else GenotypingStatuses.CLIP_UNCLIPPED,
                 clippedAt = if (alreadyClipped) nowIso() else ""
             )
@@ -245,7 +251,7 @@ class GenotypingRepositorySupport(
                 )
             )
         }
-        return added
+        added
     }
 
     suspend fun removeSampleFromBatch(batchId: String, sampleId: String): Unit = protectedWrite {
@@ -381,7 +387,7 @@ class GenotypingRepositorySupport(
     ): PCRTask {
         val gene = genotypingDao.getGenes().firstOrNull { it.id == geneId }?.toDomain()
             ?: throw IllegalArgumentException("未找到指定基因：$geneId")
-        val plan = colonyDao.getAuditLogs().firstOrNull { it.id == "PLAN-$batchId" }
+        val plan = colonyDao.getPlanAudit("PLAN-$batchId")
         val pinned = plan?.let { org.json.JSONObject(it.details).getJSONObject("versions").optString(geneId) }
         val version = genotypingDao.getVersionById(pinned ?: gene.currentVersionId)?.toDomain()
         require(version != null && version.geneId == geneId) { "检测方案版本缺失或不匹配" }
@@ -440,7 +446,7 @@ class GenotypingRepositorySupport(
         val selected = if (layoutChanged) {
             val batchSamples = genotypingDao.getSamplesForBatch(task.batchId).map { it.toDomain() }
             batchSamples.filter { targetSampleIds.contains(it.id) }.sortedBy { it.sampleNumber }.also {
-                if (colonyDao.getAuditLogs().any { log -> log.id == "PLAN-${task.batchId}" }) {
+                if (colonyDao.getPlanAudit("PLAN-${task.batchId}") != null) {
                     require(it.all { sample -> task.geneId in sample.recommendedGeneIds }) { "样本不属于此项目" }
                 }
                 require(it.size == targetSampleIds.toSet().size) { "部分样本已经不存在，请重新选择" }
@@ -655,6 +661,12 @@ class GenotypingRepositorySupport(
         val existingConfs = genotypingDao.getConfirmationsForBatch(batchId).map { it.toDomain() }.associateBy { it.mouseId }
         val miceById = colonyDao.getMice().associateBy { it.id }
 
+        // Completing a subset in this batch must not close other matched loci.
+        val outstanding = if (colonyDao.getPlanAudit("PLAN-$batchId") != null) {
+            planningSnapshot().planMice(samples.map { it.mouseId }.toSet()).associate { p ->
+                p.id to p.states.filterValues { it != LocusState.DONE }.keys
+            }
+        } else emptyMap()
         val previews = samples.map { s ->
             val mouse = miceById[s.mouseId]?.toDomain()
             val sampleInterps = interps.filter { it.sampleId == s.id }
@@ -678,7 +690,9 @@ class GenotypingRepositorySupport(
             val hasConflict = hasBeforeFormal && validUpdates.isNotEmpty() && beforeTrim != after.trim()
             val summaryStatus = when {
                 validUpdates.isEmpty() -> GenotypingStatuses.SUMMARY_PENDING_REVIEW
-                hasNonGeno || !sampleInterps.map { it.geneId }.containsAll(s.recommendedGeneIds.ifEmpty { batch.selectedGeneIds }) ->
+                hasNonGeno || !sampleInterps.map { it.geneId }.containsAll(
+                    s.recommendedGeneIds.ifEmpty { batch.selectedGeneIds } + outstanding[s.mouseId].orEmpty()
+                ) ->
                     GenotypingStatuses.SUMMARY_PARTIAL
                 else -> GenotypingStatuses.SUMMARY_COMPLETE
             }

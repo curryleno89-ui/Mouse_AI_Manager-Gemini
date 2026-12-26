@@ -125,11 +125,18 @@ class GenotypingModuleTest {
         val remaining = repo.colonyFlow.first().planMice(ids)
         assertEquals(setOf(MouseLocus(a.id, cre)), PlanSelection.defaults(remaining).candidates(remaining))
         assertEquals(LocusState.ACTIVE, remaining.first().state(erb))
+        val beforeChange = repo.colonyFlow.first()
+        val original = beforeChange.genes.first { it.id == erb }
+        val pinned = beforeChange.geneAssayVersions.first { it.id == original.currentVersionId }
+        g.saveGeneAndVersion(original, pinned.copy(versionLabel = "updated"))
         val task = g.createPcrTask(batch.id, "", erb, listOf(samples.first().id), 25)
+        assertEquals(pinned.id, task.assayVersionId)
         g.saveInterpretations(task.id, listOf(InterpretationEntryInput(samples.first().id, 1, resultValue = "F/+")))
         assertEquals(LocusState.AWAITING, repo.colonyFlow.first().planMice(ids).first().state(erb))
         assertEquals("待鉴定", repo.getMiceSnapshot().first { it.id == a.id }.genotype)
         assertEquals(1, g.confirmBatchResults(batch.id, acceptConflicts = false).confirmedCount)
+        assertEquals(GenotypingStatuses.SUMMARY_PARTIAL,
+            db.genotypingDao().getConfirmationsForBatch(batch.id).first { it.mouseId == a.id }.summaryStatus)
         val after = repo.colonyFlow.first().planMice(ids)
         assertEquals(LocusState.DONE, after.first().state(erb))
         assertEquals(setOf(cre), after.first().pending)
@@ -138,6 +145,26 @@ class GenotypingModuleTest {
         assertEquals(LocusState.ACTIVE, repo.colonyFlow.first().planMice(ids).first().state(erb))
         assertTrue(db.genotypingDao().getConfirmationsForBatch(batch.id).any { it.confirmed })
         assertTrue(db.colonyDao().getAuditLogs().any { it.id == "PLAN-${batch.id}" })
+    }
+
+    @Test fun customParentProjectAndNonResultsDoNotBecomeConfirmed() {
+        val gene = Gene("x", "Marker-X", currentVersionId = "vx")
+        val m = Mouse("m", litterId = "L5")
+        val sample = GenotypingSample(id = "sample", batchId = "b", mouseId = m.id, recommendedGeneIds = listOf("x"))
+        val data = ColonySnapshot(mice = listOf(m, Mouse("s", genotype = "Marker-X value")),
+            genes = listOf(gene), geneAssayVersions = listOf(GeneAssayVersion("vx", "x")),
+            litters = listOf(Litter("L5", sireId = "s")))
+        val ids = setOf(m.id)
+        assertEquals(setOf("x"), data.planMice(ids).single().pending)
+        fun state(value: String): LocusState {
+            val record = PCRInterpretation(batchId = "b", sampleId = sample.id, mouseId = m.id,
+                geneName = gene.name, geneId = gene.id, resultValue = value)
+            return data.copy(genotypingSamples = listOf(sample), genotypingBatches = listOf(GenotypingBatch("b")),
+                pcrInterpretations = listOf(record)).planMice(ids).single().state("x")
+        }
+        assertEquals(LocusState.REVIEW, state("待复核"))
+        assertEquals(LocusState.PENDING, state("未检测"))
+        assertEquals(LocusState.AWAITING, state("阴性"))
     }
 
     @Before

@@ -806,6 +806,9 @@ interface ColonyDao {
     @Query("SELECT * FROM audit_logs ORDER BY timestamp DESC")
     suspend fun getAuditLogs(): List<AuditLogEntity>
 
+    @Query("SELECT * FROM audit_logs WHERE id = :id")
+    suspend fun getPlanAudit(id: String): AuditLogEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAuditLog(log: AuditLogEntity)
 

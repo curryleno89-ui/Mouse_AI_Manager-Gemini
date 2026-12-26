@@ -100,7 +100,8 @@ internal fun BatchPlanner(
     var combine by remember { mutableStateOf(false) }
     fun pick(key: String) {
         sources = if (combine && key != "*" && "*" !in sources) sources.flip(key) else setOf(key)
-        sections = sections - setOf("mice", "issues", "refs", "manual")
+        sections = sections.intersect(setOf("sources", "info")) + if (key == "*") setOf("mice") else emptySet()
+        failure = ""
     }
     val sourceNames = remember(sheets, logs, zone) {
         buildMap {
@@ -136,8 +137,14 @@ internal fun BatchPlanner(
     val totals = remember(chosen) { chosen.groupingBy { it.gene }.eachCount() }
     val included = remember(chosen) { chosen.map { it.mouse }.toSet() }
     val genes = remember(colony.genes) { colony.genes.associateBy { it.id } }
-    fun label(key: String) = genes[key]?.let { it.shortName.ifBlank { it.name } } ?: key
-    val exceptions = plans.filter { it.issues.isNotEmpty() && it.id !in selection.explicit.map { key -> key.mouse } }
+    val projectLabels = remember(genes) {
+        val labels = genes.mapValues { (_, gene) -> gene.shortName.ifBlank { gene.name }.ifBlank { gene.id } }
+        val counts = labels.values.groupingBy { it }.eachCount()
+        labels.mapValues { (id, name) -> if (counts[name] == 1) name else "$name [$id]" }
+    }
+    fun label(key: String) = projectLabels[key] ?: key
+    val manualIds = (chosen intersect selection.explicit).map { it.mouse }.toSet()
+    val exceptions = plans.filter { it.issues.isNotEmpty() && it.id !in manualIds }
     val busy = plans.sumOf { p -> p.states.count { it.value in setOf(LocusState.ACTIVE, LocusState.AWAITING) } }
     var query by remember(sources) { mutableStateOf("") }
     var rack by remember(sources) { mutableStateOf("全部架") }
@@ -242,6 +249,7 @@ internal fun BatchPlanner(
                 Column {
                     Fold(byId.getValue(p.id).identity() + " " + p.issues.joinToString(" · "), key in sections) { toggle(key) }
                     if (key in sections) {
+                        TextButton({ onSelectMouse(byId.getValue(p.id)) }) { Text("查看档案及亲本") }
                         if (p.versions.isEmpty()) Text("请先在基因库配置有效方案")
                         (p.versions.keys + p.states.keys).forEach { gene ->
                             val pair = MouseLocus(p.id, gene)
@@ -250,6 +258,10 @@ internal fun BatchPlanner(
                             if (state in PlanSelection.manualStates && gene in p.versions) {
                                 PlanRow(text + if (state == LocusState.NONE) " · 补选" else " · 重新鉴定",
                                     pair in chosen, { selection = selection.manual(pair, it) })
+                            } else if (state == LocusState.PENDING) {
+                                PlanRow(text, pair in chosen, {
+                                    selection = selection.select(setOf(p.id), true).choose(setOf(pair), it)
+                                })
                             } else Text(text)
                         }
                     }
@@ -294,7 +306,10 @@ internal fun BatchPlanner(
                 Text(sourceText)
                 Text("${included.map { byId.getValue(it) }.litterCount()} 窝 · ${included.size} 只 · ${totals.size} 个项目 · ${chosen.size} 个组合")
                 if (totals.isNotEmpty()) Text(totals.entries.joinToString("　") { "${label(it.key)} ${it.value} 只" })
-                Text("待核实 ${exceptions.size} 只 · 仅创建已选组合，未匹配项目保留待处理")
+                if (exceptions.isNotEmpty()) Text("待核实 ${exceptions.size} 只 · 仅创建已选组合，未匹配项目保留待处理")
+                else Text("待核实 0 只")
+                if (manualIds.isNotEmpty()) Text("含手动补选或重新鉴定 ${manualIds.size} 只")
+                if (included.size < selection.mice.size) Text("${selection.mice.size - included.size} 只没有选中项目，本次暂留")
                 Fold("批次信息 · $code", "info" in sections) { toggle("info") }
                 if ("info" in sections) {
                     OutlinedTextField(code, editCode, Modifier.testTag("new_batch_code_input"), label = { Text("批次编号") })
