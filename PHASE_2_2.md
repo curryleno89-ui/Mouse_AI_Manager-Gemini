@@ -1,4 +1,10 @@
 # MouseLab AI 2.2 — 当前开发路线
+## 2.3 后修订 · Excel 建卡分笼和单鼠鉴定计划（本地交付 7）
+- 应用提交 2950bef，[CI 51904869734](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51904869734) 专项、全量 156/156、Android 15 模拟器 6/6、Room v9 及 APK 构建通过。沿用已有 21 表与备份格式。
+- [七列回填与验收清单](docs/DEVICE_FEEDBACK_2_2.md)取代下文的旧格式。现场按性别、按窝沿用目标笼，集中核实异常，最后一次提交建卡分笼。兼容历史模板。
+- [鉴定计划与验收清单](docs/STRAIN_LIBRARY_DESIGN.md)按小鼠和独立位点计算。剪尾完成页带入原表，正常批次一次确认。推断不能免检，实际结果仍须人工确认。待真机核对移动 Excel/WPS、触控、百鼠批次、分批续做和重鉴。
+- 原包名、正式证书、非调试标记与 2.3 基线 4→7 通过，离线检查 26/26。已连接平板只读检查 6→7 通过，未安装、未发 Release。更新前另存 24 小时内全量 ZIP，按[平板交付说明](docs/TABLET_UPDATE.md)操作。
+
 ## 2.3 后修订 · 剪尾离乳 Excel 每鼠一行（本地交付 6）
 - 5478b5a [CI 51515535253](https://github.com/curryleno89-ui/Mouse_AI_Manager-Gemini/actions/runs/51515535253) 专项、全量 146/146、Android 15 模拟器 4/4、Room v9、Debug 及独立包构建通过。参见[逐窝核对与验收](docs/DEVICE_FEEDBACK_2_2.md)。新版 Excel 取代下文的范围模板，保留 APP 手工入口和原 PDF。旧记录表需重新导出。
 - 原正式签名、包名和版本代码 4→6、5→6 校验通过，离线更新检查 26/26，已连接平板只读核验 5→6 通过。未安装、未发 Release。下一步确认备份后真机验收文件选择、WPS/移动 Excel 往返、触控及部分离乳再导出。
