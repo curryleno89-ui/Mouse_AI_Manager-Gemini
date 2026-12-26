@@ -1109,7 +1109,7 @@ object ParentalInheritanceEngine {
                     inferenceStatus = InferenceStatus.UNDETERMINED,
                     requiresPcr = true,
                     theoreticalOutcomes = emptyList(),
-                    reason = "缺少关联窝号或亲本档案信息，无法自动判断，请人工确认是否纳入检测",
+                    reason = "缺少关联窝号或亲本档案，暂无推断参考",
                     selectedForTest = false
                 )
             )
@@ -1154,10 +1154,10 @@ object ParentalInheritanceEngine {
                     geneId = gene.id,
                     geneName = gene.shortName.ifBlank { gene.name },
                     inferenceStatus = InferenceStatus.THEORETICAL_KNOWN,
-                    requiresPcr = false,
+                    requiresPcr = true,
                     theoreticalOutcomes = outcomes,
-                    reason = "双亲($sDisplay × $dDisplay)理论稳定遗传，无需常规 PCR",
-                    selectedForTest = false
+                    reason = "双亲($sDisplay × $dDisplay)理论推断仅供参考，仍需实测",
+                    selectedForTest = true
                 )
                 else -> BreedingGenotypeInference(
                     mouseId = mouse.id,
@@ -1182,7 +1182,7 @@ object ParentalInheritanceEngine {
                     inferenceStatus = InferenceStatus.UNDETERMINED,
                     requiresPcr = true,
                     theoreticalOutcomes = emptyList(),
-                    reason = "亲本未记录标准位点基因型，请人工勾选需要鉴定的基因",
+                    reason = "亲本未记录标准位点基因型，暂无推断参考",
                     selectedForTest = false
                 )
             )

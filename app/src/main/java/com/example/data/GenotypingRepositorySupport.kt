@@ -96,6 +96,48 @@ class GenotypingRepositorySupport(
         return "$prefix${(maxSeq + 1).toString().padStart(3, '0')}"
     }
 
+    suspend fun createPlannedBatch(
+        code: String, name: String, date: String, operator: String, notes: String,
+        source: String, expected: List<MousePlan>, selection: PlanSelection
+    ): Pair<GenotypingBatch, List<GenotypingSample>> = protectedWrite {
+        val chosen = selection.candidates(expected) - selection.excluded
+        require(chosen.isNotEmpty()) { "请选择待鉴定项目" }
+        val ids = chosen.map { it.mouse }.toSet()
+        val current = with(genotypingDao) {
+            ColonySnapshot(
+                mice = colonyDao.getMice().map { it.toDomain() },
+                litters = colonyDao.getLitters().map { it.toDomain() },
+                settings = colonyDao.getSettings()?.toDomain() ?: SystemSettings(),
+                genes = getGenes().map { it.toDomain() },
+                geneAssayVersions = planGeneVersions().map { it.toDomain() },
+                genotypingBatches = getBatches().map { it.toDomain() },
+                genotypingSamples = planSamples().map { it.toDomain() },
+                pcrTasks = planPcrTasks().map { it.toDomain() },
+                pcrInterpretations = planInterpretations().map { it.toDomain() },
+                genotypeConfirmations = planConfirmations().map { it.toDomain() }
+            )
+        }
+        val actual = current.planMice(ids)
+        require(actual == expected.filter { it.id in ids } && actual.size == ids.size) {
+            "小鼠、检测方案或任务状态已变化，请重新核对计划"
+        }
+        require(code.isBlank() || current.genotypingBatches.none { it.batchCode == code.trim() }) { "批次编号重复，请修改" }
+        val pairs = chosen.groupBy({ it.mouse }, { it.gene })
+        val created = createBatchWithSamples(code, name, date, operator, notes, ids.toList(),
+            chosen.map { it.gene }.distinct(), actual.flatMap { it.references }, true, pairs)
+        val versions = actual.first().versions
+        val detail = org.json.JSONObject().put("source", source).put("batch", created.first.id)
+            .put("versions", org.json.JSONObject(versions.filterKeys { it in created.first.selectedGeneIds }))
+            .put("projects", org.json.JSONObject(pairs))
+            .put("manual", org.json.JSONObject(chosen.intersect(selection.explicit).groupBy({ it.mouse }, { it.gene })))
+        colonyDao.upsertAuditLog(AuditLogEntity(
+            id = "PLAN-${created.first.id}", timestamp = nowIso(), eventType = "创建鉴定计划",
+            targetMiceJson = stringListToJson(ids.toList()), targetCage = "", targetLitter = "",
+            details = detail.toString(), operatorPrompt = operator, status = "SUCCESS"
+        ))
+        created
+    }
+
     suspend fun createBatchWithSamples(
         batchCodeInput: String = "",
         name: String,
@@ -105,7 +147,8 @@ class GenotypingRepositorySupport(
         selectedMouseIds: List<String>,
         selectedGeneIds: List<String>,
         inferences: List<BreedingGenotypeInference> = emptyList(),
-        alreadyClipped: Boolean = false
+        alreadyClipped: Boolean = false,
+        planned: Map<String, List<String>>? = null
     ): Pair<GenotypingBatch, List<GenotypingSample>> {
         val now = nowIso()
         val batchId = "batch_${UUID.randomUUID().toString().take(8)}"
@@ -119,7 +162,7 @@ class GenotypingRepositorySupport(
         selectedMouseIds.distinct().forEach { mid ->
             val m = allMice[mid]?.toDomain() ?: return@forEach
             val infs = inferenceByMouse[mid].orEmpty()
-            val recGenes = infs.filter { it.selectedForTest && it.geneId != "__none__" }.map { it.geneId }
+            val recGenes = planned?.getValue(mid) ?: infs.filter { it.selectedForTest && it.geneId != "__none__" }.map { it.geneId }
                 .ifEmpty { selectedGeneIds }
             val hints = infs.filter { it.geneId != "__none__" }.associate { it.geneId to it.reason }
             samples += GenotypingSample(
@@ -338,11 +381,15 @@ class GenotypingRepositorySupport(
     ): PCRTask {
         val gene = genotypingDao.getGenes().firstOrNull { it.id == geneId }?.toDomain()
             ?: throw IllegalArgumentException("未找到指定基因：$geneId")
-        val version = genotypingDao.getVersionById(gene.currentVersionId)?.toDomain()
-            ?: genotypingDao.getVersionsForGene(geneId).firstOrNull()?.toDomain()
-            ?: GeneAssayVersion(id = "default_$geneId", geneId = geneId, versionLabel = "v1.0")
+        val plan = colonyDao.getAuditLogs().firstOrNull { it.id == "PLAN-$batchId" }
+        val pinned = plan?.let { org.json.JSONObject(it.details).getJSONObject("versions").optString(geneId) }
+        val version = genotypingDao.getVersionById(pinned ?: gene.currentVersionId)?.toDomain()
+        require(version != null && version.geneId == geneId) { "检测方案版本缺失或不匹配" }
         val batchSamples = genotypingDao.getSamplesForBatch(batchId).map { it.toDomain() }
         val selected = batchSamples.filter { sampleIds.contains(it.id) }.sortedBy { it.sampleNumber }
+        require(selected.size == sampleIds.size && (plan == null || selected.all { geneId in it.recommendedGeneIds })) {
+            "所选样本不属于此项目"
+        }
         val summary = PcrMixCalculator.calculateSummary(selected.size, gelFormatWells)
         require(summary.isValid) { summary.blockReason }
 
@@ -393,6 +440,9 @@ class GenotypingRepositorySupport(
         val selected = if (layoutChanged) {
             val batchSamples = genotypingDao.getSamplesForBatch(task.batchId).map { it.toDomain() }
             batchSamples.filter { targetSampleIds.contains(it.id) }.sortedBy { it.sampleNumber }.also {
+                if (colonyDao.getAuditLogs().any { log -> log.id == "PLAN-${task.batchId}" }) {
+                    require(it.all { sample -> task.geneId in sample.recommendedGeneIds }) { "样本不属于此项目" }
+                }
                 require(it.size == targetSampleIds.toSet().size) { "部分样本已经不存在，请重新选择" }
             }
         } else null
@@ -614,9 +664,7 @@ class GenotypingRepositorySupport(
 
             sampleInterps.forEach { it ->
                 locusMap[it.geneName] = it.resultValue
-                if (it.isNonGenotypeStatus || it.resultValue.isBlank() ||
-                    it.resultValue.trim() in GenotypingStatuses.NON_GENOTYPE_OPTIONS ||
-                    it.resultValue.trim() in setOf("未测", "未知", "待鉴定", "待复核")) {
+                if (!it.isDefinitive()) {
                     hasNonGeno = true
                 } else {
                     validUpdates[it.geneName] = it.resultValue
@@ -630,11 +678,13 @@ class GenotypingRepositorySupport(
             val hasConflict = hasBeforeFormal && validUpdates.isNotEmpty() && beforeTrim != after.trim()
             val summaryStatus = when {
                 validUpdates.isEmpty() -> GenotypingStatuses.SUMMARY_PENDING_REVIEW
-                hasNonGeno || !sampleInterps.map { it.geneId }.containsAll(batch.selectedGeneIds) ->
+                hasNonGeno || !sampleInterps.map { it.geneId }.containsAll(s.recommendedGeneIds.ifEmpty { batch.selectedGeneIds }) ->
                     GenotypingStatuses.SUMMARY_PARTIAL
                 else -> GenotypingStatuses.SUMMARY_COMPLETE
             }
-            val prev = existingConfs[s.mouseId]
+            val prev = existingConfs[s.mouseId]?.takeIf { old ->
+                old.locusResults == locusMap && sampleInterps.none { it.interpretedAt > old.confirmedAt }
+            }
             GenotypeConfirmation(
                 id = prev?.id ?: "conf_${batchId}_${s.mouseId}",
                 batchId = batchId,

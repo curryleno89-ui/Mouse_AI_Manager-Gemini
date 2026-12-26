@@ -940,6 +940,9 @@ interface GenotypingDao {
     @Query("SELECT * FROM gene_assay_versions")
     fun observeGeneVersions(): Flow<List<GeneAssayVersionEntity>>
 
+    @Query("SELECT * FROM gene_assay_versions")
+    suspend fun planGeneVersions(): List<GeneAssayVersionEntity>
+
     @Query("SELECT * FROM gene_assay_versions WHERE geneId = :geneId ORDER BY versionNumber DESC")
     suspend fun getVersionsForGene(geneId: String): List<GeneAssayVersionEntity>
 
@@ -979,6 +982,9 @@ interface GenotypingDao {
     @Query("SELECT * FROM genotyping_samples ORDER BY sampleNumber ASC")
     fun observeSamples(): Flow<List<GenotypingSampleEntity>>
 
+    @Query("SELECT * FROM genotyping_samples")
+    suspend fun planSamples(): List<GenotypingSampleEntity>
+
     @Query("SELECT * FROM genotyping_samples WHERE batchId = :batchId ORDER BY sampleNumber ASC")
     suspend fun getSamplesForBatch(batchId: String): List<GenotypingSampleEntity>
 
@@ -999,6 +1005,9 @@ interface GenotypingDao {
 
     @Query("SELECT * FROM pcr_tasks ORDER BY createdAt DESC")
     fun observePcrTasks(): Flow<List<PCRTaskEntity>>
+
+    @Query("SELECT * FROM pcr_tasks")
+    suspend fun planPcrTasks(): List<PCRTaskEntity>
 
     @Query("SELECT * FROM pcr_tasks WHERE batchId = :batchId")
     suspend fun getTasksForBatch(batchId: String): List<PCRTaskEntity>
@@ -1045,6 +1054,9 @@ interface GenotypingDao {
     @Query("SELECT * FROM pcr_interpretations ORDER BY sampleNumber ASC")
     fun observeInterpretations(): Flow<List<PCRInterpretationEntity>>
 
+    @Query("SELECT * FROM pcr_interpretations")
+    suspend fun planInterpretations(): List<PCRInterpretationEntity>
+
     @Query("SELECT * FROM pcr_interpretations WHERE taskId = :taskId ORDER BY sampleNumber ASC")
     suspend fun getInterpretationsForTask(taskId: String): List<PCRInterpretationEntity>
 
@@ -1059,6 +1071,9 @@ interface GenotypingDao {
 
     @Query("SELECT * FROM genotype_confirmations ORDER BY sampleNumber ASC")
     fun observeConfirmations(): Flow<List<GenotypeConfirmationEntity>>
+
+    @Query("SELECT * FROM genotype_confirmations")
+    suspend fun planConfirmations(): List<GenotypeConfirmationEntity>
 
     @Query("SELECT * FROM genotype_confirmations WHERE batchId = :batchId ORDER BY sampleNumber ASC")
     suspend fun getConfirmationsForBatch(batchId: String): List<GenotypeConfirmationEntity>

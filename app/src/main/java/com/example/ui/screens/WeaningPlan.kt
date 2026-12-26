@@ -104,7 +104,7 @@ internal fun SavedWeaningSheets(colony: ColonySnapshot, pending: List<Litter>, v
     saved: List<WeaningSheet>, goToGenotyping: () -> Unit, enter: (Litter, String) -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         if (vm.weanedIds.isNotEmpty()) {
-            TextButton({ vm.selectedWeaningSheet = null; vm.openWeanedSelection = true; goToGenotyping() }) {
+            TextButton({ vm.selectedWeaningSheet = vm.lastCardSheet; vm.openWeanedSelection = true; goToGenotyping() }) {
                 Text("带入本次离乳记录 · 前往新建鉴定")
             }
         }

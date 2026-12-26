@@ -420,9 +420,13 @@ fun PcrTasksTab(
     var gelFormatWells by remember { mutableIntStateOf(25) }
     var taskName by remember { mutableStateOf("") }
     var operator by remember(activeBatch.id) { mutableStateOf(activeBatch.operator) }
-    val chosenSampleIds = remember(activeBatch.id, batchSamples) {
+    val planned = remember(colony.auditLogs, activeBatch.id) { colony.auditLogs.any { it.id == "PLAN-${activeBatch.id}" } }
+    val eligible = remember(batchSamples, selectedGeneId, planned) {
+        batchSamples.filter { !planned || selectedGeneId in it.recommendedGeneIds }
+    }
+    val chosenSampleIds = remember(activeBatch.id, eligible, selectedGeneId) {
         mutableStateListOf<String>().apply {
-            addAll(batchSamples.filter { it.clipStatus == GenotypingStatuses.CLIP_CLIPPED }.map { it.id })
+            addAll(eligible.filter { it.clipStatus == GenotypingStatuses.CLIP_CLIPPED }.map { it.id })
         }
     }
 
@@ -450,7 +454,7 @@ fun PcrTasksTab(
 
                     Text("1. 选择目标基因", style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val candidateGenes = (activeBatch.selectedGeneIds.mapNotNull { genesById[it] } + colony.genes).distinctBy { it.id }
+                        val candidateGenes = (activeBatch.selectedGeneIds.mapNotNull { genesById[it] } + (if (planned) emptyList() else colony.genes)).distinctBy { it.id }
                         candidateGenes.forEach { g ->
                             FilterChip(
                                 selected = selectedGeneId == g.id,
@@ -496,18 +500,18 @@ fun PcrTasksTab(
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = {
                                 chosenSampleIds.clear()
-                                chosenSampleIds.addAll(batchSamples.filter { it.clipStatus == GenotypingStatuses.CLIP_CLIPPED }.map { it.id })
+                                chosenSampleIds.addAll(eligible.filter { it.clipStatus == GenotypingStatuses.CLIP_CLIPPED }.map { it.id })
                             }) { Text("仅已剪尾") }
                             TextButton(onClick = {
                                 chosenSampleIds.clear()
-                                chosenSampleIds.addAll(batchSamples.filter { it.clipStatus != GenotypingStatuses.CLIP_LOST }.map { it.id })
+                                chosenSampleIds.addAll(eligible.filter { it.clipStatus != GenotypingStatuses.CLIP_LOST }.map { it.id })
                             }) { Text("全选有效") }
                             TextButton(onClick = { chosenSampleIds.clear() }) { Text("清空") }
                         }
                     }
 
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        batchSamples.forEach { s ->
+                        eligible.forEach { s ->
                             val isChosen = s.id in chosenSampleIds
                             FilterChip(
                                 selected = isChosen,
@@ -743,7 +747,7 @@ fun PcrTasksTab(
                     modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    batchSamples.forEach { s ->
+                    batchSamples.filter { !planned || task.geneId in it.recommendedGeneIds || it.id in task.sampleIds }.forEach { s ->
                         val checked = s.id in tempIds
                         Row(
                             modifier = Modifier.fillMaxWidth().clickable {

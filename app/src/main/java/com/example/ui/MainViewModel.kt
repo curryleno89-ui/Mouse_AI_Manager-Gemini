@@ -457,6 +457,7 @@ class MainViewModel(
 
     val weanedIds = androidx.compose.runtime.mutableStateListOf<String>()
     var openWeanedSelection = false
+    var lastCardSheet: String? = null
     var selectedWeaningSheet by androidx.compose.runtime.mutableStateOf<String?>(null)
     fun applyDetails(selected: List<com.example.data.DetailDecision>, finished: (String?) -> Unit) = viewModelScope.launch {
         try {
@@ -467,6 +468,7 @@ class MainViewModel(
             }
             weanedIds.addAll(ids)
             selectedWeaningSheet = sheetId
+            lastCardSheet = sheetId
             _bannerNotice.value = "已核对 ${selected.size} 窝，建卡 ${ids.size} 只"
             finished(null)
         } catch (e: CancellationException) { throw e }
@@ -481,6 +483,7 @@ class MainViewModel(
             }
             weanedIds.addAll(ids)
             selectedWeaningSheet = preview.sheetId
+            lastCardSheet = preview.sheetId
             _bannerNotice.value = "已建卡 " + ids.size + " 只，已同步至鉴定选样"
             finished(null)
         } catch (e: CancellationException) { throw e }
@@ -513,6 +516,7 @@ class MainViewModel(
         if (log != null) {
             onSuccess()
             weanedIds.addAll(log.targetMice)
+            lastCardSheet = sheetId
             plannedLitters.remove(litter.id)
             if (plannedLitters.isEmpty()) { plannedMale.clear(); plannedFemale.clear() }
         }
@@ -594,22 +598,12 @@ class MainViewModel(
         date: String,
         operator: String,
         notes: String,
-        selectedMouseIds: List<String>,
-        selectedGeneIds: List<String>,
-        inferences: List<BreedingGenotypeInference>
+        source: String,
+        plans: List<com.example.data.MousePlan>,
+        selection: com.example.data.PlanSelection
     ): GenotypingBatch? {
         val g = repository.genotyping ?: return null
-        val (batch, samples) = g.createBatchWithSamples(
-            batchCodeInput = batchCodeInput,
-            name = name,
-            date = date,
-            operator = operator,
-            notes = notes,
-            selectedMouseIds = selectedMouseIds,
-            selectedGeneIds = selectedGeneIds,
-            inferences = inferences,
-            alreadyClipped = true
-        )
+        val (batch, samples) = g.createPlannedBatch(batchCodeInput, name, date, operator, notes, source, plans, selection)
         _activeGenotypingBatchId.value = batch.id
         _bannerNotice.value = "已创建批次 ${batch.batchCode}（纳入 ${samples.size} 只小鼠）"
         return batch

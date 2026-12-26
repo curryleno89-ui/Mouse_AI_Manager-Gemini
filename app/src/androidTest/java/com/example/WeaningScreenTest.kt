@@ -19,6 +19,30 @@ import java.util.UUID
 class WeaningScreenTest {
     @get:Rule val ui = createComposeRule()
 
+    @Test fun carriedSheetDefaultsToOneTapCreationWithoutIndividualRows() {
+        val (genes, versions) = SeedData.defaultGenesAndVersions()
+        val mice = (1..100).map { Mouse("M$it", "001", strainId = "ac-16", litterId = "L1") }
+        val source = ColonySnapshot(genes = genes, geneAssayVersions = versions, mice = mice, auditLogs = listOf(
+            AuditLog("S1", eventType = SHEET_EVENT, details = """[["L1","C1","",""]]"""),
+            AuditLog("S1/0", eventType = ActionType.WEAN_LITTER, targetLitter = "L1", targetMice = mice.map { it.id })
+        ))
+        var count = 0
+        ui.setContent {
+            MaterialTheme {
+                com.example.ui.screens.BatchPlanner(source, "全部分区", "S1", emptyList(), "code", {}, {}) {
+                    _, _, _, _, sheet, plans, selection ->
+                    check(sheet == "S1")
+                    count += (selection.candidates(plans) - selection.excluded).size
+                }
+            }
+        }
+        ui.onNodeWithText("已选 100", substring = true).assertExists()
+        ui.onNodeWithTag("batch_mouse_search_input").assertDoesNotExist()
+        ui.onNodeWithTag("genotype_plan").performScrollToNode(hasTestTag("create_genotyping_batch_btn"))
+        ui.onNodeWithTag("create_genotyping_batch_btn").performClick()
+        ui.runOnIdle { check(count == 100) }
+    }
+
     @Test fun excelReviewNeedsExplicitDeathAndAllowsSkippingUnresolvedLitter() {
         val cage = Cage("E1", rackCode = "1")
         val litters = listOf("101", "102").map { Litter(it, cage.id, birthCount = 2) }

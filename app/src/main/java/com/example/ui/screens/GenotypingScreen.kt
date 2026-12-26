@@ -140,6 +140,7 @@ fun GenotypingScreen(
                 colony = colony,
                 selectedZone = selectedZone,
                 viewModel = viewModel,
+                onSelectMouse = onSelectMouse,
                 onBatchCreated = { createdId ->
                     viewModel.selectActiveGenotypingBatch(createdId)
                     subTab = 2

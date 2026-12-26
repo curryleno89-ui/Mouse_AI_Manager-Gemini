@@ -1,6 +1,8 @@
 package com.example
 
 import android.content.Context
+import com.example.data.*
+import kotlinx.coroutines.flow.first
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.room.Room
@@ -62,6 +64,82 @@ class GenotypingModuleTest {
     private lateinit var db: MouseLabDatabase
     private lateinit var repo: ColonyRepository
 
+    @Test fun hundredMiceGroupedSelectionAndIndependentProjects() {
+        val genes = listOf("A", "B", "C").map { Gene(it, it, currentVersionId = "v$it") }
+        val mice = (1..100).map { Mouse("M$it", "001", litterId = "L${(it - 1) / 10}", strainId = "abc") }
+        val colony = ColonySnapshot(mice = mice, genes = genes,
+            geneAssayVersions = genes.map { GeneAssayVersion(it.currentVersionId, it.id) },
+            settings = SystemSettings(strainLibraryJson = Strains.encode(listOf(Strain("abc", "ABC", genes = genes.map { it.id })))))
+        val ids = mice.map { it.id }.toSet()
+        val plans = colony.planMice(ids)
+        val all = PlanSelection.defaults(plans)
+        assertEquals(100, all.mice.size)
+        assertEquals(300, all.candidates(plans).size)
+        val four = plans.groupBy { it.litter }.values.take(4).flatten().map { it.id }.toSet()
+        val forty = all.select(ids, false).select(four, true)
+        assertEquals(120, forty.candidates(plans).size)
+        assertEquals(60, forty.invert(ids).mice.size)
+        val two = forty.choose(four.map { MouseLocus(it, "B") }.toSet(), false)
+        val oneLess = two.choose(setOf(MouseLocus("M1", "C")), false)
+        val actual = oneLess.candidates(plans) - oneLess.excluded
+        assertEquals(79, actual.size)
+        assertTrue(MouseLocus("M1", "A") in actual)
+        assertFalse(MouseLocus("M1", "C") in actual)
+        assertEquals(300, PlanSelection.defaults(plans).candidates(plans).size)
+    }
+
+    @Test fun configuredParentsAndExceptionsRemainIndependent() {
+        val (genes, versions) = SeedData.defaultGenesAndVersions()
+        val parents = listOf("s", "d").map { Mouse(it, genotype = "Villin-Cre -/-") }
+        val colony = ColonySnapshot(genes = genes, geneAssayVersions = versions,
+            mice = parents + listOf(Mouse("a", litterId = "L1"), Mouse("b", strainId = "ac-24"),
+                Mouse("c"), Mouse("d1", strainId = "ac-16", strain = "ErbB4-flox")),
+            litters = listOf(Litter("L1", sireId = "s", damId = "d")))
+        val ids = setOf("a", "b", "c", "d1")
+        val plans = colony.planMice(ids)
+        assertEquals(InferenceStatus.THEORETICAL_KNOWN, plans.first().references.single().inferenceStatus)
+        assertEquals(setOf(MouseLocus("a", "gene_villin_cre"), MouseLocus("b", "gene_erbb4_flox")),
+            PlanSelection.defaults(plans).candidates(plans))
+        assertTrue(plans.takeLast(2).all { it.issues.isNotEmpty() })
+        assertEquals(LocusState.NONE, plans[1].state("gene_villin_cre"))
+        val manual = PlanSelection.defaults(plans).manual(MouseLocus("c", "gene_villin_cre"), true)
+        assertEquals(3, manual.candidates(plans).size)
+        assertTrue(colony.copy(geneAssayVersions = emptyList()).planMice(ids).all { it.pending.isEmpty() })
+    }
+
+    @Test fun planPersistsOnlyChosenPairsAndRechecksBeforeWrite() = runBlocking {
+        val g = repo.genotyping!!
+        val a = repo.saveMouse(Mouse("", "001", MouseGender.M, "CKO", cageId = "E1"), isNew = true)
+        val b = repo.saveMouse(Mouse("", "001", MouseGender.F, "Villin-Cre", cageId = "E2"), isNew = true)
+        val ids = setOf(a.id, b.id)
+        val plans = repo.colonyFlow.first().planMice(ids)
+        val erb = "gene_erbb4_flox"
+        val cre = "gene_villin_cre"
+        val selection = PlanSelection.defaults(plans).choose(setOf(MouseLocus(a.id, cre)), false)
+        suspend fun submit() = g.createPlannedBatch("", "", "", "tester", "", "synthetic", plans, selection)
+        val (batch, samples) = submit()
+        assertEquals(listOf(listOf(erb), listOf(cre)), samples.map { it.recommendedGeneIds })
+        assertTrue(runCatching { submit() }.isFailure)
+        assertEquals(1, db.genotypingDao().getBatches().size)
+        assertTrue(runCatching { g.createPcrTask(batch.id, "", erb, samples.map { it.id }, 25) }.isFailure)
+        val remaining = repo.colonyFlow.first().planMice(ids)
+        assertEquals(setOf(MouseLocus(a.id, cre)), PlanSelection.defaults(remaining).candidates(remaining))
+        assertEquals(LocusState.ACTIVE, remaining.first().state(erb))
+        val task = g.createPcrTask(batch.id, "", erb, listOf(samples.first().id), 25)
+        g.saveInterpretations(task.id, listOf(InterpretationEntryInput(samples.first().id, 1, resultValue = "F/+")))
+        assertEquals(LocusState.AWAITING, repo.colonyFlow.first().planMice(ids).first().state(erb))
+        assertEquals("待鉴定", repo.getMiceSnapshot().first { it.id == a.id }.genotype)
+        assertEquals(1, g.confirmBatchResults(batch.id, acceptConflicts = false).confirmedCount)
+        val after = repo.colonyFlow.first().planMice(ids)
+        assertEquals(LocusState.DONE, after.first().state(erb))
+        assertEquals(setOf(cre), after.first().pending)
+        val repeat = PlanSelection(emptySet()).manual(MouseLocus(a.id, erb), true)
+        g.createPlannedBatch("", "", "", "tester", "", "repeat", after, repeat)
+        assertEquals(LocusState.ACTIVE, repo.colonyFlow.first().planMice(ids).first().state(erb))
+        assertTrue(db.genotypingDao().getConfirmationsForBatch(batch.id).any { it.confirmed })
+        assertTrue(db.colonyDao().getAuditLogs().any { it.id == "PLAN-${batch.id}" })
+    }
+
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
@@ -112,7 +190,8 @@ class GenotypingModuleTest {
         assertEquals(listOf("F/F", "F/+"), erbb4A.theoreticalOutcomes)
 
         assertEquals(InferenceStatus.THEORETICAL_KNOWN, villinA.inferenceStatus)
-        assertFalse(villinA.requiresPcr)
+        assertTrue(villinA.requiresPcr)
+        assertTrue(villinA.selectedForTest)
         assertEquals(listOf("Cre-/-"), villinA.theoreticalOutcomes)
 
         // Case B: Pure Villin-Cre cross MUST NOT recommend or mix ErbB4-flox
